@@ -8,6 +8,39 @@
   ],
   "redirects": [
     {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "fb.joestore-eg.com"
+        }
+      ],
+      "destination": "https://www.facebook.com/JOESTORE2022",
+      "permanent": false
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "ig.joestore-eg.com"
+        }
+      ],
+      "destination": "https://www.instagram.com/joestorejoe/",
+      "permanent": false
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "tiktok.joestore-eg.com"
+        }
+      ],
+      "destination": "https://www.tiktok.com/@joestore2026",
+      "permanent": false
+    },
+    {
       "source": "/fb",
       "destination": "https://www.facebook.com/JOESTORE2022",
       "permanent": false
