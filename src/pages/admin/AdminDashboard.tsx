@@ -7,6 +7,7 @@ const AdminTools = lazy(() => import('./AdminTools').then(m => ({ default: m.Adm
 const ScreenFinder = lazy(() => import('./ScreenFinder').then(m => ({ default: m.ScreenFinder })));
 const CoverFinder = lazy(() => import('./CoverFinder').then(m => ({ default: m.CoverFinder })));
 const ReviewsModerationPanel = lazy(() => import('./ReviewsModerationPanel').then(m => ({ default: m.ReviewsModerationPanel })));
+const ScrapedCatalogPanel = lazy(() => import('./ScrapedCatalogPanel').then(m => ({ default: m.ScrapedCatalogPanel })));
 import {
   LayoutDashboard,
   Package,
@@ -797,6 +798,7 @@ export const AdminDashboard: React.FC = () => {
       <Suspense fallback={<p role="status" className="p-8 text-slate-600">جارٍ فتح الأداة…</p>}>
         {activeTab === 'screens' && <ScreenFinder />}
         {activeTab === 'covers' && <CoverFinder />}
+        {activeTab === 'scraped_catalog' && <ScrapedCatalogPanel />}
         {['tools', 'analytics', 'quality', 'stocktake', 'reorder', 'pricing', 'labels'].includes(activeTab) && <AdminTools key={activeTab} mode={activeTab} onEdit={handleOpenEditProduct} onSection={setActiveTab} />}
       </Suspense>
 

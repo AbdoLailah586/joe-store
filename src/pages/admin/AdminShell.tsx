@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes } from 'lucide-react';
+import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes, Globe } from 'lucide-react';
 import { JoeStoreLogo } from '../../components/JoeStoreLogo';
 export const adminSections = [
   ['overview', 'نظرة عامة', LayoutDashboard, 'الإدارة'], ['analytics', 'تحليلات المبيعات', TrendingUp, 'الإدارة'],
-  ['products', 'المنتجات', Package, 'الكتالوج والمخزون'], ['inventory', 'المخزون والتقارير', Layers, 'الكتالوج والمخزون'],
+  ['products', 'المنتجات', Package, 'الكتالوج والمخزون'], ['scraped_catalog', 'كتالوج الويب سكرابينج', Globe, 'الكتالوج والمخزون'], ['inventory', 'المخزون والتقارير', Layers, 'الكتالوج والمخزون'],
   ['quality', 'مراجعة البيانات والصور', ShieldCheck, 'الكتالوج والمخزون'], ['stocktake', 'الجرد ومطابقة الكميات', ClipboardList, 'الكتالوج والمخزون'],
   ['reorder', 'خطة إعادة الطلب', TrendingUp, 'الكتالوج والمخزون'], ['suppliers', 'عروض الموردين', Boxes, 'الكتالوج والمخزون'],
   ['orders', 'الطلبات والمبيعات', ShoppingBag, 'العملاء والتواصل'],

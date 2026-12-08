@@ -435,3 +435,75 @@ export interface StoreSettings {
   print_settings?: PrintTemplateSettings;
   deposit_settings?: DepositSettings;
 }
+
+export type ScrapedSourceSite = 'hainoteko' | 'elmaktabatech' | 'anker' | 'oraimo' | 'zoka';
+export type ScrapedProductStatus = 'pending' | 'approved' | 'already_in_store' | 'ignored';
+
+export interface ScrapedProductVariant {
+  title?: string;
+  sku?: string;
+  color?: string;
+  color_hex?: string;
+  price?: number | null;
+  in_stock?: boolean;
+  image?: string;
+}
+
+export interface ScrapedProduct {
+  id: string;
+  source_site: ScrapedSourceSite | string;
+  source_domain: string;
+  source_url: string;
+  source_product_id?: string;
+  sku?: string;
+  model_name?: string;
+  name_ar: string;
+  name_en: string;
+  brand: string;
+  source_category: string;
+  source_categories: string[];
+  suggested_category: CategoryKey;
+  source_price?: number | null;
+  source_currency: string;
+  source_in_stock: boolean;
+  images: string[];
+  description_ar: string;
+  description_en: string;
+  features: string[];
+  specs: Record<string, string>;
+  variants: ScrapedProductVariant[];
+  extra_data?: {
+    feature_banners?: ProductFeatureBanner[];
+    tags?: string[];
+    warranty?: string;
+    ean?: string;
+  };
+  status: ScrapedProductStatus;
+  matched_product_id?: string | null;
+  matched_product_summary?: {
+    id: string;
+    name_ar: string;
+    price: number;
+    images_count: number;
+    is_active?: boolean;
+  } | null;
+  approved_product_id?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  scraped_at: string;
+  updated_at: string;
+}
+
+export interface ScrapedCatalogSummary {
+  total: number;
+  by_site: { source_site: string; count: number; pending: number; approved: number; matched: number }[];
+  by_status: Record<string, number>;
+  brands: { brand: string; count: number }[];
+  categories: { category: string; count: number }[];
+}
+
+export interface ScrapedCatalogResponse {
+  items: ScrapedProduct[];
+  total: number;
+  summary: ScrapedCatalogSummary;
+}

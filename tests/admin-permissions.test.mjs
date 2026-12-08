@@ -29,7 +29,7 @@ test('section grants never imply full admin or unrelated tools, and malformed va
  assert.equal(access.isFullAdmin(limited),false);assert.equal(access.canAccessSection(limited,'users'),false);
  assert.equal(access.canAccessSection({...limited,admin_permissions:['tools']},'covers'),false);
  assert.deepEqual(access.normalizePermissions(['covers','covers','__proto__','unknown']),['covers']);
- assert.deepEqual(access.normalizePermissions('*'),[]);assert.equal(access.permittedSections(admin).length,23);
+ assert.deepEqual(access.normalizePermissions('*'),[]);assert.equal(access.permittedSections(admin).length,24);
  assert.deepEqual(access.permittedSections(null),[]);
 });
 test('guests section permission controls guest visitor insights and protects deletion',async()=>{
@@ -48,7 +48,7 @@ test('guests section permission controls guest visitor insights and protects del
  await assert.rejects(execute({},res,{method:'getGuestVisitors',args:[]},{user:null,sql:denySql,store}),e=>e.status===403);
 });
 test('limited accounts and unauthenticated callers cannot run unrelated management operations',async()=>{
- for(const user of [null,limited])for(const method of ['getAllUsers','getActiveCarts','updateProduct','toggleProductVisibility','bulkInsertProducts','updateOrderState','updateUserAccess','getPickingList','getDeliveryBoard','confirmPacking','updateOrderStatus','recordDeliveryRefusal','getRefusalHistory','getAllRefusals','getAuditLog','getSupplierQuotes','addSupplierQuote','listSupportTickets','closeSupportTicket','escalateSupportTicket']){
+ for(const user of [null,limited])for(const method of ['getAllUsers','getActiveCarts','updateProduct','toggleProductVisibility','bulkInsertProducts','getScrapedProducts','approveScrapedProduct','syncScrapedToExistingProduct','updateScrapedProductStatus','refreshScrapedStoreMatches','updateOrderState','updateUserAccess','getPickingList','getDeliveryBoard','confirmPacking','updateOrderStatus','recordDeliveryRefusal','getRefusalHistory','getAllRefusals','getAuditLog','getSupplierQuotes','addSupplierQuote','listSupportTickets','closeSupportTicket','escalateSupportTicket']){
   await assert.rejects(execute({},res,{method,args:['target',{}]},{user,sql:denySql,store:{}}),e=>e.status===403);
  }
 });

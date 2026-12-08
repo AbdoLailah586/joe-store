@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { decodeDeliveryNotes, encodeDeliveryNotes, formatDeliveryAddress } from '../utils/deliveryAddress';
-import { Product, Order, CategoryKey, OrderStatus, PaymentMethod, PaymentStatus } from '../types';
+import { Product, Order, CategoryKey, OrderStatus, PaymentMethod, PaymentStatus, ScrapedCatalogResponse } from '../types';
 
 async function callStore(method: string, args: any[] = []) {
   const response = await fetch('/api/store', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({method,args}) });
@@ -617,6 +617,83 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
       return await callStore('regeneratePrintStationToken', []);
     } catch {
       return { success: false };
+    }
+  },
+
+  async getScrapedProducts(params?: {
+    sourceSite?: string;
+    status?: string;
+    brand?: string;
+    category?: string;
+    search?: string;
+    minImages?: number;
+    limit?: number;
+    offset?: number;
+  }): Promise<ScrapedCatalogResponse> {
+    try {
+      return await callStore('getScrapedProducts', [params || {}]);
+    } catch {
+      return { items: [], total: 0, summary: { total: 0, by_site: [], by_status: {}, brands: [], categories: [] } };
+    }
+  },
+
+  async refreshScrapedStoreMatches(): Promise<{ checked: number; matched: number }> {
+    try {
+      return await callStore('refreshScrapedStoreMatches', []);
+    } catch {
+      return { checked: 0, matched: 0 };
+    }
+  },
+
+  async approveScrapedProduct(
+    scrapedId: string,
+    payload: {
+      name_ar?: string;
+      name_en?: string;
+      brand?: string;
+      category?: string;
+      price: number;
+      original_price?: number | null;
+      cost_price?: number | null;
+      stock?: number;
+      warranty_months?: number;
+      condition?: string;
+      is_active?: boolean;
+      is_featured?: boolean;
+      images?: string[];
+      description_ar?: string;
+      description_en?: string;
+      features?: string[];
+      specs?: Record<string, string>;
+    }
+  ): Promise<{ success: boolean; product?: Product; error?: string }> {
+    try {
+      return await callStore('approveScrapedProduct', [scrapedId, payload]);
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'تعذر اعتماد المنتج.' };
+    }
+  },
+
+  async syncScrapedToExistingProduct(
+    scrapedId: string,
+    targetProductId: string,
+    options?: { mode?: 'replace_images' | 'merge_images'; syncSpecs?: boolean; syncFeatures?: boolean; syncDescription?: boolean }
+  ): Promise<{ success: boolean; imagesCount?: number; error?: string }> {
+    try {
+      return await callStore('syncScrapedToExistingProduct', [scrapedId, targetProductId, options || {}]);
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'تعذر مزامنة البيانات.' };
+    }
+  },
+
+  async updateScrapedProductStatus(
+    scrapedId: string,
+    status: 'pending' | 'ignored' | 'already_in_store'
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      return await callStore('updateScrapedProductStatus', [scrapedId, status]);
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'تعذر تحديث الحالة.' };
     }
   }
 };

@@ -2,7 +2,7 @@ import { cancelOrder as cancelStoredOrder } from './orderWrites.js';
 /// <reference types="vite/client" />
 import { neon } from '@neondatabase/serverless';
 import { decodeDeliveryNotes, encodeDeliveryNotes, formatDeliveryAddress } from '../src/utils/deliveryAddress.js';
-import type { Product, Order, CategoryKey, OrderStatus, PaymentMethod, PaymentStatus } from '../src/types/index.js';
+import type { Product, Order, CategoryKey, OrderStatus, PaymentMethod, PaymentStatus, ScrapedProduct, ScrapedCatalogResponse } from '../src/types/index.js';
 import {
     DEFAULT_WHATSAPP_TEMPLATES,
     buildServerOrderWhatsAppMessage,
@@ -24,6 +24,7 @@ const sql: any = Object.assign((strings: any, ...values: any[]) => queryClient()
 });
 
 const PRODUCT_SELECT_COLUMNS = `id, name_ar, name_en, category, brand, price, old_price, cost_price, stock_quantity, is_active, is_featured, is_preowned, battery_health, warranty, colors, storage_options, images, specs, created_at, updated_at`;
+const SCRAPED_PRODUCT_SELECT_COLUMNS = `id, source_site, source_domain, source_url, source_product_id, sku, model_name, name_ar, name_en, brand, source_category, source_categories, suggested_category, source_price, source_currency, source_in_stock, images, description_ar, description_en, features, specs, variants, extra_data, status, matched_product_id, approved_product_id, approved_at, approved_by, scraped_at, updated_at`;
 const ORDER_SELECT_COLUMNS = `id, order_number, customer_id, customer_name, customer_phone, customer_email, governorate, address, notes, items, subtotal, shipping_fee, discount, coupon_code, payment_receipt_url, idempotency_key, invoice_number, print_status, printed_at, total, payment_method, payment_status, payment_reference, status, courier_name, packed_at, packed_by, cancellation_reason, cancelled_by, cancelled_at, created_at, updated_at`;
 
 let printQueueSchemaReady: Promise<void> | null = null;
@@ -121,6 +122,273 @@ export async function ensureUserCrmColumns(): Promise<void> {
         });
     }
     return crmSchemaReady;
+}
+
+let scrapedCatalogSchemaReady: Promise<void> | null = null;
+export async function ensureScrapedCatalogSchema(): Promise<void> {
+    if (!scrapedCatalogSchemaReady) {
+        scrapedCatalogSchemaReady = (async () => {
+            await sql.query(`CREATE EXTENSION IF NOT EXISTS pg_trgm;`).catch(() => {});
+            await sql.query(`
+              CREATE TABLE IF NOT EXISTS scraped_products (
+                id VARCHAR(140) PRIMARY KEY,
+                source_site VARCHAR(60) NOT NULL,
+                source_domain VARCHAR(160) NOT NULL,
+                source_url TEXT NOT NULL UNIQUE,
+                source_product_id VARCHAR(160),
+                sku VARCHAR(140),
+                model_name VARCHAR(200),
+                name_ar VARCHAR(350) NOT NULL,
+                name_en VARCHAR(350) NOT NULL,
+                brand VARCHAR(140) NOT NULL,
+                source_category TEXT NOT NULL DEFAULT '',
+                source_categories JSONB NOT NULL DEFAULT '[]'::jsonb,
+                suggested_category VARCHAR(80) NOT NULL DEFAULT 'accessories',
+                source_price NUMERIC(12, 2),
+                source_currency VARCHAR(16) NOT NULL DEFAULT 'EGP',
+                source_in_stock BOOLEAN NOT NULL DEFAULT true,
+                images JSONB NOT NULL DEFAULT '[]'::jsonb,
+                description_ar TEXT NOT NULL DEFAULT '',
+                description_en TEXT NOT NULL DEFAULT '',
+                features JSONB NOT NULL DEFAULT '[]'::jsonb,
+                specs JSONB NOT NULL DEFAULT '{}'::jsonb,
+                variants JSONB NOT NULL DEFAULT '[]'::jsonb,
+                extra_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+                status VARCHAR(32) NOT NULL DEFAULT 'pending',
+                matched_product_id VARCHAR(100),
+                approved_product_id VARCHAR(100),
+                approved_at TIMESTAMPTZ,
+                approved_by VARCHAR(100),
+                scraped_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+            `);
+            await sql.query(`CREATE INDEX IF NOT EXISTS idx_scraped_products_site ON scraped_products(source_site);`);
+            await sql.query(`CREATE INDEX IF NOT EXISTS idx_scraped_products_status ON scraped_products(status);`);
+            await sql.query(`CREATE INDEX IF NOT EXISTS idx_scraped_products_brand ON scraped_products(brand);`);
+            await sql.query(`CREATE INDEX IF NOT EXISTS idx_scraped_products_category ON scraped_products(suggested_category);`);
+            await sql.query(`CREATE INDEX IF NOT EXISTS idx_scraped_products_matched ON scraped_products(matched_product_id) WHERE matched_product_id IS NOT NULL;`);
+        })().catch(err => {
+            scrapedCatalogSchemaReady = null;
+            throw err;
+        });
+    }
+    return scrapedCatalogSchemaReady;
+}
+
+function sanitizeCatalogImageUrl(raw: unknown): string | undefined {
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim().replace(/\0/g, '');
+    if (!trimmed) return undefined;
+    if (trimmed.startsWith('/product-images/') && !trimmed.includes('..') && trimmed.length <= 500) {
+        return trimmed;
+    }
+    if (trimmed.startsWith('data:')) {
+        const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
+        if (!match) return undefined;
+        const approxBytes = Math.floor((match[2].replace(/\s+/g, '').length * 3) / 4);
+        if (approxBytes <= 0 || approxBytes > 1_500_000) return undefined;
+        return trimmed;
+    }
+    try {
+        const parsed = new URL(trimmed);
+        if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && trimmed.length <= 1500) {
+            return parsed.toString();
+        }
+    } catch {}
+    return undefined;
+}
+
+function sanitizeCatalogImages(list: unknown): string[] {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of list) {
+        const clean = sanitizeCatalogImageUrl(item);
+        if (!clean || seen.has(clean)) continue;
+        seen.add(clean);
+        out.push(clean);
+        if (out.length >= 60) break;
+    }
+    return out;
+}
+
+function cleanScrapedString(value: unknown, maxLen = 4000): string {
+    return String(value ?? '').replace(/\0/g, '').trim().slice(0, maxLen);
+}
+
+const MATCH_STOP_WORDS = new Set([
+    'original', 'brand', 'new', 'with', 'and', 'for', 'the', 'edition', 'pro', 'plus', 'max', 'mini',
+    'wireless', 'bluetooth', 'smart', 'watch', 'smartwatch', 'earbuds', 'headphones', 'headset',
+    'charger', 'cable', 'power', 'bank', 'powerbank', 'speaker', 'usb', 'type', 'black', 'white',
+    'اصلي', 'أصلي', 'جديد', 'ساعة', 'ذكية', 'سماعة', 'شاحن', 'كابل', 'باور', 'بانك', 'سبيكر', 'مكبر', 'صوت', 'بلوتوث', 'مع', 'لون', 'اسود', 'أبيض'
+]);
+
+function normalizeMatchText(raw: unknown): string {
+    return String(raw ?? '')
+        .toLowerCase()
+        .replace(/[أإآ]/g, 'ا')
+        .replace(/ى/g, 'ي')
+        .replace(/ة/g, 'ه')
+        .replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ')
+        .trim();
+}
+
+const SPEC_UNIT_CODE_RE = /^(?:\d+(?:mah|wh|hz|khz|ghz|gb|tb|mb|mm|cm|ft|db|mp|hr|hrs|days?|w|a|v|k|g|m|s|p)|usb\d*|typec|pd\d*|qc\d*|qi\d*|ipx?\d+|bt\d*|gen\d+|pro\d*|max\d*|ultra\d*|mini\d*|air\d*|lite\d*|plus\d*|5g|4g|3d|4k|8k|hd)$/i;
+
+function extractDistinctiveCodes(raw: unknown): string[] {
+    const cleaned = String(raw ?? '').toLowerCase();
+    const tokens = cleaned.match(/[a-z0-9]+(?:[-_][a-z0-9]+)*/g) || [];
+    const codes = new Set<string>();
+    for (const t of tokens) {
+        const compact = t.replace(/[-_]/g, '');
+        if (compact.length >= 3 && /[a-z]/.test(compact) && /\d/.test(compact) && !SPEC_UNIT_CODE_RE.test(compact)) {
+            codes.add(compact);
+        }
+    }
+    return [...codes];
+}
+
+function extractMatchTokens(raw: unknown): string[] {
+    return normalizeMatchText(raw)
+        .split(/\s+/)
+        .filter(t => t.length >= 2 && !MATCH_STOP_WORDS.has(t));
+}
+
+interface StoreMatchCandidate {
+    id: string;
+    name_ar: string;
+    name_en: string;
+    brandNorm: string;
+    skuNorm: string;
+    modelNorm: string;
+    titleArNorm: string;
+    titleEnNorm: string;
+    codes: Set<string>;
+    tokens: Set<string>;
+}
+
+function buildStoreMatchIndex(storeRows: any[]): StoreMatchCandidate[] {
+    return storeRows.map(r => {
+        let details: any = {};
+        try {
+            const raw = r.specs?.__product_data;
+            details = typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
+        } catch {}
+        const combined = `${r.name_en || ''} ${r.name_ar || ''} ${details?.sku || ''} ${details?.model_name || ''}`;
+        return {
+            id: String(r.id),
+            name_ar: String(r.name_ar || ''),
+            name_en: String(r.name_en || ''),
+            brandNorm: normalizeMatchText(r.brand),
+            skuNorm: normalizeMatchText(details?.sku || '').replace(/\s+/g, ''),
+            modelNorm: normalizeMatchText(details?.model_name || '').replace(/\s+/g, ''),
+            titleArNorm: normalizeMatchText(r.name_ar),
+            titleEnNorm: normalizeMatchText(r.name_en),
+            codes: new Set(extractDistinctiveCodes(combined)),
+            tokens: new Set(extractMatchTokens(`${r.name_en || ''} ${r.name_ar || ''}`))
+        };
+    });
+}
+
+const BRAND_GROUPS: Record<string, string> = { soundcore: 'anker', anker: 'anker', redmi: 'xiaomi', xiaomi: 'xiaomi' };
+function brandsCompatible(a: string, b: string): boolean {
+    if (!a || !b) return false;
+    const ga = BRAND_GROUPS[a] || a;
+    const gb = BRAND_GROUPS[b] || b;
+    return ga === gb || ga.includes(gb) || gb.includes(ga);
+}
+function findBestStoreMatch(item: { sku?: string; model_name?: string; name_ar?: string; name_en?: string; brand?: string }, candidates: StoreMatchCandidate[]): string | null {
+    const brandNorm = normalizeMatchText(item.brand);
+    const skuNorm = normalizeMatchText(item.sku).replace(/\s+/g, '');
+    const modelNorm = normalizeMatchText(item.model_name).replace(/\s+/g, '');
+    const titleEnNorm = normalizeMatchText(item.name_en);
+    const titleArNorm = normalizeMatchText(item.name_ar);
+    const itemCodes = extractDistinctiveCodes(`${item.sku || ''} ${item.model_name || ''} ${item.name_en || ''} ${item.name_ar || ''}`);
+    const itemTokens = extractMatchTokens(`${item.name_en || ''} ${item.name_ar || ''}`);
+
+    for (const c of candidates) {
+        if (titleEnNorm && titleEnNorm.length >= 6 && titleEnNorm === c.titleEnNorm) return c.id;
+        if (titleArNorm && titleArNorm.length >= 6 && titleArNorm === c.titleArNorm) return c.id;
+        if (skuNorm && skuNorm.length >= 5 && /[a-z]/.test(skuNorm) && /\d/.test(skuNorm) && (skuNorm === c.skuNorm || skuNorm === c.modelNorm)) {
+            return c.id;
+        }
+        if (modelNorm && modelNorm.length >= 5 && /[a-z]/.test(modelNorm) && /\d/.test(modelNorm) && (modelNorm === c.modelNorm || modelNorm === c.skuNorm)) {
+            return c.id;
+        }
+    }
+
+    let bestId: string | null = null;
+    let bestScore = 0;
+    for (const c of candidates) {
+        const sameBrand = brandsCompatible(brandNorm, c.brandNorm);
+        const sharedCodes = itemCodes.filter(code => c.codes.has(code));
+        if (sharedCodes.length > 0 && sameBrand) {
+            const score = 100 + sharedCodes.length * 10;
+            if (score > bestScore) {
+                bestScore = score;
+                bestId = c.id;
+            }
+            continue;
+        }
+        if (sameBrand && itemTokens.length >= 3 && c.tokens.size >= 3) {
+            const overlap = itemTokens.filter(t => c.tokens.has(t)).length;
+            const ratio = overlap / Math.max(itemTokens.length, c.tokens.size);
+            if (overlap >= 3 && ratio >= 0.78) {
+                const score = Math.round(ratio * 90);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestId = c.id;
+                }
+            }
+        }
+    }
+    return bestId;
+}
+
+function mapRowToScrapedProduct(row: any, matchedMap?: Map<string, { id: string; name_ar: string; price: number; images_count: number; is_active?: boolean }>): ScrapedProduct {
+    const matchedId = row.approved_product_id || row.matched_product_id || null;
+    const summary = matchedId && matchedMap ? matchedMap.get(String(matchedId)) || null : null;
+    const rawSpecs = row.specs && typeof row.specs === 'object' && !Array.isArray(row.specs) ? row.specs : {};
+    const specs: Record<string, string> = {};
+    for (const [k, v] of Object.entries(rawSpecs)) {
+        if (k && v !== null && v !== undefined && String(v).trim()) {
+            specs[String(k)] = String(v).trim();
+        }
+    }
+    return {
+        id: String(row.id),
+        source_site: String(row.source_site || ''),
+        source_domain: String(row.source_domain || ''),
+        source_url: String(row.source_url || ''),
+        source_product_id: row.source_product_id || undefined,
+        sku: row.sku || undefined,
+        model_name: row.model_name || undefined,
+        name_ar: String(row.name_ar || row.name_en || ''),
+        name_en: String(row.name_en || row.name_ar || ''),
+        brand: String(row.brand || 'Generic'),
+        source_category: String(row.source_category || ''),
+        source_categories: Array.isArray(row.source_categories) ? row.source_categories.map(String) : [],
+        suggested_category: (row.suggested_category || 'accessories') as CategoryKey,
+        source_price: row.source_price != null ? Number(row.source_price) : null,
+        source_currency: String(row.source_currency || 'EGP'),
+        source_in_stock: row.source_in_stock !== false,
+        images: Array.isArray(row.images) ? row.images.filter((u: any) => typeof u === 'string' && u.trim()) : [],
+        description_ar: String(row.description_ar || ''),
+        description_en: String(row.description_en || ''),
+        features: Array.isArray(row.features) ? row.features.map(String).filter(Boolean) : [],
+        specs,
+        variants: Array.isArray(row.variants) ? row.variants : [],
+        extra_data: row.extra_data && typeof row.extra_data === 'object' ? row.extra_data : {},
+        status: (row.status || 'pending') as ScrapedProduct['status'],
+        matched_product_id: row.matched_product_id || null,
+        matched_product_summary: summary,
+        approved_product_id: row.approved_product_id || null,
+        approved_at: row.approved_at ? new Date(row.approved_at).toISOString() : null,
+        approved_by: row.approved_by || null,
+        scraped_at: row.scraped_at ? new Date(row.scraped_at).toISOString() : new Date().toISOString(),
+        updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString()
+    };
 }
 export interface ActiveCartRecord {
     session_id: string;
@@ -2367,6 +2635,585 @@ async getWishlistGap(limit = 5): Promise<{ product_id: string; name_ar: string; 
       return true;
     } catch {
       return false;
+    }
+  },
+
+  async getScrapedProducts(params?: {
+    sourceSite?: string;
+    status?: string;
+    brand?: string;
+    category?: string;
+    search?: string;
+    minImages?: number;
+    limit?: number;
+    offset?: number;
+  }): Promise<ScrapedCatalogResponse> {
+    try {
+      await ensureScrapedCatalogSchema();
+      const limit = Math.max(1, Math.min(60, Number(params?.limit) || 36));
+      const offset = Math.max(0, Number(params?.offset) || 0);
+      const sourceSite = params?.sourceSite?.trim();
+      const status = params?.status?.trim();
+      const brand = params?.brand?.trim();
+      const category = params?.category?.trim();
+      const search = params?.search?.trim();
+      const minImages = Math.max(0, Number(params?.minImages) || 0);
+
+      let whereSql = 'WHERE 1=1';
+      const qParams: any[] = [];
+      let idx = 1;
+      if (sourceSite && sourceSite !== 'all') {
+        whereSql += ` AND source_site = $${idx++}`;
+        qParams.push(sourceSite);
+      }
+      if (status && status !== 'all') {
+        whereSql += ` AND status = $${idx++}`;
+        qParams.push(status);
+      }
+      if (brand && brand !== 'all') {
+        whereSql += ` AND LOWER(brand) = LOWER($${idx++})`;
+        qParams.push(brand);
+      }
+      if (category && category !== 'all') {
+        whereSql += ` AND suggested_category = $${idx++}`;
+        qParams.push(category);
+      }
+      if (minImages > 0) {
+        whereSql += ` AND jsonb_array_length(images) >= $${idx++}`;
+        qParams.push(minImages);
+      }
+      if (search) {
+        whereSql += ` AND (name_ar ILIKE $${idx} OR name_en ILIKE $${idx} OR brand ILIKE $${idx} OR COALESCE(sku, '') ILIKE $${idx} OR COALESCE(model_name, '') ILIKE $${idx} OR source_category ILIKE $${idx})`;
+        qParams.push(`%${search}%`);
+        idx++;
+      }
+
+      const dataSql = `SELECT ${SCRAPED_PRODUCT_SELECT_COLUMNS} FROM scraped_products ${whereSql} ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'already_in_store' THEN 1 WHEN 'approved' THEN 2 ELSE 3 END, jsonb_array_length(images) DESC, updated_at DESC, id ASC LIMIT $${idx} OFFSET $${idx + 1}`;
+      const countSql = `SELECT COUNT(*)::int AS total FROM scraped_products ${whereSql}`;
+
+      const [rows, countRows, siteRows, statusRows, brandRows, categoryRows] = await Promise.all([
+        sql.query(dataSql, [...qParams, limit, offset]),
+        sql.query(countSql, qParams),
+        sql.query(`
+          SELECT
+            source_site,
+            COUNT(*)::int AS count,
+            COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
+            COUNT(*) FILTER (WHERE status = 'approved')::int AS approved,
+            COUNT(*) FILTER (WHERE status = 'already_in_store')::int AS matched
+          FROM scraped_products
+          GROUP BY source_site
+          ORDER BY count DESC;
+        `),
+        sql.query(`SELECT status, COUNT(*)::int AS count FROM scraped_products GROUP BY status;`),
+        sql.query(`SELECT brand, COUNT(*)::int AS count FROM scraped_products GROUP BY brand ORDER BY count DESC, brand ASC LIMIT 60;`),
+        sql.query(`SELECT suggested_category AS category, COUNT(*)::int AS count FROM scraped_products GROUP BY suggested_category ORDER BY count DESC;`)
+      ]);
+
+      const linkedIds = Array.from(new Set(
+        (rows as any[])
+          .map(r => r.approved_product_id || r.matched_product_id)
+          .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      ));
+      const matchedMap = new Map<string, { id: string; name_ar: string; price: number; images_count: number; is_active?: boolean }>();
+      if (linkedIds.length > 0) {
+        const matchedRows = await sql`
+          SELECT id, name_ar, price, is_active, COALESCE(jsonb_array_length(images), 0)::int AS images_count
+          FROM products
+          WHERE id = ANY(${linkedIds});
+        `.catch(() => []);
+        for (const m of matchedRows as any[]) {
+          matchedMap.set(String(m.id), {
+            id: String(m.id),
+            name_ar: String(m.name_ar || ''),
+            price: Number(m.price || 0),
+            images_count: Number(m.images_count || 0),
+            is_active: m.is_active !== false
+          });
+        }
+      }
+
+      const byStatus: Record<string, number> = {};
+      let grandTotal = 0;
+      for (const s of statusRows as any[]) {
+        byStatus[String(s.status)] = Number(s.count || 0);
+        grandTotal += Number(s.count || 0);
+      }
+
+      return {
+        items: (rows as any[]).map(r => mapRowToScrapedProduct(r, matchedMap)),
+        total: Number(countRows[0]?.total || 0),
+        summary: {
+          total: grandTotal,
+          by_site: (siteRows as any[]).map(r => ({
+            source_site: String(r.source_site),
+            count: Number(r.count || 0),
+            pending: Number(r.pending || 0),
+            approved: Number(r.approved || 0),
+            matched: Number(r.matched || 0)
+          })),
+          by_status: byStatus,
+          brands: (brandRows as any[]).map(r => ({ brand: String(r.brand), count: Number(r.count || 0) })),
+          categories: (categoryRows as any[]).map(r => ({ category: String(r.category), count: Number(r.count || 0) }))
+        }
+      };
+    } catch (error) {
+      console.error('❌ neonDb.getScrapedProducts error:', error);
+      return { items: [], total: 0, summary: { total: 0, by_site: [], by_status: {}, brands: [], categories: [] } };
+    }
+  },
+
+  async bulkUpsertScrapedProducts(items: any[]): Promise<{ inserted: number; matched: number; errors: number }> {
+    await ensureScrapedCatalogSchema();
+    const storeRows = await sql`SELECT id, name_ar, name_en, brand, specs FROM products;`.catch(() => []);
+    const candidates = buildStoreMatchIndex(storeRows as any[]);
+    let inserted = 0;
+    let matched = 0;
+    let errors = 0;
+    const chunkSize = 100;
+
+    for (let i = 0; i < items.length; i += chunkSize) {
+      const chunk = items.slice(i, i + chunkSize);
+      const payload = chunk.map(item => {
+        const images = sanitizeCatalogImages(item.images);
+        const matchId = findBestStoreMatch(item, candidates);
+        if (matchId) matched++;
+        const cleanFeatures = Array.isArray(item.features)
+          ? item.features.map((f: any) => cleanScrapedString(f, 800)).filter(Boolean).slice(0, 40)
+          : [];
+        const rawSpecs = item.specs && typeof item.specs === 'object' && !Array.isArray(item.specs) ? item.specs : {};
+        const cleanSpecs: Record<string, string> = {};
+        for (const [k, v] of Object.entries(rawSpecs)) {
+          const ck = cleanScrapedString(k, 160);
+          const cv = cleanScrapedString(v, 500);
+          if (ck && cv && !ck.startsWith('__')) cleanSpecs[ck] = cv;
+        }
+        return {
+          id: cleanScrapedString(item.id, 140),
+          source_site: cleanScrapedString(item.source_site, 60),
+          source_domain: cleanScrapedString(item.source_domain, 160),
+          source_url: cleanScrapedString(item.source_url, 1500),
+          source_product_id: item.source_product_id ? cleanScrapedString(item.source_product_id, 160) : null,
+          sku: item.sku ? cleanScrapedString(item.sku, 140) : null,
+          model_name: item.model_name ? cleanScrapedString(item.model_name, 200) : null,
+          name_ar: cleanScrapedString(item.name_ar || item.name_en, 350) || 'منتج مسحوب',
+          name_en: cleanScrapedString(item.name_en || item.name_ar, 350) || 'Scraped Product',
+          brand: cleanScrapedString(item.brand, 140) || 'Generic',
+          source_category: cleanScrapedString(item.source_category, 500),
+          source_categories: Array.isArray(item.source_categories) ? item.source_categories.map((c: any) => cleanScrapedString(c, 160)).filter(Boolean).slice(0, 20) : [],
+          suggested_category: cleanScrapedString(item.suggested_category, 80) || 'accessories',
+          source_price: item.source_price != null && Number.isFinite(Number(item.source_price)) ? Number(item.source_price) : null,
+          source_currency: cleanScrapedString(item.source_currency, 16) || 'EGP',
+          source_in_stock: item.source_in_stock !== false,
+          images,
+          description_ar: cleanScrapedString(item.description_ar, 8000),
+          description_en: cleanScrapedString(item.description_en, 8000),
+          features: cleanFeatures,
+          specs: cleanSpecs,
+          variants: Array.isArray(item.variants) ? item.variants.slice(0, 40) : [],
+          extra_data: item.extra_data && typeof item.extra_data === 'object' ? item.extra_data : {},
+          status: matchId ? 'already_in_store' : 'pending',
+          matched_product_id: matchId
+        };
+      }).filter(r => r.id && r.source_url && r.source_site);
+
+      if (!payload.length) continue;
+      try {
+        await sql.query(
+          `INSERT INTO scraped_products (
+            id, source_site, source_domain, source_url, source_product_id, sku, model_name,
+            name_ar, name_en, brand, source_category, source_categories, suggested_category,
+            source_price, source_currency, source_in_stock, images, description_ar, description_en,
+            features, specs, variants, extra_data, status, matched_product_id
+          )
+          SELECT
+            r.id, r.source_site, r.source_domain, r.source_url, r.source_product_id, r.sku, r.model_name,
+            r.name_ar, r.name_en, r.brand, r.source_category, r.source_categories, r.suggested_category,
+            r.source_price, r.source_currency, r.source_in_stock, r.images, r.description_ar, r.description_en,
+            r.features, r.specs, r.variants, r.extra_data, r.status, r.matched_product_id
+          FROM jsonb_to_recordset($1::jsonb) AS r(
+            id VARCHAR(140), source_site VARCHAR(60), source_domain VARCHAR(160), source_url TEXT,
+            source_product_id VARCHAR(160), sku VARCHAR(140), model_name VARCHAR(200),
+            name_ar VARCHAR(350), name_en VARCHAR(350), brand VARCHAR(140),
+            source_category TEXT, source_categories JSONB, suggested_category VARCHAR(80),
+            source_price NUMERIC(12,2), source_currency VARCHAR(16), source_in_stock BOOLEAN,
+            images JSONB, description_ar TEXT, description_en TEXT,
+            features JSONB, specs JSONB, variants JSONB, extra_data JSONB,
+            status VARCHAR(32), matched_product_id VARCHAR(100)
+          )
+          ON CONFLICT (source_url) DO UPDATE SET
+            source_product_id = EXCLUDED.source_product_id,
+            sku = EXCLUDED.sku,
+            model_name = EXCLUDED.model_name,
+            name_ar = EXCLUDED.name_ar,
+            name_en = EXCLUDED.name_en,
+            brand = EXCLUDED.brand,
+            source_category = EXCLUDED.source_category,
+            source_categories = EXCLUDED.source_categories,
+            suggested_category = EXCLUDED.suggested_category,
+            source_price = EXCLUDED.source_price,
+            source_currency = EXCLUDED.source_currency,
+            source_in_stock = EXCLUDED.source_in_stock,
+            images = EXCLUDED.images,
+            description_ar = EXCLUDED.description_ar,
+            description_en = EXCLUDED.description_en,
+            features = EXCLUDED.features,
+            specs = EXCLUDED.specs,
+            variants = EXCLUDED.variants,
+            extra_data = EXCLUDED.extra_data,
+            matched_product_id = CASE
+              WHEN scraped_products.status = 'approved' THEN scraped_products.matched_product_id
+              ELSE EXCLUDED.matched_product_id
+            END,
+            status = CASE
+              WHEN scraped_products.status IN ('approved', 'ignored') THEN scraped_products.status
+              WHEN EXCLUDED.matched_product_id IS NOT NULL THEN 'already_in_store'
+              ELSE 'pending'
+            END,
+            updated_at = NOW();`,
+          [JSON.stringify(payload)]
+        );
+        inserted += payload.length;
+      } catch (err) {
+        console.error('❌ bulkUpsertScrapedProducts chunk error:', err);
+        errors += payload.length;
+      }
+    }
+    return { inserted, matched, errors };
+  },
+
+  async refreshScrapedStoreMatches(): Promise<{ checked: number; matched: number }> {
+    await ensureScrapedCatalogSchema();
+    const [storeRows, scrapedRows] = await Promise.all([
+      sql`SELECT id, name_ar, name_en, brand, specs FROM products;`,
+      sql`SELECT id, sku, model_name, name_ar, name_en, brand, status FROM scraped_products WHERE status IN ('pending', 'already_in_store');`
+    ]);
+    const candidates = buildStoreMatchIndex(storeRows as any[]);
+    const updates: { id: string; matched_product_id: string | null; status: string }[] = [];
+    let matchedCount = 0;
+    for (const row of scrapedRows as any[]) {
+      const mId = findBestStoreMatch(row, candidates);
+      if (mId) matchedCount++;
+      updates.push({
+        id: String(row.id),
+        matched_product_id: mId,
+        status: mId ? 'already_in_store' : 'pending'
+      });
+    }
+    const chunkSize = 200;
+    for (let i = 0; i < updates.length; i += chunkSize) {
+      const chunk = updates.slice(i, i + chunkSize);
+      await sql.query(
+        `UPDATE scraped_products sp
+         SET matched_product_id = r.matched_product_id,
+             status = r.status,
+             updated_at = NOW()
+         FROM jsonb_to_recordset($1::jsonb) AS r(id VARCHAR(140), matched_product_id VARCHAR(100), status VARCHAR(32))
+         WHERE sp.id = r.id;`,
+        [JSON.stringify(chunk)]
+      );
+    }
+    return { checked: updates.length, matched: matchedCount };
+  },
+
+  async approveScrapedProduct(
+    scrapedId: string,
+    payload: {
+      name_ar?: string;
+      name_en?: string;
+      brand?: string;
+      category?: string;
+      price: number;
+      original_price?: number | null;
+      cost_price?: number | null;
+      stock?: number;
+      warranty_months?: number;
+      condition?: string;
+      is_active?: boolean;
+      is_featured?: boolean;
+      images?: string[];
+      description_ar?: string;
+      description_en?: string;
+      features?: string[];
+      specs?: Record<string, string>;
+    },
+    actor?: { id?: string; name?: string }
+  ): Promise<{ success: boolean; product?: Product; error?: string }> {
+    try {
+      await ensureScrapedCatalogSchema();
+      const rows = await sql.query(
+        `SELECT ${SCRAPED_PRODUCT_SELECT_COLUMNS} FROM scraped_products WHERE id = $1 LIMIT 1;`,
+        [cleanScrapedString(scrapedId, 140)]
+      );
+      const row = (rows as any[])[0];
+      if (!row) return { success: false, error: 'المنتج المسحوب غير موجود.' };
+
+      const scraped = mapRowToScrapedProduct(row);
+      const price = Number(payload?.price);
+      const isActive = payload?.is_active !== false;
+      if (!Number.isFinite(price) || price < 0 || (isActive && price <= 0)) {
+        return { success: false, error: 'حدد سعر بيع صحيحًا أكبر من صفر لتفعيل المنتج في المتجر.' };
+      }
+
+      const nameAr = cleanScrapedString(payload?.name_ar || scraped.name_ar || scraped.name_en, 255);
+      const nameEn = cleanScrapedString(payload?.name_en || scraped.name_en || nameAr, 255);
+      const brand = cleanScrapedString(payload?.brand || scraped.brand || 'Generic', 100);
+      const category = cleanScrapedString(payload?.category || scraped.suggested_category || 'accessories', 50);
+      if (!nameAr) return { success: false, error: 'اسم المنتج مطلوب.' };
+
+      const stockQty = Math.max(0, Math.floor(Number(payload?.stock ?? 5) || 0));
+      const warrantyMonths = Math.max(0, Math.floor(Number(payload?.warranty_months ?? 12) || 0));
+      const oldPriceRaw = payload?.original_price != null && Number(payload.original_price) > price ? Number(payload.original_price) : null;
+      const costPriceRaw = payload?.cost_price != null && Number.isFinite(Number(payload.cost_price)) && Number(payload.cost_price) >= 0 ? Number(payload.cost_price) : 0;
+      const condition = (['brand_new', 'mint', 'used_good', 'unknown'].includes(String(payload?.condition || ''))
+        ? payload.condition
+        : 'brand_new') as Product['condition'];
+
+      const selectedImages = sanitizeCatalogImages(Array.isArray(payload?.images) && payload.images.length > 0 ? payload.images : scraped.images);
+      const finalImages = selectedImages.length > 0 ? selectedImages : ['/product-placeholder.svg'];
+
+      const cleanFeatures = Array.isArray(payload?.features)
+        ? payload.features.map(f => cleanScrapedString(f, 800)).filter(Boolean)
+        : scraped.features;
+      const inputSpecs = payload?.specs && typeof payload.specs === 'object' && !Array.isArray(payload.specs) ? payload.specs : scraped.specs;
+      const publicSpecs: Record<string, string> = {};
+      for (const [k, v] of Object.entries(inputSpecs || {})) {
+        const ck = cleanScrapedString(k, 160);
+        const cv = cleanScrapedString(v, 500);
+        if (ck && cv && !ck.startsWith('__')) publicSpecs[ck] = cv;
+      }
+
+      const colors = (scraped.variants || [])
+        .map(v => v?.color || v?.title)
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .slice(0, 12)
+        .map(c => ({ name_ar: c.trim(), name_en: c.trim(), hex: '#334155' }));
+
+      const productId = `prod-scr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const descriptionAr = cleanScrapedString(payload?.description_ar ?? scraped.description_ar, 6000);
+      const descriptionEn = cleanScrapedString(payload?.description_en ?? scraped.description_en, 6000);
+
+      const newProduct: Product = {
+        id: productId,
+        sku: scraped.sku || productId.toUpperCase(),
+        model_name: scraped.model_name || scraped.sku,
+        catalog_status: 'verified',
+        image_is_illustrative: false,
+        data_sources: [{ url: scraped.source_url, title: scraped.source_domain }],
+        name_ar: nameAr,
+        name_en: nameEn,
+        brand,
+        category: category as CategoryKey,
+        condition,
+        available_colors: colors,
+        price,
+        original_price: oldPriceRaw || undefined,
+        cost_price: costPriceRaw,
+        stock: stockQty,
+        recorded_stock: stockQty,
+        recorded_images: finalImages,
+        in_stock: isActive && stockQty > 0 && price > 0,
+        is_active: isActive,
+        is_featured: Boolean(payload?.is_featured),
+        images: finalImages,
+        description_ar: descriptionAr || nameAr,
+        description_en: descriptionEn || nameEn,
+        specs: publicSpecs,
+        quick_specs: publicSpecs,
+        about_item: cleanFeatures,
+        feature_banners: Array.isArray(scraped.extra_data?.feature_banners) ? scraped.extra_data.feature_banners : undefined,
+        warranty_months: warrantyMonths,
+        rating: 0,
+        reviews_count: 0,
+        created_at: new Date().toISOString().split('T')[0]
+      };
+
+      const productDataBlob = {
+        ...newProduct,
+        cost_price: undefined,
+        specs: undefined,
+        images: undefined
+      };
+      const specsColumn = {
+        ...publicSpecs,
+        __product_data: productDataBlob
+      };
+
+      await sql`
+        INSERT INTO products (
+          id, name_ar, name_en, category, brand, price, old_price, cost_price,
+          stock_quantity, is_active, is_featured, is_preowned, battery_health,
+          warranty, colors, storage_options, images, specs
+        )
+        VALUES (
+          ${productId},
+          ${nameAr},
+          ${nameEn},
+          ${category},
+          ${brand},
+          ${price},
+          ${oldPriceRaw},
+          ${costPriceRaw},
+          ${stockQty},
+          ${isActive},
+          ${Boolean(payload?.is_featured)},
+          ${condition === 'mint' || condition === 'used_good'},
+          ${null},
+          ${warrantyMonths > 0 ? `${warrantyMonths} شهور` : null},
+          ${JSON.stringify(colors)}::jsonb,
+          ${'[]'}::jsonb,
+          ${JSON.stringify(finalImages)}::jsonb,
+          ${JSON.stringify(specsColumn)}::jsonb
+        );
+      `;
+
+      await sql`
+        UPDATE scraped_products
+        SET status = 'approved',
+            approved_product_id = ${productId},
+            matched_product_id = ${productId},
+            approved_at = NOW(),
+            approved_by = ${actor?.id || null},
+            updated_at = NOW()
+        WHERE id = ${scraped.id};
+      `;
+
+      await logAudit({
+        actorId: actor?.id,
+        actorName: actor?.name,
+        action: 'SCRAPED_PRODUCT_APPROVED',
+        entity: 'product',
+        entityId: productId,
+        after: {
+          scrapedId: scraped.id,
+          source_site: scraped.source_site,
+          source_url: scraped.source_url,
+          price,
+          images_count: finalImages.length
+        }
+      });
+
+      return { success: true, product: newProduct };
+    } catch (error: any) {
+      console.error('❌ approveScrapedProduct error:', error);
+      return { success: false, error: error?.message || 'تعذر اعتماد المنتج وإضافته للمتجر.' };
+    }
+  },
+
+  async syncScrapedToExistingProduct(
+    scrapedId: string,
+    targetProductId: string,
+    options?: { mode?: 'replace_images' | 'merge_images'; syncSpecs?: boolean; syncFeatures?: boolean; syncDescription?: boolean },
+    actor?: { id?: string; name?: string }
+  ): Promise<{ success: boolean; imagesCount?: number; error?: string }> {
+    try {
+      await ensureScrapedCatalogSchema();
+      const [sRows, pRows] = await Promise.all([
+        sql.query(`SELECT ${SCRAPED_PRODUCT_SELECT_COLUMNS} FROM scraped_products WHERE id = $1 LIMIT 1;`, [cleanScrapedString(scrapedId, 140)]),
+        sql.query(`SELECT ${PRODUCT_SELECT_COLUMNS} FROM products WHERE id = $1 LIMIT 1;`, [cleanScrapedString(targetProductId, 100)])
+      ]);
+      const sRow = (sRows as any[])[0];
+      const pRow = (pRows as any[])[0];
+      if (!sRow) return { success: false, error: 'المنتج المسحوب غير موجود.' };
+      if (!pRow) return { success: false, error: 'المنتج المستهدف غير موجود في متجر جو ستور.' };
+
+      const scraped = mapRowToScrapedProduct(sRow);
+      const existing = mapRowToProduct(pRow);
+      const mode = options?.mode || 'merge_images';
+
+      let nextImages: string[] = [];
+      if (mode === 'replace_images') {
+        nextImages = sanitizeCatalogImages(scraped.images);
+      } else {
+        const currentValid = (existing.recorded_images || existing.images || []).filter(u => u && u !== '/product-placeholder.svg');
+        nextImages = sanitizeCatalogImages([...currentValid, ...scraped.images]);
+      }
+      if (!nextImages.length) nextImages = existing.images;
+
+      const nextSpecs = options?.syncSpecs !== false
+        ? { ...scraped.specs, ...existing.specs }
+        : { ...existing.specs };
+      const existingData = pRow.specs?.__product_data && typeof pRow.specs.__product_data === 'object' ? pRow.specs.__product_data : {};
+      const nextFeatures = options?.syncFeatures !== false && scraped.features.length
+        ? (existing.about_item?.length ? Array.from(new Set([...existing.about_item, ...scraped.features])) : scraped.features)
+        : existing.about_item;
+      const nextSources = Array.isArray(existing.data_sources) ? [...existing.data_sources] : [];
+      if (!nextSources.some(src => src.url === scraped.source_url)) {
+        nextSources.push({ url: scraped.source_url, title: scraped.source_domain });
+      }
+
+      const nextProductData = {
+        ...existingData,
+        recorded_images: nextImages,
+        about_item: nextFeatures,
+        quick_specs: Object.keys(nextSpecs).length ? nextSpecs : existingData.quick_specs,
+        data_sources: nextSources,
+        ...(options?.syncDescription && scraped.description_ar ? { description_ar: scraped.description_ar } : {}),
+        ...(options?.syncDescription && scraped.description_en ? { description_en: scraped.description_en } : {})
+      };
+      const specsPayload = { ...nextSpecs, __product_data: nextProductData };
+
+      await sql`
+        UPDATE products
+        SET images = ${JSON.stringify(nextImages)}::jsonb,
+            specs = ${JSON.stringify(specsPayload)}::jsonb,
+            updated_at = NOW()
+        WHERE id = ${existing.id};
+      `;
+
+      await sql`
+        UPDATE scraped_products
+        SET matched_product_id = ${existing.id},
+            status = CASE WHEN status = 'approved' THEN 'approved' ELSE 'already_in_store' END,
+            updated_at = NOW()
+        WHERE id = ${scraped.id};
+      `;
+
+      await logAudit({
+        actorId: actor?.id,
+        actorName: actor?.name,
+        action: 'SCRAPED_DATA_SYNCED_TO_PRODUCT',
+        entity: 'product',
+        entityId: existing.id,
+        after: { scrapedId: scraped.id, mode, images_count: nextImages.length }
+      });
+
+      return { success: true, imagesCount: nextImages.length };
+    } catch (error: any) {
+      console.error('❌ syncScrapedToExistingProduct error:', error);
+      return { success: false, error: error?.message || 'تعذر مزامنة الصور والتفاصيل مع المنتج.' };
+    }
+  },
+
+  async updateScrapedProductStatus(
+    scrapedId: string,
+    status: 'pending' | 'ignored' | 'already_in_store',
+    actor?: { id?: string; name?: string }
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      await ensureScrapedCatalogSchema();
+      if (!['pending', 'ignored', 'already_in_store'].includes(status)) {
+        return { success: false, error: 'حالة غير صالحة.' };
+      }
+      const cleanId = cleanScrapedString(scrapedId, 140);
+      await sql`
+        UPDATE scraped_products
+        SET status = ${status}, updated_at = NOW()
+        WHERE id = ${cleanId};
+      `;
+      if (actor) {
+        await logAudit({
+          actorId: actor.id,
+          actorName: actor.name,
+          action: 'SCRAPED_STATUS_CHANGED',
+          entity: 'scraped_product',
+          entityId: cleanId,
+          after: { status }
+        });
+      }
+      return { success: true };
+    } catch (error: any) {
+      return { success: false, error: error?.message || 'تعذر تحديث الحالة.' };
     }
   }
 };

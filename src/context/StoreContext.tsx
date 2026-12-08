@@ -374,7 +374,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if(!cancelled){setProducts(snapshot?.products||[]);setCatalogSavedAt(snapshot?.savedAt);setIsOfflineCatalog(true)}
     };
     // 1. Fetch public catalog via CDN-cacheable GET; staff with product access fetch live uncached rows via POST
-    const canViewHiddenProducts = ['products', 'inventory', 'quality', 'stocktake', 'reorder', 'labels', 'suppliers']
+    const canViewHiddenProducts = ['products', 'scraped_catalog', 'inventory', 'quality', 'stocktake', 'reorder', 'labels', 'suppliers']
       .some(section => accountSections.includes(section));
     const catalogRequest = deviceIsOnline()
       ? neonDb.getAllProducts({ includeHidden: canViewHiddenProducts })
