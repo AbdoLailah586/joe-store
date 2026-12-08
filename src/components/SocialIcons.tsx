@@ -51,12 +51,12 @@ export const SocialIconLinks: React.FC = () => {
     {
       key: 'instagram',
       label: 'Instagram',
-      href: settings.instagram_url?.startsWith('http') ? settings.instagram_url : 'https://www.instagram.com/joestore'
+      href: settings.instagram_url?.startsWith('http') ? settings.instagram_url : 'https://www.instagram.com/joestorejoe/'
     },
     {
       key: 'facebook',
       label: 'Facebook',
-      href: settings.facebook_url?.startsWith('http') ? settings.facebook_url : 'https://www.facebook.com/joestore'
+      href: settings.facebook_url?.startsWith('http') ? settings.facebook_url : 'https://www.facebook.com/JOESTORE2022'
     }
   ];
 

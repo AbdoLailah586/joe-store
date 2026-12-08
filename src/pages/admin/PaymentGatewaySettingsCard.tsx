@@ -51,7 +51,7 @@ export const PaymentGatewaySettingsCard: React.FC = () => {
     void loadConfig();
   }, []);
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://joe-store-2026.vercel.app';
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.joestore-eg.com';
   const webhookUrl = `${origin}/api/payment-callback?provider=${provider === 'paymob' ? 'paymob' : 'kashier'}`;
 
   const saveConfig = async () => {

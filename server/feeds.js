@@ -22,7 +22,7 @@ function escXml(val) {
 }
 
 export async function handleSitemap(req, res, deps) {
-  const host = req.headers['x-forwarded-host'] || req.headers['host'] || 'joe-store-2026.vercel.app';
+  const host = req.headers['x-forwarded-host'] || req.headers['host'] || 'www.joestore-eg.com';
   const proto = req.headers['x-forwarded-proto'] || (/^(localhost|127\.0\.0\.1)(:|$)/i.test(host) ? 'http' : 'https');
   const baseUrl = `${proto}://${host}`;
 
@@ -88,7 +88,7 @@ ${urls.join('\n')}
 }
 
 export async function handleMetaFeed(req, res, deps) {
-  const host = req.headers['x-forwarded-host'] || req.headers['host'] || 'joe-store-2026.vercel.app';
+  const host = req.headers['x-forwarded-host'] || req.headers['host'] || 'www.joestore-eg.com';
   const proto = req.headers['x-forwarded-proto'] || (/^(localhost|127\.0\.0\.1)(:|$)/i.test(host) ? 'http' : 'https');
   const baseUrl = `${proto}://${host}`;
 

@@ -40,7 +40,7 @@ export default async function handler(req, res) {
   const productId = (id || reqUrl.searchParams.get('id') || '').trim();
 
   // Determine host and protocol
-  const host = req.headers['x-forwarded-host'] || req.headers['host'] || 'joe-store-2026.vercel.app';
+  const host = req.headers['x-forwarded-host'] || req.headers['host'] || 'www.joestore-eg.com';
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const baseUrl = `${proto}://${host}`;
   const canonicalUrl = `${baseUrl}/product/${encodeURIComponent(productId)}`;

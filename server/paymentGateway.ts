@@ -282,7 +282,7 @@ export async function ensurePaymentTransactionsTable(sql: any) {
   await sql.query(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS checkout_url TEXT;`).catch(() => {});
 }
 
-export function resolveRequestOrigin(req: any, fallbackOrigin = 'https://joe-store-2026.vercel.app'): string {
+export function resolveRequestOrigin(req: any, fallbackOrigin = 'https://www.joestore-eg.com'): string {
   const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').trim();
   if (!host) return fallbackOrigin;
   const proto = String(req?.headers?.['x-forwarded-proto'] || (/^(localhost|127\.0\.0\.1)(:|$)/i.test(host) ? 'http' : 'https')).trim();

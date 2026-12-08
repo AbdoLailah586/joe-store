@@ -10,7 +10,7 @@ export const MarketingAdToolsCard: React.FC<{
   updateSettings: (partial: Partial<StoreSettings>) => void;
 }> = ({ settings, updateSettings }) => {
   const { products } = useStore();
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://joe-store-2026.vercel.app';
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.joestore-eg.com';
 
   const [copiedKey, setCopiedKey] = useState('');
   const [adSource, setAdSource] = useState<AdPlatformSource>('facebook');

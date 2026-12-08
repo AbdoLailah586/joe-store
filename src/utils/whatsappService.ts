@@ -33,8 +33,8 @@ export const defaultSettings: StoreSettings = {
   shipping_fee_default: 35,
   free_shipping_threshold: 2500,
   tiktok_url: 'https://www.tiktok.com/@joestore2026',
-  instagram_url: 'https://www.instagram.com/joestore',
-  facebook_url: 'https://www.facebook.com/joestore',
+  instagram_url: 'https://www.instagram.com/joestorejoe/',
+  facebook_url: 'https://www.facebook.com/JOESTORE2022',
   active_theme: 'royal_gold',
   hero_slides: [
     {

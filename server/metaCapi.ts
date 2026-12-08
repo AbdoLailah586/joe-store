@@ -64,7 +64,7 @@ export async function sendMetaConversionEvent(params: {
         event_time: Math.floor(Date.now() / 1000),
         event_id: params.eventId,
         action_source: 'website',
-        event_source_url: params.sourceUrl || 'https://joe-store-2026.vercel.app/',
+        event_source_url: params.sourceUrl || 'https://www.joestore-eg.com/',
         user_data: userData,
         custom_data: {
           currency: params.currency || 'EGP',

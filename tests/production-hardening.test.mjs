@@ -570,7 +570,7 @@ test('Meta Pixel deduplicates Purchase events via eventID & CAPI includes EMQ fi
     assert.equal(res.sent, true);
     assert.equal(capturedPayload.test_event_code, 'TEST12345');
     assert.equal(capturedPayload.data[0].event_id, 'JOE-99881');
-    assert.equal(capturedPayload.data[0].event_source_url, 'https://joe-store-2026.vercel.app/');
+    assert.equal(capturedPayload.data[0].event_source_url, 'https://www.joestore-eg.com/');
     assert.equal(capturedPayload.data[0].user_data.fbp, 'fb.1.1700000000000.123456789');
     assert.equal(capturedPayload.data[0].user_data.fbc, 'fb.1.1700000000001.AbCdEf_123');
     assert.ok(Array.isArray(capturedPayload.data[0].user_data.country) && capturedPayload.data[0].user_data.country[0].length === 64);

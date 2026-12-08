@@ -74,7 +74,7 @@ export function buildProductAdUrl(params: {
   campaign?: string;
 }): string {
   const origin = String(
-    params.origin ?? (typeof window !== 'undefined' ? window.location.origin : 'https://joe-store-2026.vercel.app')
+    params.origin ?? (typeof window !== 'undefined' ? window.location.origin : 'https://www.joestore-eg.com')
   ).replace(/\/+$/, '');
   const base = `${origin}/product/${encodeURIComponent(String(params.productId || '').trim())}`;
   return appendUtms(base, params);
@@ -88,7 +88,7 @@ export function buildStoreAdUrl(params: {
   campaign?: string;
 }): string {
   const origin = String(
-    params.origin ?? (typeof window !== 'undefined' ? window.location.origin : 'https://joe-store-2026.vercel.app')
+    params.origin ?? (typeof window !== 'undefined' ? window.location.origin : 'https://www.joestore-eg.com')
   ).replace(/\/+$/, '');
   const rawPath = String(params.path || '/').trim();
   const safePath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
