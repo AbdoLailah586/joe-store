@@ -53,6 +53,13 @@ export const defaultSettings: StoreSettings = {
     printer_name: '',
     footer_note: 'شكراً لتسوقكم من JOE STORE — يحق للعميل المعاينة قبل الدفع',
   },
+  deposit_settings: {
+    mode: 'fixed',
+    fixed_amount: 50,
+    percentage: 10,
+    min_amount: 50,
+    allow_cod: false,
+  },
   hero_slides: [
     {
       id: 'slide-hunter-banner',
@@ -264,7 +271,12 @@ export const buildOrderConfirmationMessage = (order: Order, settings: StoreSetti
     ? `\n*رابط موقع التوصيل على خرائط جوجل:* \n${order.google_maps_url}`
     : '';
 
-  return `*أهلاً بك يا ${order.customer_name} في متجر جو ستور (JOE Store)*
+  const isDeposit = order.payment_scope === 'deposit' && Number(order.deposit_amount || 0) > 0;
+  const depositLine = isDeposit
+    ? `\n▫️ *نظام الدفع:* دفع عربون مبدئي (${Number(order.deposit_amount).toLocaleString()} ج.م) — المتبقي عند الاستلام: ${Number(order.remaining_amount ?? Math.max(0, order.total - Number(order.deposit_amount))).toLocaleString()} ج.م`
+    : '';
+
+  return `*أهلاً بك يا ${order.customer_name} في متجر جو ستور (JOE STORE)*
 
 تم استلام طلبك بنجاح وجاري مراجعته وتجهيزه بعناية فائقة.
 
@@ -272,7 +284,7 @@ export const buildOrderConfirmationMessage = (order: Order, settings: StoreSetti
 ▫️ *رقم الطلب:* #${order.order_number}
 ▫️ *تاريخ الطلب:* ${new Date(order.created_at).toLocaleDateString('ar-EG')}
 ${phoneSection}
-▫️ *طريقة الدفع:* ${order.payment_method === 'cod' ? 'الدفع عند الاستلام (مع إمكانية المعاينة والفحص)' : order.payment_method === 'instapay' ? 'إنستاباي (InstaPay)' : order.payment_method === 'vodafone_cash' ? 'فودافون كاش' : `بطاقة بنكية (${order.card_last4 || 'Visa/Mastercard'})`}
+▫️ *طريقة الدفع:* ${order.payment_method === 'cod' ? 'الدفع عند الاستلام (مع إمكانية المعاينة والفحص)' : order.payment_method === 'instapay' ? 'إنستاباي (InstaPay)' : order.payment_method === 'vodafone_cash' ? 'المحافظ الإلكترونية (فودافون كاش)' : `بطاقة بنكية (${order.card_last4 || 'Visa/Mastercard'})`}${depositLine}
 
 *المنتجات:*
 ${itemsList}
@@ -310,7 +322,7 @@ export const buildShippedMessage = (order: Order, courierName: string = 'مند�
 *شركة الشحن / المندوب:* ${courierName}
 ${trackingNumber ? `*رقم بوليصة الشحن:* ${trackingNumber}\n` : ''}
 *العنوان:* ${order.governorate} - ${order.city}
-*المبلغ المطلوب عند الاستلام:* ${order.payment_status === 'paid' ? '0 ج.م (مدفوع بالكامل مسبقاً)' : `${order.total.toLocaleString()} ج.م`}
+*المبلغ المطلوب عند الاستلام:* ${order.payment_status === 'paid' ? '0 ج.م (مدفوع بالكامل مسبقاً)' : order.payment_status === 'deposit_paid' && Number(order.remaining_amount) >= 0 ? `${Number(order.remaining_amount).toLocaleString()} ج.م (بعد خصم العربون)` : `${order.total.toLocaleString()} ج.م`}
 
 يرجى إبقاء هاتفك متاحاً للتنسيق مع المندوب. نتمنى لك تجربة ممتعة.`;
 };
@@ -320,7 +332,7 @@ export const buildOutForDeliveryMessage = (order: Order): string => {
 
 عزيزنا *${order.customer_name}*،
 طلبك رقم *#${order.order_number}* مع المندوب الآن وسيصلك خلال ساعات اليوم.
-يرجى التأكد من تجهيز المبلغ المطلوب: *${order.payment_status === 'paid' ? '0 ج.م (مدفوع)' : `${order.total.toLocaleString()} ج.م`}*.`;
+يرجى التأكد من تجهيز المبلغ المطلوب: *${order.payment_status === 'paid' ? '0 ج.م (مدفوع)' : order.payment_status === 'deposit_paid' && Number(order.remaining_amount) >= 0 ? `${Number(order.remaining_amount).toLocaleString()} ج.م (المتبقي بعد العربون)` : `${order.total.toLocaleString()} ج.م`}*.`;
 };
 
 export const buildDeliveredMessage = (order: Order): string => {

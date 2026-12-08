@@ -87,6 +87,7 @@ import { UsersTab } from './UsersTab';
 import { GuestVisitorsTab } from './GuestVisitorsTab';
 import { WhatsAppCrmAdminSection } from './WhatsAppCrmAdminSection';
 import { PaymentGatewaySettingsCard } from './PaymentGatewaySettingsCard';
+import { DepositSettingsCard } from './DepositSettingsCard';
 import { MarketingAdToolsCard } from './MarketingAdToolsCard';
 import { PolicyPagesEditorCard } from './PolicyPagesEditorCard';
 import { CustomerServiceSettingsCard } from './CustomerServiceSettingsCard';
@@ -1185,8 +1186,18 @@ export const AdminDashboard: React.FC = () => {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-3">
-                      <span className="text-xs text-slate-600">المطلوب:</span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {ord.payment_scope === 'deposit' && Number(ord.deposit_amount || 0) > 0 && (
+                        <span className="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
+                          عربون: {formatPrice(Number(ord.deposit_amount))} • متبقي: {formatPrice(Number(ord.remaining_amount ?? Math.max(0, ord.total - Number(ord.deposit_amount))))}
+                        </span>
+                      )}
+                      {ord.payment_status === 'deposit_paid' && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                          تم سداد العربون ✓
+                        </span>
+                      )}
+                      <span className="text-xs text-slate-600">الإجمالي:</span>
                       <button type="button" onClick={() => showOrderInfo(ord)} className="detail-info-button text-lg font-black text-amber-700 font-outfit">{formatPrice(ord.total)}</button>
                     </div>
                   </div>
@@ -1430,8 +1441,9 @@ export const AdminDashboard: React.FC = () => {
           <CustomerServiceSettingsCard settings={settings} updateSettings={updateSettings} />
           <PrintSettingsCard settings={settings} updateSettings={updateSettings} />
 
-          {/* Gateway, Meta Marketing & Policy Pages Cards */}
+          {/* Gateway, Deposit Rules, Meta Marketing & Policy Pages Cards */}
           <PaymentGatewaySettingsCard />
+          <DepositSettingsCard settings={settings} updateSettings={updateSettings} />
           <MarketingAdToolsCard settings={settings} updateSettings={updateSettings} />
           <PolicyPagesEditorCard settings={settings} updateSettings={async (partial) => { await updateSettings(partial); }} />
 

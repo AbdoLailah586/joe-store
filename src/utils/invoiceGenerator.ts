@@ -100,10 +100,15 @@ export function buildElectronicInvoiceData(
           ? 'فودافون كاش'
           : 'بطاقة بنكية أونلاين';
 
+  const isDeposit = order.payment_scope === 'deposit' && Number(order.deposit_amount || 0) > 0;
+  const depositAmount = isDeposit ? Number(order.deposit_amount || 0) : 0;
+
   const paymentStatusLabel =
     order.payment_status === 'paid' || order.payment_status === 'verified'
       ? 'مدفوعة / موثقة'
-      : 'مستحقة عند الاستلام';
+      : order.payment_status === 'deposit_paid' || isDeposit
+        ? `عربون ${depositAmount.toLocaleString('en-US')} ج.م (${order.payment_status === 'deposit_paid' ? 'مدفوع' : 'قيد التأكيد'})`
+        : 'مستحقة عند الاستلام';
 
   const qrPayload = [
     `STORE:${sellerName}`,
@@ -392,7 +397,12 @@ export function buildOrderPrintDocumentHtml(
 
   const baseFontPx = (isNarrow ? 9.5 : cfg.paper_width_mm <= 120 ? 10.5 : 12.5) * cfg.font_scale;
   const isPrepaid = order.payment_status === 'paid' || order.payment_status === 'verified';
-  const amountToCollect = isPrepaid ? 0 : inv.total;
+  const isDepositOrder = order.payment_scope === 'deposit' && Number(order.deposit_amount || 0) > 0;
+  const depositPaidAmount = isDepositOrder ? Number(order.deposit_amount || 0) : 0;
+  const remainingAmountToCollect = isDepositOrder
+    ? Math.max(0, Number(order.remaining_amount ?? (inv.total - depositPaidAmount)))
+    : inv.total;
+  const amountToCollect = isPrepaid ? 0 : remainingAmountToCollect;
 
   const destinationParts = [order.governorate, order.city].filter(Boolean);
   const landmarkLine = [
@@ -473,9 +483,9 @@ export function buildOrderPrintDocumentHtml(
         </div>
       </div>
       <div class="collect-box ${isPrepaid ? 'paid' : 'cod'}">
-        <div class="collect-label">${isPrepaid ? 'حالة الدفع: مدفوع مسبقاً' : 'المبلغ المطلوب تحصيله عند الاستلام'}</div>
+        <div class="collect-label">${isPrepaid ? 'حالة الدفع: مدفوع مسبقاً' : isDepositOrder ? 'المتبقي المطلوب تحصيله عند الاستلام' : 'المبلغ المطلوب تحصيله عند الاستلام'}</div>
         <div class="collect-val">${isPrepaid ? '0 ج.م (مدفوع بالكامل)' : `${amountToCollect.toLocaleString('en-US')} ج.م`}</div>
-        <div class="collect-method">${escapeHtml(inv.paymentMethodLabel)}</div>
+        <div class="collect-method">${escapeHtml(inv.paymentMethodLabel)}${isDepositOrder ? ` · العربون: ${depositPaidAmount.toLocaleString('en-US')} ج.م (${order.payment_status === 'deposit_paid' ? 'مدفوع ✓' : 'قيد المراجعة'})` : ''}</div>
       </div>
     </section>`
         : `
@@ -511,6 +521,12 @@ export function buildOrderPrintDocumentHtml(
       ${inv.vatRate > 0 ? `<div class="t-row"><span>ض.ق.م (${inv.vatRate}% مدمجة):</span><span>${inv.vatAmount.toLocaleString('en-US')} ج.م</span></div>` : ''}
       <div class="t-row"><span>الشحن والتوصيل:</span><span>${inv.shippingFee === 0 ? 'مجاني' : `${inv.shippingFee.toLocaleString('en-US')} ج.م`}</span></div>
       <div class="t-row grand"><span>الإجمالي النهائي:</span><span>${inv.total.toLocaleString('en-US')} ج.م</span></div>
+      ${
+        isDepositOrder
+          ? `<div class="t-row"><span>عربون مبدئي (${order.payment_status === 'deposit_paid' ? 'مدفوع' : 'محجوز'}):</span><span>-${depositPaidAmount.toLocaleString('en-US')} ج.م</span></div>
+             <div class="t-row"><strong>المتبقي عند الاستلام:</strong><strong>${amountToCollect.toLocaleString('en-US')} ج.م</strong></div>`
+          : ''
+      }
     </section>`
         : ''
     }

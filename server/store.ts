@@ -840,7 +840,7 @@ export const neonDb = {
                    AND status <> 'cancelled'
                    AND (
                      payment_method IN ('cod', 'instapay', 'vodafone_cash')
-                     OR payment_status IN ('paid', 'verified')
+                     OR payment_status IN ('paid', 'verified', 'deposit_paid')
                      OR status IN ('confirmed', 'processing', 'shipped')
                    )
                    AND created_at >= NOW() - INTERVAL '30 days'
@@ -1497,7 +1497,7 @@ async updateOrderStatus(
       if (status === 'shipped') {
         const rows = await sql`SELECT payment_method, payment_status FROM orders WHERE id = ${orderId} OR order_number = ${orderId};`;
         const order = rows[0];
-        if (order && order.payment_method !== 'cod' && !['paid', 'verified'].includes(order.payment_status)) {
+        if (order && order.payment_method !== 'cod' && !['paid', 'verified', 'deposit_paid'].includes(order.payment_status)) {
           if (!options?.override || !options?.overrideReason?.trim()) {
             return {
               success: false,

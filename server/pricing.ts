@@ -152,3 +152,64 @@ export function validateAndComputeCouponDiscount(params: {
   const rounded = Math.max(0, Math.min(params.subtotal, Math.round(disc)));
   return { discount: rounded, couponCode: coupon.code };
 }
+
+export function resolveDepositSettings(settings?: any): {
+  mode: 'fixed' | 'percentage' | 'shipping_fee';
+  fixedAmount: number;
+  percentage: number;
+  minAmount: number;
+  allowCod: boolean;
+} {
+  const raw =
+    settings?.deposit_settings && typeof settings.deposit_settings === 'object'
+      ? settings.deposit_settings
+      : {};
+  const mode = raw.mode === 'percentage' || raw.mode === 'shipping_fee' ? raw.mode : 'fixed';
+  const fixedRaw = Number(raw.fixed_amount);
+  const fixedAmount = Number.isFinite(fixedRaw) && fixedRaw > 0 ? Math.min(50000, Math.round(fixedRaw)) : 50;
+  const pctRaw = Number(raw.percentage);
+  const percentage = Number.isFinite(pctRaw) && pctRaw > 0 ? Math.min(100, pctRaw) : 10;
+  const minRaw = Number(raw.min_amount);
+  const minAmount = Number.isFinite(minRaw) && minRaw >= 0 ? Math.min(50000, Math.round(minRaw)) : 50;
+  return {
+    mode,
+    fixedAmount,
+    percentage,
+    minAmount,
+    allowCod: raw.allow_cod === true
+  };
+}
+
+export function calculateServerDepositAmount(params: {
+  total: number;
+  shippingFee: number;
+  governorate?: string;
+  city?: string;
+  settings?: any;
+}): number {
+  const total = Math.max(0, Math.round(Number(params.total || 0)));
+  if (total <= 0) return 0;
+
+  const cfg = resolveDepositSettings(params.settings);
+  let computed = cfg.fixedAmount;
+
+  if (cfg.mode === 'percentage') {
+    const pctAmt = Math.round((total * cfg.percentage) / 100);
+    computed = cfg.minAmount > 0 ? Math.max(cfg.minAmount, pctAmt) : Math.max(1, pctAmt);
+  } else if (cfg.mode === 'shipping_fee') {
+    const fee = Number(params.shippingFee || 0);
+    const tariff = fee > 0
+      ? Math.round(fee)
+      : calculateServerShippingFee({
+          subtotal: 0,
+          governorate: params.governorate,
+          city: params.city,
+          settings: params.settings
+        });
+    computed = tariff > 0 ? tariff : Math.max(1, cfg.minAmount);
+  } else {
+    computed = Math.max(1, cfg.fixedAmount);
+  }
+
+  return Math.min(total, Math.max(1, Math.round(computed)));
+}

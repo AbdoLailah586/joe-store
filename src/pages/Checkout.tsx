@@ -3,25 +3,19 @@ import {
   ShieldCheck,
   Truck,
   CreditCard,
-  MessageCircle,
   CheckCircle,
   AlertCircle,
   Lock,
-  ArrowRight,
-  ArrowLeft,
   Smartphone,
   Upload,
   Receipt,
   MapPin,
-  Compass,
   ExternalLink,
   Home,
-  Building,
   Phone,
   Check,
   Tag,
   X,
-  Gift,
   ShoppingCart,
   Map as MapIcon,
   Navigation,
@@ -30,14 +24,14 @@ import {
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { egyptianGovernorates, findAddressGovernorate } from '../data/governorates';
-import { DeliveryAddressFields, PaymentMethod, DiscountCoupon } from '../types';
+import { PaymentMethod, PaymentScope, DiscountCoupon } from '../types';
 import { useAuth } from '../context/AuthContext';
 import confetti from 'canvas-confetti';
-import { DetailedAddressFields } from '../components/DetailedAddressFields';
 import { InfoButton, useDetails } from '../components/DetailsDialog';
 import { productDetail } from '../utils/detailModels';
 import { normalizeProductImage, compressImageFile } from '../utils/imageUrl';
-import { buildAddressDetails, formatDeliveryAddress, pickDeliveryFields, normalizeDigits, normalizePhone, isEgyptianPhone, isGoogleMapsUrl, coordsToGoogleMapsUrl } from '../utils/deliveryAddress';
+import { normalizePhone, isEgyptianPhone, isGoogleMapsUrl, coordsToGoogleMapsUrl } from '../utils/deliveryAddress';
+import { calculateDepositAmount, resolveClientDepositSettings } from '../utils/deposit';
 import { reverseGeocodeCoords } from '../utils/egyptLocation';
 import { initMetaPixel, trackMetaEvent } from '../utils/metaPixel';
 import { hasAnalyticsConsent, initGa4, trackGa4BeginCheckout } from '../utils/analytics';
@@ -62,8 +56,6 @@ export const Checkout: React.FC = () => {
   const [customerName, setCustomerName] = useState(user?.name || '');
   const [customerPhone, setCustomerPhone] = useState(user?.phone || '');
   const [customerSecondaryPhone, setCustomerSecondaryPhone] = useState('');
-  const [customerWhatsApp, setCustomerWhatsApp] = useState(user?.phone || '');
-  const [sameAsPhone, setSameAsPhone] = useState(true);
   const [customerEmail, setCustomerEmail] = useState(user?.email || '');
 
   // Discount Coupon States
@@ -72,16 +64,13 @@ export const Checkout: React.FC = () => {
   const [couponError, setCouponError] = useState('');
   const [couponSuccess, setCouponSuccess] = useState('');
 
-  // Address Breakdown States
+  // Address States
   const [selectedGovId, setSelectedGovId] = useState(egyptianGovernorates[0].id);
   const [customCity, setCustomCity] = useState(false);
   const [selectedCity, setSelectedCity] = useState('');
   const [addressDetails, setAddressDetails] = useState('');
-  const [delivery, setDelivery] = useState<DeliveryAddressFields>({ address_type: 'home' });
-  const { district = '', street = '', building_no: buildingNo = '', floor_no: floorNo = '', apartment_no: apartmentNo = '', landmark = '' } = delivery;
   const [saveAddress, setSaveAddress] = useState(false);
   const loadedAddressFor = useRef<string | null>(null);
-  const [notes, setNotes] = useState('');
 
   // Google Maps GPS & Interactive Map Picker States
   const [googleMapsUrl, setGoogleMapsUrl] = useState('');
@@ -92,16 +81,23 @@ export const Checkout: React.FC = () => {
   const [locationSuccess, setLocationSuccess] = useState('');
   const [locationError, setLocationError] = useState('');
 
-  // Payment States
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
+  // Payment States (Deposit vs Full Payment + Card / InstaPay / Wallet)
+  const [paymentScope, setPaymentScope] = useState<PaymentScope>('deposit');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() =>
+    gateway?.methods?.card ? 'credit_card' : 'instapay'
+  );
   const [paymentReference, setPaymentReference] = useState('');
   const [receiptImage, setReceiptImage] = useState<string>('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [acceptedPolicies, setAcceptedPolicies] = useState(false);
-  const [policyError, setPolicyError] = useState(false);
   const checkoutAttemptKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!gateway?.methods?.card && paymentMethod === 'credit_card') {
+      setPaymentMethod('instapay');
+    }
+  }, [gateway?.methods?.card, paymentMethod]);
 
   const cartSignature = useMemo(
     () =>
@@ -113,14 +109,13 @@ export const Checkout: React.FC = () => {
 
   useEffect(() => {
     checkoutAttemptKeyRef.current = '';
-  }, [cartSignature, paymentMethod, appliedCoupon?.code, selectedGovId, selectedCity]);
+  }, [cartSignature, paymentScope, paymentMethod, appliedCoupon?.code, selectedGovId, selectedCity]);
 
   // Pre-fill user data when user changes
   useEffect(() => {
     if (user) {
       if (!customerName) setCustomerName(user.name);
       if (!customerPhone) setCustomerPhone(user.phone);
-      if (!customerWhatsApp) setCustomerWhatsApp(user.phone);
       if (!customerEmail && user.email) setCustomerEmail(user.email);
 
       if (user.addresses?.length && loadedAddressFor.current !== user.id) {
@@ -128,9 +123,8 @@ export const Checkout: React.FC = () => {
         const defaultAddr = user.addresses.find(a => a.isDefault) || user.addresses[0];
         if (defaultAddr) {
           setSelectedAddressId(defaultAddr.id);
-          setDelivery(pickDeliveryFields(defaultAddr));
           setGoogleMapsUrl(defaultAddr.google_maps_url || '');
-          setAddressDetails(defaultAddr.extra_details || (defaultAddr.street ? '' : defaultAddr.details));
+          setAddressDetails(defaultAddr.details || defaultAddr.extra_details || [defaultAddr.district, defaultAddr.street].filter(Boolean).join('، '));
           setSelectedCity(defaultAddr.city);
           const foundGov = findAddressGovernorate(defaultAddr.governorate, defaultAddr.city);
           setSelectedGovId(foundGov?.id || '');
@@ -215,6 +209,24 @@ export const Checkout: React.FC = () => {
 
   const grandTotal = Math.max(0, cartSubtotal - couponDiscount + shippingFee);
 
+  const depositCfg = useMemo(() => resolveClientDepositSettings(settings), [settings.deposit_settings]);
+  const computedDepositAmount = useMemo(
+    () =>
+      calculateDepositAmount({
+        total: grandTotal,
+        shippingFee,
+        governorateIdOrName: selectedGovId,
+        city: selectedCity,
+        settings,
+      }),
+    [grandTotal, shippingFee, selectedGovId, selectedCity, settings]
+  );
+  const hasDepositSplit = computedDepositAmount > 0 && computedDepositAmount < grandTotal;
+  const effectivePaymentScope: PaymentScope =
+    paymentScope === 'deposit' && hasDepositSplit ? 'deposit' : 'full';
+  const amountDueNow = effectivePaymentScope === 'deposit' ? computedDepositAmount : grandTotal;
+  const remainingDueOnDelivery = Math.max(0, grandTotal - amountDueNow);
+
   // Coupon Handlers
   const handleApplyCoupon = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -272,9 +284,6 @@ export const Checkout: React.FC = () => {
 
   const handlePhoneChange = (val: string) => {
     setCustomerPhone(val);
-    if (sameAsPhone) {
-      setCustomerWhatsApp(val);
-    }
   };
 
   const trackedCheckoutMetaRef = React.useRef('');
@@ -364,11 +373,10 @@ export const Checkout: React.FC = () => {
         }
       }
     }
-    setDelivery(prev => ({
-      ...prev,
-      district: prev.district?.trim() ? prev.district : (rev.district || prev.district),
-      street: prev.street?.trim() ? prev.street : (rev.street || prev.street)
-    }));
+    const autoParts = [rev.district, rev.street].filter(Boolean).join('، ');
+    if (autoParts) {
+      setAddressDetails((prev) => (prev.trim() ? prev : autoParts));
+    }
   };
 
   // Free Google Maps GPS Location Fetcher (Auto GPS + Open Interactive Map Fallback)
@@ -457,33 +465,16 @@ export const Checkout: React.FC = () => {
       setErrorMsg(language === 'ar' ? 'يرجى إدخال رقم هاتف مصري صحيح للتواصل.' : 'Please enter a valid phone number.');
       return;
     }
-    const finalWhatsApp = sameAsPhone ? customerPhone : customerWhatsApp;
-    if (!isEgyptianPhone(finalWhatsApp)) {
-      setErrorMsg(language === 'ar' ? 'يرجى تحديد رقم الواتساب لإرسال تفاصيل الشحنة.' : 'Please provide WhatsApp number for shipment tracking.');
-      return;
-    }
-    if (!selectedGovId || !selectedCity.trim() || (!street.trim() && !addressDetails.trim()) || (selectedAddressId === 'new' && !district.trim())) {
-      setErrorMsg(language === 'ar' ? 'يرجى اختيار المدينة وكتابة الحي واسم الشارع بالتفصيل.' : 'Please enter your street name and area.');
+    if (!selectedGovId || !selectedCity.trim() || !addressDetails.trim()) {
+      setErrorMsg(language === 'ar' ? 'يرجى اختيار المحافظة والمدينة وكتابة العنوان بالتفصيل.' : 'Please select your governorate/city and enter your full delivery address.');
       return;
     }
 
     if (customerSecondaryPhone.trim() && !isEgyptianPhone(customerSecondaryPhone)) {
       setErrorMsg(language === 'ar' ? 'رقم الهاتف البديل غير صحيح.' : 'The alternative phone number is invalid.'); return;
     }
-    if (delivery.postal_code && !/^\d{5}$/.test(normalizeDigits(delivery.postal_code))) {
-      setErrorMsg(language === 'ar' ? 'الرمز البريدي يتكون من 5 أرقام.' : 'Postal code must contain five digits.'); return;
-    }
     if (!isGoogleMapsUrl(googleMapsUrl)) {
       setErrorMsg(language === 'ar' ? 'يرجى إدخال رابط صحيح من Google Maps.' : 'Please enter a valid Google Maps link.'); return;
-    }
-    if (!acceptedPolicies) {
-      setPolicyError(true);
-      setErrorMsg(
-        language === 'ar'
-          ? 'يجب الموافقة على جميع الشروط والسياسات أولاً قبل تأكيد الطلب.'
-          : 'You must accept the terms, privacy, and return/shipping policies before placing your order.'
-      );
-      return;
     }
     if (paymentMethod === 'credit_card' && !gateway?.methods?.card) {
       setErrorMsg(language === 'ar' ? 'الدفع بالبطاقة البنكية أونلاين غير مفعل حالياً.' : 'Online card payment is currently unavailable.');
@@ -492,12 +483,20 @@ export const Checkout: React.FC = () => {
     setIsSubmitting(true);
 
     try {
+      const cleanAddressDetails = addressDetails.trim();
       if (saveAddress && selectedAddressId === 'new') {
-        const saved = await addAddress({ ...delivery, extra_details: addressDetails, google_maps_url: googleMapsUrl || undefined,
-          latitude, longitude,
-          title: delivery.address_type === 'work' ? 'العمل' : delivery.address_type === 'other' ? 'عنوان آخر' : 'المنزل',
-          governorate: currentGov.name_ar, city: selectedCity, details: buildAddressDetails(delivery, addressDetails),
-          isDefault: !user?.addresses?.length });
+        const saved = await addAddress({
+          address_type: 'home',
+          extra_details: cleanAddressDetails,
+          google_maps_url: googleMapsUrl || undefined,
+          latitude,
+          longitude,
+          title: 'العنوان',
+          governorate: currentGov.name_ar,
+          city: selectedCity,
+          details: cleanAddressDetails,
+          isDefault: !user?.addresses?.length,
+        });
         if (!saved.success) throw new Error(saved.error || 'تعذّر حفظ العنوان.');
       }
 
@@ -508,28 +507,22 @@ export const Checkout: React.FC = () => {
             : `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       }
 
+      const normalizedPrimaryPhone = normalizePhone(customerPhone);
       const order = await createOrder({
-        ...pickDeliveryFields(delivery),
-        extra_details: addressDetails || undefined,
-        postal_code: delivery.postal_code ? normalizeDigits(delivery.postal_code) : undefined,
+        extra_details: cleanAddressDetails,
         customer_name: customerName.trim(),
-        customer_phone: normalizePhone(customerPhone),
-        customer_whatsapp: normalizePhone(finalWhatsApp),
+        customer_phone: normalizedPrimaryPhone,
+        customer_whatsapp: normalizedPrimaryPhone,
         customer_email: customerEmail || undefined,
         customer_secondary_phone: customerSecondaryPhone ? normalizePhone(customerSecondaryPhone) : undefined,
         governorate: currentGov.name_ar,
         city: selectedCity.trim(),
-        address_details: buildAddressDetails(delivery, addressDetails),
-        building_no: buildingNo || undefined,
-        floor_no: floorNo || undefined,
-        apartment_no: apartmentNo || undefined,
-        landmark: landmark || undefined,
+        address_details: cleanAddressDetails,
         google_maps_url: googleMapsUrl || undefined,
         latitude,
         longitude,
         session_id: sessionId,
         idempotency_key: checkoutAttemptKeyRef.current,
-        notes: notes || undefined,
         items: cart,
         subtotal: cartSubtotal,
         shipping_fee: shippingFee,
@@ -537,6 +530,9 @@ export const Checkout: React.FC = () => {
         coupon_code: appliedCoupon ? appliedCoupon.code : undefined,
         total: grandTotal,
         payment_method: paymentMethod,
+        payment_scope: effectivePaymentScope,
+        deposit_amount: amountDueNow,
+        remaining_amount: remainingDueOnDelivery,
         payment_status: 'unpaid',
         payment_receipt_url: receiptImage || undefined,
         payment_reference: paymentReference || undefined,
@@ -673,7 +669,6 @@ export const Checkout: React.FC = () => {
                     onClick={() => {
                       setSelectedAddressId('new');
                       setAddressDetails('');
-                      setDelivery({ address_type: 'home' });
                       setSelectedCity('');
                       setCustomCity(false);
                       setGoogleMapsUrl('');
@@ -697,13 +692,12 @@ export const Checkout: React.FC = () => {
                         type="button"
                         onClick={() => {
                           setSelectedAddressId(addr.id);
-                          setDelivery(pickDeliveryFields(addr));
                           setGoogleMapsUrl(addr.google_maps_url || '');
-                          setAddressDetails(addr.extra_details || (addr.street ? '' : addr.details));
+                          setAddressDetails(addr.details || addr.extra_details || [addr.district, addr.street].filter(Boolean).join('، '));
                           setSelectedCity(addr.city);
                           const foundGov = findAddressGovernorate(addr.governorate, addr.city);
                           setSelectedGovId(foundGov?.id || '');
-          setCustomCity(false);
+                          setCustomCity(false);
                         }}
                         className={`p-3 rounded-xl border text-right transition-all flex flex-col justify-between ${
                           isSelected
@@ -764,49 +758,17 @@ export const Checkout: React.FC = () => {
                   <label className="block text-slate-600 font-semibold mb-1 flex items-center justify-between">
                     <span className="flex items-center gap-1">
                       <Phone className="w-3.5 h-3.5 text-slate-600" />
-                      <span>رقم هاتف بديل / إضافي</span>
+                      <span>رقم هاتف بديل <span className="text-slate-500 font-normal">(اختياري)</span></span>
                     </span>
-                    <span className="text-[10px] text-slate-500">للطوارئ ومندوب التوصيل</span>
                   </label>
                   <input
                     type="tel"
-                    dir="ltr" aria-label="رقم الهاتف البديل" value={customerSecondaryPhone}
+                    dir="ltr" aria-label="رقم الهاتف البديل اختياري" value={customerSecondaryPhone}
                     onChange={(e) => setCustomerSecondaryPhone(e.target.value)}
                     placeholder="011XXXXXXXX (اختياري)"
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 font-outfit placeholder-slate-500 focus:outline-none focus:border-amber-400"
                   />
                 </div>
-              </div>
-
-              {/* WhatsApp Notification Number */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-slate-600 font-semibold flex items-center gap-1">
-                    <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>رقم الواتساب لإرسال الفاتورة وتتبع الشحنة *</span>
-                  </label>
-                  <label className="flex items-center gap-1 text-[11px] text-amber-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={sameAsPhone}
-                      onChange={(e) => {
-                        setSameAsPhone(e.target.checked);
-                        if (e.target.checked) setCustomerWhatsApp(customerPhone);
-                      }}
-                      className="rounded accent-amber-500"
-                    />
-                    <span>نفس الرقم الأساسي</span>
-                  </label>
-                </div>
-                <input
-                  type="tel"
-                  required
-                  dir="ltr" aria-label="رقم الواتساب" value={sameAsPhone ? customerPhone : customerWhatsApp}
-                  disabled={sameAsPhone}
-                  onChange={(e) => setCustomerWhatsApp(e.target.value)}
-                  placeholder="010XXXXXXXX"
-                  className={`w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 font-outfit placeholder-slate-500 focus:outline-none focus:border-amber-400 ${sameAsPhone ? 'opacity-70 cursor-not-allowed' : ''}`}
-                />
               </div>
 
               {/* Governorate & City */}
@@ -859,10 +821,20 @@ export const Checkout: React.FC = () => {
                 </div>
               </div>
 
-              <DetailedAddressFields value={delivery} onChange={setDelivery} language={language} requiredStreet={selectedAddressId === 'new' || !!street} />
               <div>
-                <label htmlFor="address-extra" className="block text-slate-700 mb-1">{language === 'ar' ? 'تفاصيل إضافية للعنوان (اختياري)' : 'Additional address details (optional)'}</label>
-                <textarea id="address-extra" rows={2} maxLength={500} value={addressDetails} onChange={e => setAddressDetails(e.target.value)} className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-slate-900" />
+                <label htmlFor="address-details" className="block text-slate-700 font-semibold mb-1">
+                  {language === 'ar' ? 'العنوان بالتفصيل *' : 'Detailed Address *'}
+                </label>
+                <textarea
+                  id="address-details"
+                  required
+                  rows={3}
+                  maxLength={500}
+                  value={addressDetails}
+                  onChange={e => setAddressDetails(e.target.value)}
+                  placeholder={language === 'ar' ? 'اكتب العنوان بالتفصيل (اسم الشارع، رقم العمارة أو المنزل، الدور، الشقة، وأقرب علامة مميزة)...' : 'Enter street name, building/house number, floor, apartment, and nearest landmark...'}
+                  className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                />
               </div>
               {selectedAddressId === 'new' && user && <label className="flex items-center gap-2 text-slate-700">
                 <input type="checkbox" className="accent-amber-600" checked={saveAddress} onChange={e => setSaveAddress(e.target.checked)} />
@@ -956,73 +928,97 @@ export const Checkout: React.FC = () => {
                   </div>
                 )}
 
-                <div>
-                  <input
-                    type="url"
-                    aria-label="رابط Google Maps" maxLength={2000} value={googleMapsUrl}
-                    onChange={(e) => setGoogleMapsUrl(e.target.value)}
-                    placeholder="أو الصق رابط موقعك من Google Maps هنا مباشرة (اختياري)"
-                    className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-blue-400 font-outfit"
-                  />
-                </div>
-              </div>
-
-              {/* Delivery Notes */}
-              <div>
-                <label className="block text-slate-600 font-medium mb-1">
-                  ملاحظات إضافية للتوصيل (اختياري)
-                </label>
-                <input
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="مثال: يرجى الاتصال قبل الوصول بنصف ساعة / المعاينة قبل الاستلام"
-                  className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-amber-400"
-                />
               </div>
             </div>
           </div>
 
-          {/* Step 2: Payment Method Card */}
-          <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-4">
-            <h2 className="text-base font-bold text-slate-900 font-cairo flex items-center gap-2 border-b border-slate-200 pb-3">
-              <CreditCard className="w-5 h-5 text-amber-700" />
-              <span>2. طريقة الدفع</span>
-            </h2>
+          {/* Step 2: Two-Tier Payment Method (Deposit vs Full Payment + Card / InstaPay / Wallets) */}
+          <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <h2 className="text-base font-bold text-slate-900 font-cairo flex items-center gap-2">
+                <CreditCard className="w-5 h-5 text-amber-700" />
+                <span>2. طريقة الدفع</span>
+              </h2>
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold font-cairo">
+                يتطلب سداد عربون مبدئي أو القيمة كاملة
+              </span>
+            </div>
 
-            <div className="space-y-3">
-              {/* COD Option */}
-              <label
-                className={`flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition-all ${
-                  paymentMethod === 'cod'
-                    ? 'border-amber-400 bg-amber-500/10 shadow-glow-gold'
-                    : 'border-slate-200 bg-slate-100/60 hover:bg-slate-100'
+            {/* Tier Selector: Partial Deposit vs Full Payment */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-cairo">
+              <button
+                type="button"
+                disabled={!hasDepositSplit}
+                onClick={() => setPaymentScope('deposit')}
+                className={`p-4 rounded-2xl border-2 text-right transition-all space-y-1.5 ${
+                  !hasDepositSplit
+                    ? 'border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed'
+                    : effectivePaymentScope === 'deposit'
+                      ? 'border-amber-500 bg-amber-50 shadow-glow-gold'
+                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
                 }`}
               >
-                <input
-                  type="radio"
-                  name="payment"
-                  value="cod"
-                  checked={paymentMethod === 'cod'}
-                  onChange={() => setPaymentMethod('cod')}
-                  className="mt-1 accent-amber-500"
-                />
-                <div className="flex-1 text-xs">
-                  <div className="flex items-center justify-between">
-                    <strong className="text-slate-900 font-bold text-sm block">
-                      الدفع عند الاستلام (COD)
-                    </strong>
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 font-bold">
-                      معاينة وفحص 100%
-                    </span>
-                  </div>
-                  <p className="text-slate-600 text-[11px] mt-1 leading-relaxed">
-                    ادفع نقداً عند استلام شحنتك، مع حقك الكامل في فحص الجهاز والبطارية والتأكد من سلامتها مع مندوب التوصيل قبل الدفع.
-                  </p>
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="text-slate-900 font-black text-sm flex items-center gap-1.5">
+                    <Wallet className="w-4 h-4 text-amber-700" />
+                    <span>دفع عربون مبدئي</span>
+                  </strong>
+                  <span className="px-2 py-0.5 rounded-lg bg-amber-500 text-black text-[11px] font-black font-outfit">
+                    {formatPrice(computedDepositAmount)}
+                  </span>
                 </div>
-              </label>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  {hasDepositSplit
+                    ? depositCfg.mode === 'shipping_fee'
+                      ? `سداد قيمة الشحن لمحافظة ${currentGov.name_ar} الآن (${formatPrice(computedDepositAmount)})، والباقي (${formatPrice(grandTotal - computedDepositAmount)}) عند الاستلام.`
+                      : depositCfg.mode === 'percentage'
+                        ? `سداد ${depositCfg.percentage}% عربون لتأكيد الطلب (${formatPrice(computedDepositAmount)})، والباقي (${formatPrice(grandTotal - computedDepositAmount)}) عند الاستلام.`
+                        : `سداد الحد الأدنى للعربون الآن (${formatPrice(computedDepositAmount)})، والباقي (${formatPrice(grandTotal - computedDepositAmount)}) عند الاستلام.`
+                    : 'قيمة هذا الطلب تساوي أو تقل عن الحد الأدنى للعربون، لذلك يُسدد بالكامل.'}
+                </p>
+              </button>
 
-              {/* Online Card Option (Kashier / Paymob) */}
+              <button
+                type="button"
+                onClick={() => setPaymentScope('full')}
+                className={`p-4 rounded-2xl border-2 text-right transition-all space-y-1.5 ${
+                  effectivePaymentScope === 'full'
+                    ? 'border-slate-900 bg-slate-900 text-white shadow-lg'
+                    : 'border-slate-200 bg-slate-50 text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="font-black text-sm flex items-center gap-1.5">
+                    <ShieldCheck className={`w-4 h-4 ${effectivePaymentScope === 'full' ? 'text-amber-400' : 'text-emerald-700'}`} />
+                    <span>الدفع الكلي مقدماً</span>
+                  </strong>
+                  <span
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-black font-outfit ${
+                      effectivePaymentScope === 'full'
+                        ? 'bg-amber-400 text-black'
+                        : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {formatPrice(grandTotal)}
+                  </span>
+                </div>
+                <p className={`text-[11px] leading-relaxed ${effectivePaymentScope === 'full' ? 'text-slate-300' : 'text-slate-600'}`}>
+                  سداد قيمة الطلب بالكامل الآن إلكترونياً — ولن يُطلب منك أي مبلغ عند الاستلام (0 ج.م).
+                </p>
+              </button>
+            </div>
+
+            {/* Sub-Method Picker for Selected Scope */}
+            <div className="space-y-3 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-cairo">
+                <span className="font-bold text-slate-800">
+                  {effectivePaymentScope === 'deposit'
+                    ? `اختر وسيلة دفع العربون (${formatPrice(amountDueNow)}):`
+                    : `اختر وسيلة الدفع الكلي (${formatPrice(amountDueNow)}):`}
+                </span>
+              </div>
+
+              {/* 1. Credit / Debit Card */}
               <label
                 className={`flex items-start gap-3 p-4 rounded-2xl border transition-all ${
                   !gateway?.methods?.card
@@ -1045,7 +1041,11 @@ export const Checkout: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <strong className="text-slate-900 font-bold text-sm flex items-center gap-1.5">
                       <CreditCard className="w-4 h-4 text-indigo-700" />
-                      <span>الدفع بالبطاقة البنكية (Visa / Mastercard / Meeza)</span>
+                      <span>
+                        {effectivePaymentScope === 'deposit'
+                          ? 'دفع العربون بالبطاقة البنكية (Visa / Mastercard / Meeza)'
+                          : 'الدفع الكلي بالبطاقة البنكية (Visa / Mastercard / Meeza)'}
+                      </span>
                     </strong>
                     <span
                       className={`text-[10px] px-2 py-0.5 rounded font-bold ${
@@ -1061,13 +1061,15 @@ export const Checkout: React.FC = () => {
                   </div>
                   <p className="text-slate-600 text-[11px] mt-1">
                     {gateway?.methods?.card
-                      ? 'سيتم تحويلك إلى صفحة الدفع المشفرة لإدخال بيانات البطاقة وتأكيد العملية فوراً.'
+                      ? effectivePaymentScope === 'deposit'
+                        ? `سيتم تحويلك لبوابة الدفع المشفرة لسداد العربون فقط (${formatPrice(amountDueNow)}).`
+                        : `سيتم تحويلك لبوابة الدفع المشفرة لسداد كامل قيمة الطلب (${formatPrice(amountDueNow)}).`
                       : 'بمجرد إضافة مفاتيح Kashier أو Paymob من الإعدادات، سيعمل الدفع بالبطاقات تلقائياً.'}
                   </p>
                 </div>
               </label>
 
-              {/* InstaPay Option */}
+              {/* 2. InstaPay */}
               <label
                 className={`flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition-all ${
                   paymentMethod === 'instapay'
@@ -1085,8 +1087,13 @@ export const Checkout: React.FC = () => {
                 />
                 <div className="flex-1 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <strong className="text-slate-900 font-bold text-sm block">
-                      تحويل لحظي عبر تطبيق إنستاباي (InstaPay)
+                    <strong className="text-slate-900 font-bold text-sm flex items-center gap-1.5">
+                      <Smartphone className="w-4 h-4 text-purple-700" />
+                      <span>
+                        {effectivePaymentScope === 'deposit'
+                          ? 'دفع العربون عبر إنستاباي (InstaPay)'
+                          : 'الدفع الكلي عبر إنستاباي (InstaPay)'}
+                      </span>
                     </strong>
                     {gateway?.methods?.instapay && (
                       <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 font-bold">
@@ -1096,12 +1103,16 @@ export const Checkout: React.FC = () => {
                   </div>
                   <p className="text-slate-600 text-[11px] mt-1">
                     {gateway?.methods?.instapay
-                      ? 'تحويل مباشر وآلي عبر بوابة الدفع الإلكتروني بدون إدخال رقم مرجع يدوياً.'
-                      : 'تحويل بنكي فوري بدون أي رسوم إضافية لحساب جو ستور الرسمي.'}
+                      ? `تحويل مباشر عبر بوابة الدفع بقيمة ${formatPrice(amountDueNow)}.`
+                      : `تحويل فوري لحساب جو ستور بمبلغ ${formatPrice(amountDueNow)} بدون أي رسوم إضافية.`}
                   </p>
 
                   {paymentMethod === 'instapay' && !gateway?.methods?.instapay && (
                     <div className="mt-3 p-3.5 rounded-xl bg-slate-100 border border-purple-500/30 space-y-2.5">
+                      <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-purple-200/70">
+                        <span className="text-slate-700 font-bold">المبلغ المطلوب تحويله الآن:</span>
+                        <strong className="text-purple-800 font-outfit text-sm">{formatPrice(amountDueNow)}</strong>
+                      </div>
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-slate-600">عنوان إنستاباي (IPA):</span>
                         <strong className="text-purple-700 font-outfit text-xs bg-purple-100 px-2 py-0.5 rounded border border-purple-300">
@@ -1117,7 +1128,7 @@ export const Checkout: React.FC = () => {
 
                       <div className="pt-2 border-t border-slate-200 space-y-2">
                         <label className="block text-[11px] text-slate-600 font-semibold">
-                          رقم العملية أو اسم الحساب المحول منه:
+                          رقم العملية أو اسم الحساب المحوّل منه:
                         </label>
                         <input
                           type="text"
@@ -1126,13 +1137,18 @@ export const Checkout: React.FC = () => {
                           placeholder="مثال: تحويل من أحمد محمد / كود العملية 83719"
                           className="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs text-slate-900 placeholder-slate-500"
                         />
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-purple-700 cursor-pointer pt-1">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{receiptImage ? 'تم إرفاق صورة الإيصال ✓ (اضغط للتغيير)' : 'إرفاق صورة إيصال التحويل (اختياري)'}</span>
+                          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleReceiptUpload} className="hidden" />
+                        </label>
                       </div>
                     </div>
                   )}
                 </div>
               </label>
 
-              {/* Vodafone Cash Option */}
+              {/* 3. Electronic Wallets (Vodafone Cash / Orange / Etisalat / WE) */}
               <label
                 className={`flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition-all ${
                   paymentMethod === 'vodafone_cash'
@@ -1150,8 +1166,13 @@ export const Checkout: React.FC = () => {
                 />
                 <div className="flex-1 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <strong className="text-slate-900 font-bold text-sm block">
-                      فودافون كاش والمحافظ الإلكترونية (Orange / WE / Etisalat)
+                    <strong className="text-slate-900 font-bold text-sm flex items-center gap-1.5">
+                      <Receipt className="w-4 h-4 text-red-600" />
+                      <span>
+                        {effectivePaymentScope === 'deposit'
+                          ? 'دفع العربون بالمحافظ الإلكترونية (فودافون كاش / أورنج / وي / اتصالات)'
+                          : 'الدفع الكلي بالمحافظ الإلكترونية (فودافون كاش / أورنج / وي / اتصالات)'}
+                      </span>
                     </strong>
                     {gateway?.methods?.wallet && (
                       <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 font-bold">
@@ -1161,12 +1182,16 @@ export const Checkout: React.FC = () => {
                   </div>
                   <p className="text-slate-600 text-[11px] mt-1">
                     {gateway?.methods?.wallet
-                      ? 'سيتم فتح بوابة المحفظة الإلكترونية لتأكيد الدفع تلقائياً.'
-                      : 'تحويل مباشر على رقم محفظة جو ستور الرسمية.'}
+                      ? `سيتم فتح بوابة المحفظة الإلكترونية لسداد ${formatPrice(amountDueNow)} تلقائياً.`
+                      : `تحويل مباشر بقيمة ${formatPrice(amountDueNow)} على محفظة جو ستور الرسمية.`}
                   </p>
 
                   {paymentMethod === 'vodafone_cash' && !gateway?.methods?.wallet && (
                     <div className="mt-3 p-3.5 rounded-xl bg-slate-100 border border-red-500/30 space-y-2.5">
+                      <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-red-200/70">
+                        <span className="text-slate-700 font-bold">المبلغ المطلوب تحويله الآن:</span>
+                        <strong className="text-red-700 font-outfit text-sm">{formatPrice(amountDueNow)}</strong>
+                      </div>
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-slate-600">رقم محفظة فودافون كاش:</span>
                         <strong className="text-red-700 font-outfit text-sm bg-red-100 px-2 py-0.5 rounded border border-red-300">
@@ -1176,7 +1201,7 @@ export const Checkout: React.FC = () => {
 
                       <div className="pt-2 border-t border-slate-200 space-y-2">
                         <label className="block text-[11px] text-slate-600 font-semibold">
-                          رقم الهاتف الذي قمت بالتحويل منه:
+                          رقم المحفظة الذي قمت بالتحويل منه:
                         </label>
                         <input
                           type="text"
@@ -1185,6 +1210,11 @@ export const Checkout: React.FC = () => {
                           placeholder="مثال: تم التحويل من رقم 010XXXXXXXX"
                           className="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs text-slate-900 placeholder-slate-500"
                         />
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-red-700 cursor-pointer pt-1">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{receiptImage ? 'تم إرفاق صورة الإيصال ✓ (اضغط للتغيير)' : 'إرفاق صورة إيصال التحويل (اختياري)'}</span>
+                          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleReceiptUpload} className="hidden" />
+                        </label>
                       </div>
                     </div>
                   )}
@@ -1196,9 +1226,11 @@ export const Checkout: React.FC = () => {
 
         {/* Right 5 Columns: Order Summary Card & Submit */}
         <div className="lg:col-span-5 space-y-6 lg:sticky self-start" style={{ top: 'calc(var(--store-header-height, 150px) + 16px)' }}>
-          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
-            <h3 className="font-bold text-slate-900">{language === 'ar' ? 'راجع عنوان التسليم' : 'Check your delivery address'}</h3>
-            <p className="text-sm text-slate-700 leading-7">{formatDeliveryAddress({ ...delivery, governorate: currentGov.name_ar, city: selectedCity, address_details: buildAddressDetails(delivery, addressDetails) }, language)}</p>
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5">
+            <h3 className="font-bold text-slate-900 text-xs">{language === 'ar' ? 'ملخص عنوان التسليم' : 'Delivery Destination'}</h3>
+            <p className="text-sm text-slate-700 leading-relaxed">
+              {[currentGov.name_ar, selectedCity, addressDetails.trim()].filter(Boolean).join(' • ') || (language === 'ar' ? 'يرجى تحديد المحافظة والمدينة والعنوان بالتفصيل' : 'Please enter your delivery address')}
+            </p>
           </div>
           <div className="p-6 rounded-3xl bg-white border border-amber-500/30 shadow-2xl space-y-5">
             <h2 className="text-base font-bold text-slate-900 font-cairo border-b border-slate-200 pb-3 flex items-center justify-between">
@@ -1309,90 +1341,26 @@ export const Checkout: React.FC = () => {
               </div>
 
               <div className="flex justify-between text-base font-black text-slate-900 pt-3 border-t border-slate-200">
-                <span>{language === 'ar' ? 'الإجمالي النهائي المطلوب:' : 'Grand Total:'}</span>
-                <InfoButton className="font-outfit text-amber-700 text-xl" details={{ title: language === 'ar' ? 'تفاصيل الإجمالي' : 'Total breakdown', description: language === 'ar' ? 'الإجمالي = قيمة المنتجات + رسوم الشحن الحالية. فتح التفاصيل لا يرسل طلبًا.' : 'Total = basket subtotal + current shipping fee. Opening details does not place an order.', facts: [{ label: language === 'ar' ? 'المنتجات' : 'Products', value: formatPrice(cartSubtotal) }, { label: language === 'ar' ? 'الشحن' : 'Shipping', value: formatPrice(shippingFee) }, { label: language === 'ar' ? 'الإجمالي' : 'Total', value: formatPrice(grandTotal) }] }}>{formatPrice(grandTotal)}</InfoButton>
+                <span>{language === 'ar' ? 'الإجمالي النهائي للطلب:' : 'Order Total:'}</span>
+                <InfoButton className="font-outfit text-slate-900 text-lg" details={{ title: language === 'ar' ? 'تفاصيل الإجمالي' : 'Total breakdown', description: language === 'ar' ? 'الإجمالي = قيمة المنتجات + رسوم الشحن الحالية. فتح التفاصيل لا يرسل طلبًا.' : 'Total = basket subtotal + current shipping fee. Opening details does not place an order.', facts: [{ label: language === 'ar' ? 'المنتجات' : 'Products', value: formatPrice(cartSubtotal) }, { label: language === 'ar' ? 'الشحن' : 'Shipping', value: formatPrice(shippingFee) }, { label: language === 'ar' ? 'الإجمالي' : 'Total', value: formatPrice(grandTotal) }] }}>{formatPrice(grandTotal)}</InfoButton>
               </div>
-            </div>
 
-            {/* Policies, Terms & Cookies Consent */}
-            <div
-              data-testid="checkout-policy-consent"
-              className={`p-3.5 rounded-2xl border text-xs leading-relaxed font-cairo transition-colors ${
-                policyError && !acceptedPolicies
-                  ? 'bg-rose-50 border-rose-400 ring-2 ring-rose-300/60 text-slate-900'
-                  : acceptedPolicies
-                    ? 'bg-emerald-50/70 border-emerald-300 text-slate-900'
-                    : 'bg-amber-50/70 border-amber-300 text-slate-900'
-              }`}
-            >
-              <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  data-testid="checkout-policy-checkbox"
-                  checked={acceptedPolicies}
-                  onChange={(e) => {
-                    setAcceptedPolicies(e.target.checked);
-                    if (e.target.checked) {
-                      setPolicyError(false);
-                      if (errorMsg.includes('الموافقة') || errorMsg.includes('accept the terms')) setErrorMsg('');
-                    }
-                  }}
-                  className="mt-0.5 w-4 h-4 accent-amber-600 shrink-0"
-                />
-                <span>
-                  {language === 'ar' ? (
-                    <>
-                      أوافق على جميع{' '}
-                      <button type="button" onClick={() => navigate('terms')} className="text-amber-700 font-bold underline">
-                        شروط الاستخدام
-                      </button>
-                      ، و{' '}
-                      <button type="button" onClick={() => navigate('privacy')} className="text-amber-700 font-bold underline">
-                        سياسة الخصوصية
-                      </button>
-                      ، و{' '}
-                      <button type="button" onClick={() => navigate('refund')} className="text-amber-700 font-bold underline">
-                        الضمان والاسترجاع
-                      </button>
-                      ، و{' '}
-                      <button type="button" onClick={() => navigate('shipping')} className="text-amber-700 font-bold underline">
-                        سياسة الشحن والتوصيل
-                      </button>
-                      .
-                    </>
-                  ) : (
-                    <>
-                      I agree to the{' '}
-                      <button type="button" onClick={() => navigate('terms')} className="text-amber-700 font-bold underline">Terms</button>
-                      ,{' '}
-                      <button type="button" onClick={() => navigate('privacy')} className="text-amber-700 font-bold underline">Privacy Policy</button>
-                      ,{' '}
-                      <button type="button" onClick={() => navigate('refund')} className="text-amber-700 font-bold underline">Warranty &amp; Returns</button>
-                      , and{' '}
-                      <button type="button" onClick={() => navigate('shipping')} className="text-amber-700 font-bold underline">Shipping Policy</button>
-                      .
-                    </>
-                  )}
-                </span>
-              </label>
-
-              <label className="flex items-start gap-2.5 cursor-pointer select-none pt-2 mt-2 border-t border-amber-200/70 text-[11px] text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={Boolean((user as any)?.marketing_opt_in)}
-                  onChange={async (e) => {
-                    if (user?.id) {
-                      await neonDb.updateConsentPreferences({ marketing_opt_in: e.target.checked });
-                    }
-                  }}
-                  className="mt-0.5 w-3.5 h-3.5 accent-amber-600 shrink-0"
-                />
-                <span>
-                  {language === 'ar'
-                    ? '(اختياري) أوافق على استقبال عروض وتنبيهات التخفيضات الجديدة عبر واتساب والبريد — مستقل عن إتمام هذا الطلب.'
-                    : '(Optional) Send me seasonal offers and promotions via WhatsApp & email.'}
-                </span>
-              </label>
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-1">
+                <div className="flex justify-between font-black text-amber-900 text-sm">
+                  <span>
+                    {effectivePaymentScope === 'deposit'
+                      ? 'المطلوب دفعه الآن (العربون):'
+                      : 'المطلوب دفعه الآن (بالكامل):'}
+                  </span>
+                  <span className="font-outfit">{formatPrice(amountDueNow)}</span>
+                </div>
+                {remainingDueOnDelivery > 0 && (
+                  <div className="flex justify-between text-[11px] font-bold text-slate-600">
+                    <span>المتبقي عند الاستلام للمندوب:</span>
+                    <span className="font-outfit">{formatPrice(remainingDueOnDelivery)}</span>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Error banner if any */}
@@ -1422,16 +1390,48 @@ export const Checkout: React.FC = () => {
                 {isSubmitting ? (
                   <>
                     <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                    <span>{language === 'ar' ? 'جاري تسجيل الطلب وإرسال رسالة الواتساب...' : 'Placing order & dispatching WhatsApp message...'}</span>
+                    <span>{language === 'ar' ? 'جاري تسجيل الطلب...' : 'Placing order...'}</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle className="w-5 h-5" />
-                    <span>{language === 'ar' ? 'تأكيد الطلب الآن واستلام إشعار الواتساب' : 'Confirm Order & Receive WhatsApp Alert'}</span>
+                    <span>
+                      {language === 'ar'
+                        ? `تأكيد الطلب الآن (${formatPrice(amountDueNow)})`
+                        : `Confirm Order Now (${formatPrice(amountDueNow)})`}
+                    </span>
                   </>
                 )}
               </button>
             )}
+
+            {/* Compact legal notice below button (no checkbox gate) */}
+            <p
+              data-testid="checkout-policy-notice"
+              className="text-[11px] text-slate-500 text-center leading-relaxed font-cairo"
+            >
+              {language === 'ar' ? (
+                <>
+                  بتأكيد طلبك، فإنك توافق على{' '}
+                  <button type="button" onClick={() => navigate('terms')} className="text-amber-700 font-bold hover:underline">شروط الاستخدام</button>
+                  ،{' '}
+                  <button type="button" onClick={() => navigate('privacy')} className="text-amber-700 font-bold hover:underline">الخصوصية</button>
+                  ،{' '}
+                  <button type="button" onClick={() => navigate('refund')} className="text-amber-700 font-bold hover:underline">الاسترجاع والضمان</button>
+                  ، و<button type="button" onClick={() => navigate('shipping')} className="text-amber-700 font-bold hover:underline">الشحن</button>.
+                </>
+              ) : (
+                <>
+                  By confirming your order, you agree to our{' '}
+                  <button type="button" onClick={() => navigate('terms')} className="text-amber-700 font-bold hover:underline">Terms</button>
+                  ,{' '}
+                  <button type="button" onClick={() => navigate('privacy')} className="text-amber-700 font-bold hover:underline">Privacy</button>
+                  ,{' '}
+                  <button type="button" onClick={() => navigate('refund')} className="text-amber-700 font-bold hover:underline">Returns</button>
+                  , &amp; <button type="button" onClick={() => navigate('shipping')} className="text-amber-700 font-bold hover:underline">Shipping</button>.
+                </>
+              )}
+            </p>
 
             {/* Guarantees Badges */}
             <div className="pt-2 grid grid-cols-2 gap-2 text-[10px] text-slate-600 text-center font-cairo">

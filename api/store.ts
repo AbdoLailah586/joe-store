@@ -8,7 +8,13 @@ import { canAccessSection, isFullAdmin, normalizePermissions, publicUser, OWNER_
 import { normalizePhone } from '../src/utils/deliveryAddress.js';
 import { saveOrder, cancelOrder as cancelStoredOrder } from '../server/orderWrites.js';
 import { buildServerOrderWhatsAppMessage, dispatchWhatsAppViaCrm, resolveCrmConfig } from '../server/whatsappCrm.js';
-import { calculateServerShippingFee, validateAndComputeCouponDiscount, sanitizeUploadedImage } from '../server/pricing.js';
+import {
+  calculateServerShippingFee,
+  validateAndComputeCouponDiscount,
+  sanitizeUploadedImage,
+  resolveDepositSettings,
+  calculateServerDepositAmount
+} from '../server/pricing.js';
 import { recordOperationalAlert } from '../server/monitoring.js';
 import { enqueueBackgroundJob, processPendingBackgroundJobs } from '../server/jobs.js';
 import { sendMetaConversionEvent } from '../server/metaCapi.js';
@@ -386,7 +392,8 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         'data_retention_months',
         'dpo_contact_email',
         'store_maps_url',
-        'print_settings'
+        'print_settings',
+        'deposit_settings'
       ]) {
         if (incoming[cfgKey] === undefined && current[cfgKey] !== undefined) {
           incoming[cfgKey] = current[cfgKey];
@@ -682,6 +689,14 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     let orderSettings: any = null;
     try { orderSettings = store.getStoreSettings ? await store.getStoreSettings() : null; } catch {}
 
+    const depositCfg = typeof resolveDepositSettings === 'function'
+      ? resolveDepositSettings(orderSettings)
+      : { mode: 'fixed', fixedAmount: 50, percentage: 10, minAmount: 50, allowCod: false };
+
+    if (order.payment_method === 'cod' && !depositCfg.allowCod) {
+      throw fail(400, 'الدفع عند الاستلام بدون عربون غير متاح. يرجى اختيار دفع العربون المبدئي أو الدفع الكامل لتأكيد الطلب.');
+    }
+
     // Idempotent replay check: never create duplicate orders or double-charge on retries
     if (idempotencyKey && typeof sql === 'function') {
       try {
@@ -778,6 +793,33 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       throw fail(400, 'إجمالي الطلب غير مطابق للحساب المعتمد على السيرفر.');
     }
 
+    const requestedScope = order.payment_scope === 'deposit' ? 'deposit' : 'full';
+    const rawServerDeposit = typeof calculateServerDepositAmount === 'function'
+      ? calculateServerDepositAmount({
+          total: serverTotal,
+          shippingFee: serverShipping,
+          governorate: order.governorate,
+          city: order.city,
+          settings: orderSettings
+        })
+      : serverTotal;
+
+    let effectiveScope: 'full' | 'deposit' = 'full';
+    let depositAmount = serverTotal;
+    let remainingAmount = 0;
+
+    if (requestedScope === 'deposit' && rawServerDeposit > 0 && rawServerDeposit < serverTotal) {
+      effectiveScope = 'deposit';
+      depositAmount = rawServerDeposit;
+      remainingAmount = Math.max(0, serverTotal - depositAmount);
+      if (
+        order.deposit_amount !== undefined &&
+        (!Number.isFinite(Number(order.deposit_amount)) || Math.abs(Number(order.deposit_amount) - depositAmount) > 1)
+      ) {
+        throw fail(400, 'قيمة العربون المطلوبة غير مطابقة لحساب السيرفر. حدّث الصفحة وحاول مجدداً.');
+      }
+    }
+
     const cleanReceipt = sanitizeUploadedImage(order.payment_receipt_url, 1_500_000);
     if (order.payment_receipt_url && !cleanReceipt) {
       throw fail(400, 'صيغة أو حجم إيصال الدفع غير صالح (المسموح PNG/JPEG/WebP حتى 1.5 ميجابايت).');
@@ -799,12 +841,16 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       coupon_code: couponResult.couponCode,
       shipping_fee: serverShipping,
       total: serverTotal,
+      payment_scope: effectiveScope,
+      deposit_amount: depositAmount,
+      remaining_amount: remainingAmount,
       payment_receipt_url: cleanReceipt,
       idempotency_key: idempotencyKey,
       invoice_number: invoiceNumber,
       id: safeOrderId,
       order_number: safeOrderNumber,
       customer_phone: phone,
+      customer_whatsapp: normalizePhone(String(order.customer_whatsapp || phone)) || phone,
       customer_email: user?.email || null,
       payment_status: 'unpaid',
       order_status: 'pending'
@@ -886,6 +932,9 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         discount: serverDiscount,
         shipping_fee: serverShipping,
         total: serverTotal,
+        payment_scope: effectiveScope,
+        deposit_amount: depositAmount,
+        remaining_amount: remainingAmount,
         payment: {
           provider: gatewaySession.provider,
           mode: gatewaySession.mode,

@@ -165,7 +165,16 @@ export interface CartItem {
 }
 
 export type PaymentMethod = 'cod' | 'instapay' | 'vodafone_cash' | 'credit_card' | 'card';
-export type PaymentStatus = 'unpaid' | 'paid' | 'verified';
+export type PaymentScope = 'full' | 'deposit';
+export type PaymentStatus = 'unpaid' | 'deposit_paid' | 'paid' | 'verified';
+export type DepositMode = 'fixed' | 'percentage' | 'shipping_fee';
+export interface DepositSettings {
+  mode?: DepositMode;
+  fixed_amount?: number;
+  percentage?: number;
+  min_amount?: number;
+  allow_cod?: boolean;
+}
 export type PaymentGatewayProvider = 'none' | 'kashier' | 'paymob';
 export type PaymentGatewayMode = 'test' | 'live';
 
@@ -230,6 +239,9 @@ export interface Order extends DeliveryAddressFields {
   coupon_code?: string;
   total: number;
   payment_method: PaymentMethod;
+  payment_scope?: PaymentScope;
+  deposit_amount?: number;
+  remaining_amount?: number;
   payment_status: PaymentStatus;
   payment_receipt_url?: string;
   payment_reference?: string;
@@ -421,4 +433,5 @@ export interface StoreSettings {
   email_security_note?: string;
   email_accent_color?: string;
   print_settings?: PrintTemplateSettings;
+  deposit_settings?: DepositSettings;
 }

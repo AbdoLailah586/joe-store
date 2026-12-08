@@ -144,7 +144,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
           city: 'المنصورة',
           street: 'الجامعة',
           address_details: 'المنصورة - حي الجامعة - شارع 10',
-          payment_method: 'cod',
+          payment_method: 'instapay',
           subtotal: 1,
           shipping_fee: 0,
           discount: 0,
@@ -173,7 +173,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
           city: 'المنصورة',
           street: 'الجامعة',
           address_details: 'المنصورة - حي الجامعة - شارع 10',
-          payment_method: 'cod',
+          payment_method: 'instapay',
           subtotal: 3000,
           shipping_fee: 0,
           discount: 2999,
@@ -201,7 +201,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
           city: 'المنصورة',
           street: 'الجامعة',
           address_details: 'المنصورة - حي الجامعة - شارع 10',
-          payment_method: 'cod',
+          payment_method: 'instapay',
           subtotal: 3000,
           shipping_fee: 99,
           discount: 0,
@@ -229,7 +229,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
           city: 'المنصورة',
           street: 'الجامعة',
           address_details: 'المنصورة - حي الجامعة - شارع 10',
-          payment_method: 'cod',
+          payment_method: 'instapay',
           subtotal: 3000,
           shipping_fee: 0,
           discount: 0,
@@ -256,7 +256,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
         city: 'المنصورة',
         street: 'الجامعة',
         address_details: 'المنصورة - حي الجامعة - شارع 10',
-        payment_method: 'cod',
+        payment_method: 'instapay',
         subtotal: 3000,
         shipping_fee: 0,
         discount: 0,
@@ -285,14 +285,14 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
     discount: 0,
     shipping_fee: 0,
     total: 3000,
-    payment_method: 'cod'
+    payment_method: 'instapay'
   };
   const replay = await execute(
     { headers: {} },
     { setHeader() {} },
     {
       method: 'createOrder',
-      args: [{ idempotency_key: 'idem-checkout-99', customer_name: 'عميل تجربة', customer_phone: '01012345678', governorate: 'الدقهلية', city: 'المنصورة', street: 'الجامعة', address_details: 'المنصورة - حي الجامعة', payment_method: 'cod', items: [{ product: { id: 'jacket-3k', price: 1 }, quantity: 1 }] }]
+      args: [{ idempotency_key: 'idem-checkout-99', customer_name: 'عميل تجربة', customer_phone: '01012345678', governorate: 'الدقهلية', city: 'المنصورة', street: 'الجامعة', address_details: 'المنصورة - حي الجامعة', payment_method: 'instapay', items: [{ product: { id: 'jacket-3k', price: 1 }, quantity: 1 }] }]
     },
     { user: { id: 'usr-1', email: 'buyer@example.com', role: 'customer', name: 'Buyer' }, sql, store }
   );
@@ -307,7 +307,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
       { setHeader() {} },
       {
         method: 'createOrder',
-        args: [{ idempotency_key: 'idem-checkout-99', customer_name: 'مهاجم', customer_phone: '01999999999', governorate: 'القاهرة', city: 'القاهرة', street: 'x', address_details: 'addr', payment_method: 'cod', items: [{ product: { id: 'jacket-3k', price: 3000 }, quantity: 1 }] }]
+        args: [{ idempotency_key: 'idem-checkout-99', customer_name: 'مهاجم', customer_phone: '01999999999', governorate: 'القاهرة', city: 'القاهرة', street: 'x', address_details: 'addr', payment_method: 'instapay', items: [{ product: { id: 'jacket-3k', price: 3000 }, quantity: 1 }] }]
       },
       { user: { id: 'usr-other', email: 'attacker@example.com', role: 'customer', name: 'Attacker' }, sql, store }
     ),
@@ -814,4 +814,191 @@ test('StoreContext updateSettings syncs to neonDb and resolves true even when Re
   mockSaveOk = false;
   const fail = await ctxValue.updateSettings({ store_phone: '01554826209' });
   assert.equal(fail, false);
+});
+
+test('deposit calculator supports fixed, percentage, and governorate shipping modes and blocks COD & deposit tampering on server', async () => {
+  // 1. Fixed mode (default 50 EGP)
+  assert.equal(
+    pricing.calculateServerDepositAmount({ total: 1200, shippingFee: 55, governorate: 'القاهرة', settings: { deposit_settings: { mode: 'fixed', fixed_amount: 50 } } }),
+    50
+  );
+  // 2. Percentage mode (15% of 2000 = 300)
+  assert.equal(
+    pricing.calculateServerDepositAmount({ total: 2000, shippingFee: 0, governorate: 'القاهرة', settings: { deposit_settings: { mode: 'percentage', percentage: 15, min_amount: 50 } } }),
+    300
+  );
+  // 3. Governorate shipping fee mode (even with free shipping threshold met, uses Cairo tariff = 55)
+  assert.equal(
+    pricing.calculateServerDepositAmount({ total: 3000, shippingFee: 0, governorate: 'القاهرة', city: 'القاهرة', settings: { free_shipping_threshold: 2500, deposit_settings: { mode: 'shipping_fee', min_amount: 50 } } }),
+    55
+  );
+
+  // 4. createOrder rejects raw COD when allow_cod is not true, rejects tampered deposit_amount, and charges gateway ONLY deposit_amount
+  const savedOrders = [];
+  const gatewayAmounts = [];
+  const { createHmac } = await import('node:crypto');
+  const mon = { fetchWithTimeout: fetch, logStructured() {}, recordOperationalAlert: async () => {} };
+  const gw = compile('server/paymentGateway.ts', {
+    './whatsappCrm.js': whatsappCrm,
+    './monitoring.js': mon,
+    './metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) }
+  });
+  const { execute } = compile('api/store.ts', {
+    '../server/store.js': { neonDb: {}, mapRowToOrder: r => r, logAudit: async () => {} },
+    '../server/whatsappCrm.js': whatsappCrm,
+    '../server/paymentGateway.js': gw,
+    '../server/monitoring.js': mon,
+    '../server/pricing.js': pricing,
+    '../server/rateLimit.js': { extractClientIp: () => '1.2.3.4', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': { saveOrder: async (_s, o) => { savedOrders.push(o); return true; }, cancelOrder: async () => ({ success: true }) },
+    '../lib/totp.js': totp,
+    '../lib/session.js': { database: () => ({}), currentUser: () => null, passwordMatches, passwordHash, pendingSecondFactor: async () => null, issueSession: async () => {} }
+  });
+
+  const sql = Object.assign(
+    async (strings) => {
+      const q = strings.join('?');
+      if (/FROM products WHERE id = ANY/i.test(q)) {
+        return [{ id: 'p-1', name_ar: 'هاتف', price: 3000, stock_quantity: 5, is_active: true, images: ['/a.png'], brand: 'Apple' }];
+      }
+      if (/INSERT INTO payment_transactions/i.test(q)) {
+        gatewayAmounts.push(q);
+      }
+      return [];
+    },
+    { query: async () => [] }
+  );
+
+  const settingsDepositGateway = {
+    store_name_ar: 'JOE STORE',
+    free_shipping_threshold: 2500,
+    deposit_settings: { mode: 'shipping_fee', min_amount: 50, allow_cod: false },
+    payment_gateway_provider: 'kashier',
+    payment_gateway_merchant_id: 'MID-DEP',
+    payment_gateway_api_key: 'k-secret',
+    payment_gateway_enable_card: true
+  };
+  const store = { getStoreSettings: async () => settingsDepositGateway };
+
+  // COD must fail when allow_cod is false
+  await assert.rejects(
+    execute(
+      { headers: { host: 'joestore-eg.com' } },
+      { setHeader() {} },
+      {
+        method: 'createOrder',
+        args: [{
+          idempotency_key: 'idem-block-cod-1',
+          customer_name: 'سارة علي',
+          customer_phone: '01012345678',
+          governorate: 'القاهرة',
+          city: 'القاهرة',
+          address_details: 'شارع التسعين التجمع',
+          payment_method: 'cod',
+          subtotal: 3000,
+          shipping_fee: 0,
+          discount: 0,
+          total: 3000,
+          items: [{ product: { id: 'p-1', price: 3000 }, quantity: 1 }]
+        }]
+      },
+      { user: { id: 'usr-1', email: 'sara@example.com', role: 'customer', name: 'Sara' }, sql, store }
+    ),
+    e => e.status === 400
+  );
+
+  // Tampered deposit_amount (client claims 1 EGP instead of 55 EGP Cairo tariff) must be rejected
+  await assert.rejects(
+    execute(
+      { headers: { host: 'joestore-eg.com' } },
+      { setHeader() {} },
+      {
+        method: 'createOrder',
+        args: [{
+          idempotency_key: 'idem-tamper-dep-1',
+          customer_name: 'سارة علي',
+          customer_phone: '01012345678',
+          governorate: 'القاهرة',
+          city: 'القاهرة',
+          address_details: 'شارع التسعين التجمع',
+          payment_method: 'credit_card',
+          payment_scope: 'deposit',
+          deposit_amount: 1,
+          subtotal: 3000,
+          shipping_fee: 0,
+          discount: 0,
+          total: 3000,
+          items: [{ product: { id: 'p-1', price: 3000 }, quantity: 1 }]
+        }]
+      },
+      { user: { id: 'usr-1', email: 'sara@example.com', role: 'customer', name: 'Sara' }, sql, store }
+    ),
+    e => e.status === 400
+  );
+
+  // Genuine deposit order charges exactly 55.00 EGP in Kashier URL and leaves 2945 EGP remaining
+  const okRes = await execute(
+    { headers: { host: 'joestore-eg.com' } },
+    { setHeader() {} },
+    {
+      method: 'createOrder',
+      args: [{
+        idempotency_key: 'idem-dep-card-1',
+        customer_name: 'سارة علي',
+        customer_phone: '01012345678',
+        governorate: 'القاهرة',
+        city: 'القاهرة',
+        address_details: 'شارع التسعين التجمع',
+        payment_method: 'credit_card',
+        payment_scope: 'deposit',
+        deposit_amount: 55,
+        subtotal: 3000,
+        shipping_fee: 0,
+        discount: 0,
+        total: 3000,
+        items: [{ product: { id: 'p-1', price: 3000 }, quantity: 1 }]
+      }]
+    },
+    { user: { id: 'usr-1', email: 'sara@example.com', role: 'customer', name: 'Sara' }, sql, store }
+  );
+  assert.equal(okRes.deposit_amount, 55);
+  assert.equal(okRes.remaining_amount, 2945);
+  assert.equal(okRes.payment_scope, 'deposit');
+  assert.match(okRes.checkout_url, /amount=55\.00/);
+
+  // 5. Webhook callback verifying deposit amount (55) on 3000 EGP deposit order passes instead of false amountMismatch!
+  const encodedDepositNotes = address.encodeDeliveryNotes(savedOrders[0]);
+  const cbSql = Object.assign(async (strings) => {
+    const q = strings.join('?');
+    if (/UPDATE orders[\s\S]*RETURNING \*/i.test(q)) {
+      return [{ id: 'ord-dep-1', order_number: okRes.order_number, total: 3000, payment_status: 'deposit_paid', notes: encodedDepositNotes, items: [] }];
+    }
+    return [];
+  }, { query: async () => [] });
+  const depData = {
+    merchantOrderId: okRes.order_number,
+    transactionId: 'TXN-DEP-55',
+    status: 'SUCCESS',
+    amount: 55,
+    currency: 'EGP',
+    signatureKeys: ['amount', 'currency', 'merchantOrderId', 'status', 'transactionId']
+  };
+  const sig = createHmac('sha256', 'k-secret')
+    .update(depData.signatureKeys.slice().sort().map(k => `${k}=${depData[k]}`).join('&'))
+    .digest('hex');
+  const cbRes = await gw.processPaymentGatewayCallback({
+    method: 'POST',
+    sql: cbSql,
+    settings: settingsDepositGateway,
+    query: {},
+    body: { data: depData },
+    headers: { 'x-kashier-signature': sig }
+  });
+  assert.equal(cbRes.verified, true);
+  assert.equal(cbRes.paid, true);
 });

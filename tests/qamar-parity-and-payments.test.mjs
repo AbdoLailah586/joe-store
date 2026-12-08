@@ -424,7 +424,7 @@ test('WhatsApp per-event checkboxes default to disabled and gate createOrder & u
     shipping_fee: 35,
     discount: 0,
     total: 335,
-    payment_method: 'cod'
+    payment_method: 'instapay'
   };
   const mockSql = Object.assign(
     async (strings) => (/SELECT \* FROM orders/i.test(strings.join('?')) ? [sampleOrder] : []),
@@ -537,14 +537,17 @@ test('smooth image and banner transitions are configured across Home hero, Produ
   assert.match(qvSrc, /cubic-bezier\(0\.22,1,0\.36,1\)/);
 });
 
-test('AuthModal and Checkout require explicit acceptance of Store Policies, Terms, and Privacy without intrusive Cookie banners', () => {
+test('AuthModal requires explicit policy acceptance while Checkout shows compact policy notice below confirm without checkbox gate', () => {
   const authSrc = fs.readFileSync(new URL('../src/components/AuthModal.tsx', import.meta.url), 'utf8');
   assert.match(authSrc, /auth-policy-checkbox/);
   assert.match(authSrc, /if \(!acceptedPolicies\)/);
 
   const checkoutSrc = fs.readFileSync(new URL('../src/pages/Checkout.tsx', import.meta.url), 'utf8');
-  assert.match(checkoutSrc, /checkout-policy-checkbox/);
-  assert.match(checkoutSrc, /if \(!acceptedPolicies\)/);
+  assert.match(checkoutSrc, /checkout-policy-notice/);
+  assert.doesNotMatch(checkoutSrc, /checkout-policy-checkbox/);
+  assert.doesNotMatch(checkoutSrc, /marketing_opt_in/);
+  assert.doesNotMatch(checkoutSrc, /DetailedAddressFields/);
+  assert.doesNotMatch(checkoutSrc, /customerWhatsApp/);
   assert.match(checkoutSrc, /navigate\('terms'\)/);
   assert.match(checkoutSrc, /navigate\('privacy'\)/);
 

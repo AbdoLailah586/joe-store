@@ -309,7 +309,13 @@ export async function createGatewayCheckoutSession(
   }
 
   const normalizedMethod = normalizeGatewayMethod(params.order?.payment_method);
-  const amountNum = Number(params.order?.total || 0);
+  const isDepositOrder =
+    params.order?.payment_scope === 'deposit' &&
+    Number.isFinite(Number(params.order?.deposit_amount)) &&
+    Number(params.order?.deposit_amount) > 0;
+  const amountNum = isDepositOrder
+    ? Math.min(Number(params.order?.total || 0) || Number(params.order?.deposit_amount), Number(params.order?.deposit_amount))
+    : Number(params.order?.total || 0);
   if (!Number.isFinite(amountNum) || amountNum <= 0) {
     throw new Error('قيمة الطلب غير صالحة لبدء الدفع الإلكتروني.');
   }
@@ -602,16 +608,31 @@ export async function processPaymentGatewayCallback(params: {
   if (paid) {
     const rows = await params.sql`
       UPDATE orders
-      SET payment_status = 'paid',
+      SET payment_status = CASE
+            WHEN notes LIKE '%"payment_scope":"deposit"%' THEN 'deposit_paid'
+            ELSE 'paid'
+          END,
           payment_reference = COALESCE(NULLIF(${gatewayTxnId}, ''), payment_reference),
           status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE status END,
           updated_at = NOW()
-      WHERE upper(order_number) = ${orderNumber.toUpperCase()} AND payment_status <> 'paid'
+      WHERE upper(order_number) = ${orderNumber.toUpperCase()} AND payment_status NOT IN ('paid', 'deposit_paid')
       RETURNING *;
     `;
     const updatedOrder = rows[0];
     if (updatedOrder) {
-      const expectedTotal = Number(updatedOrder.total || 0);
+      let depositExpected: number | null = null;
+      try {
+        const parsedNotes = typeof updatedOrder.notes === 'string' ? JSON.parse(updatedOrder.notes) : null;
+        if (
+          parsedNotes?.__joeDelivery === 1 &&
+          parsedNotes?.delivery?.payment_scope === 'deposit' &&
+          Number.isFinite(Number(parsedNotes?.delivery?.deposit_amount)) &&
+          Number(parsedNotes?.delivery?.deposit_amount) > 0
+        ) {
+          depositExpected = Number(parsedNotes.delivery.deposit_amount);
+        }
+      } catch {}
+      const expectedTotal = depositExpected !== null ? depositExpected : Number(updatedOrder.total || 0);
       if (
         gatewayPaidAmount !== null &&
         Number.isFinite(expectedTotal) &&

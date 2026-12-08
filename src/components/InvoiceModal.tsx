@@ -179,6 +179,20 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, settings, onC
               <span>الإجمالي النهائي:</span>
               <span className="font-outfit text-amber-700 dark:text-amber-400">{formatPrice(invoice.total)}</span>
             </div>
+            {order.payment_scope === 'deposit' && Number(order.deposit_amount || 0) > 0 && (
+              <>
+                <div className="flex justify-between text-emerald-700 dark:text-emerald-400 font-bold">
+                  <span>عربون مبدئي:</span>
+                  <span className="font-outfit">-{formatPrice(Number(order.deposit_amount))}</span>
+                </div>
+                <div className="flex justify-between font-black text-slate-900 dark:text-white">
+                  <span>المتبقي عند الاستلام:</span>
+                  <span className="font-outfit">
+                    {formatPrice(Number(order.remaining_amount ?? Math.max(0, order.total - Number(order.deposit_amount))))}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
 
           <p className="text-[11px] text-slate-500 flex items-center gap-1.5">

@@ -68,6 +68,15 @@ export function encodeDeliveryNotes(order: Order) {
   if (typeof order.longitude === 'number' && Number.isFinite(order.longitude)) {
     delivery.longitude = Number(order.longitude.toFixed(6));
   }
+  if (order.payment_scope === 'full' || order.payment_scope === 'deposit') {
+    delivery.payment_scope = order.payment_scope;
+  }
+  if (typeof order.deposit_amount === 'number' && Number.isFinite(order.deposit_amount) && order.deposit_amount >= 0) {
+    delivery.deposit_amount = Number(order.deposit_amount);
+  }
+  if (typeof order.remaining_amount === 'number' && Number.isFinite(order.remaining_amount) && order.remaining_amount >= 0) {
+    delivery.remaining_amount = Number(order.remaining_amount);
+  }
   return JSON.stringify({ __joeDelivery: 1, delivery, notes: order.notes || '' });
 }
 export function decodeDeliveryNotes(raw: unknown): Partial<Order> {
@@ -84,6 +93,15 @@ export function decodeDeliveryNotes(raw: unknown): Partial<Order> {
     }
     if (typeof data.delivery.longitude === 'number' && Number.isFinite(data.delivery.longitude)) {
       result.longitude = data.delivery.longitude;
+    }
+    if (data.delivery.payment_scope === 'full' || data.delivery.payment_scope === 'deposit') {
+      result.payment_scope = data.delivery.payment_scope;
+    }
+    if (typeof data.delivery.deposit_amount === 'number' && Number.isFinite(data.delivery.deposit_amount) && data.delivery.deposit_amount >= 0) {
+      result.deposit_amount = data.delivery.deposit_amount;
+    }
+    if (typeof data.delivery.remaining_amount === 'number' && Number.isFinite(data.delivery.remaining_amount) && data.delivery.remaining_amount >= 0) {
+      result.remaining_amount = data.delivery.remaining_amount;
     }
     result.notes = typeof data.notes === 'string' ? data.notes || undefined : undefined;
     return result;

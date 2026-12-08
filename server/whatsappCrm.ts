@@ -188,7 +188,9 @@ export function buildServerOrderWhatsAppMessage(
   const codDue =
     order.payment_status === 'paid' || order.payment_status === 'verified'
       ? '0 ج.م. (مدفوع مسبقاً)'
-      : `${Math.round(Number(order.total || 0))} ج.م.`;
+      : order.payment_scope === 'deposit' && Number(order.deposit_amount || 0) > 0
+        ? `${Math.round(Number(order.remaining_amount ?? Math.max(0, Number(order.total || 0) - Number(order.deposit_amount))))} ج.م. (بعد عربون ${Math.round(Number(order.deposit_amount))} ج.م.)`
+        : `${Math.round(Number(order.total || 0))} ج.م.`;
 
   const address = [order.governorate, order.city, order.address_details].filter(Boolean).join(' - ');
   const mapsUrl = typeof order.google_maps_url === 'string' ? order.google_maps_url.trim() : '';

@@ -132,7 +132,7 @@ interface StoreContextType {
   createOrder: (orderData: Omit<Order, 'id' | 'order_number' | 'created_at' | 'updated_at' | 'whatsapp_notification_sent'>) => Promise<Order>;
   cancelOrder: (orderId: string, reason: string, cancelledBy?: 'customer_whatsapp' | 'admin') => Promise<boolean>;
   updateOrderStatus: (orderId: string, newStatus: OrderStatus, courier?: string, trackingNo?: string, override?: { override: boolean; overrideReason: string }) => Promise<{success:boolean; error?:string; code?:string}>;
-  updatePaymentStatus: (orderId: string, status: 'unpaid' | 'paid' | 'verified') => Promise<void>;
+  updatePaymentStatus: (orderId: string, status: 'unpaid' | 'deposit_paid' | 'paid' | 'verified') => Promise<void>;
   getOrderById: (orderIdOrNumber: string) => Order | undefined;
 
   // Analytics & Personalization
@@ -1044,6 +1044,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (Number.isFinite(persisted.discount)) newOrder.discount = persisted.discount;
       if (Number.isFinite(persisted.shipping_fee)) newOrder.shipping_fee = persisted.shipping_fee;
       if (Number.isFinite(persisted.total)) newOrder.total = persisted.total;
+      if (persisted.payment_scope) newOrder.payment_scope = persisted.payment_scope;
+      if (Number.isFinite(persisted.deposit_amount)) newOrder.deposit_amount = persisted.deposit_amount;
+      if (Number.isFinite(persisted.remaining_amount)) newOrder.remaining_amount = persisted.remaining_amount;
       if (persisted.checkout_url) newOrder.checkout_url = persisted.checkout_url;
     }
 
@@ -1152,7 +1155,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return {success:true};
   };
 
-  const updatePaymentStatus = async (orderId: string, status: 'unpaid' | 'paid' | 'verified') => {
+  const updatePaymentStatus = async (orderId: string, status: 'unpaid' | 'deposit_paid' | 'paid' | 'verified') => {
     if (!accountSections.includes('orders')) throw new Error('هذا الإجراء يحتاج صلاحية الطلبات.');
     await neonDb.updateOrderState(orderId, { payment_status: status });
 

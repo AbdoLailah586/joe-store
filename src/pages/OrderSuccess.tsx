@@ -134,7 +134,7 @@ export const OrderSuccess: React.FC = () => {
           {gatewayStatus === 'paid' ? (
             <>شكراً لاختيارك <strong>جو ستور (JOE STORE)</strong>! تم توثيق عملية الدفع الإلكتروني وجاري تجهيز شحنتك.</>
           ) : gatewayStatus === 'failed' || gatewayStatus === 'unverified' ? (
-            <>تم حفظ طلبك برقم <strong>#{orderNumber}</strong>، ولم يكتمل الدفع الإلكتروني بعد. يمكنك التنسيق عبر الواتساب أو الدفع عند الاستلام.</>
+            <>تم حفظ طلبك برقم <strong>#{orderNumber}</strong>، ولم يكتمل الدفع الإلكتروني بعد. يمكنك التنسيق عبر الواتساب لإتمام سداد العربون وتأكيد الشحن.</>
           ) : (
             <>شكراً لاختيارك متجر <strong>جو ستور (JOE STORE)</strong>! تم تسجيل طلبك بنجاح وجاري تجهيزه وتسليمه لشركة التوصيل.</>
           )}
@@ -255,6 +255,18 @@ export const OrderSuccess: React.FC = () => {
             <span>المبلغ الإجمالي المطلوب:</span>
             <InfoButton className="font-outfit text-amber-700 text-lg" details={orderDetail(activeOrder, formatPrice)}>{formatPrice(activeOrder.total)}</InfoButton>
           </div>
+          {activeOrder.payment_scope === 'deposit' && Number(activeOrder.deposit_amount || 0) > 0 && (
+            <>
+              <div className="flex justify-between text-emerald-700 font-bold pt-1">
+                <span>العربون المبدئي المطلوب الآن:</span>
+                <span className="font-outfit">{formatPrice(Number(activeOrder.deposit_amount))}</span>
+              </div>
+              <div className="flex justify-between text-slate-700 font-bold">
+                <span>المتبقي عند الاستلام للمندوب:</span>
+                <span className="font-outfit">{formatPrice(Number(activeOrder.remaining_amount ?? Math.max(0, activeOrder.total - Number(activeOrder.deposit_amount))))}</span>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Delivery Address & Payment */}

@@ -123,6 +123,13 @@ function buildPrintableHtml(order, settings, logoDataUri) {
   const printableWidthMm = Math.max(36, cfg.paper_width_mm - cfg.margin_mm * 2);
   const baseFontPx = (isNarrow ? 9.5 : cfg.paper_width_mm <= 120 ? 10.5 : 12.5) * cfg.font_scale;
   const isPrepaid = order.payment_status === 'paid' || order.payment_status === 'verified';
+  const isDeposit = order.payment_scope === 'deposit' && Number(order.deposit_amount || 0) > 0;
+  const depositPaid = isDeposit ? Number(order.deposit_amount || 0) : 0;
+  const remainingCollect = isPrepaid
+    ? 0
+    : isDeposit
+      ? Math.max(0, Number(order.remaining_amount ?? (total - depositPaid)))
+      : total;
   const addressParts = [order.governorate, order.city, order.address_details || order.street]
     .filter(Boolean)
     .join(' - ');
@@ -188,9 +195,9 @@ function buildPrintableHtml(order, settings, logoDataUri) {
               ${order.notes ? `<div class="notes">${escapeHtml(order.notes)}</div>` : ''}
             </div>
             <div class="collect-box ${isPrepaid ? 'paid' : 'cod'}">
-              <div class="collect-label">${isPrepaid ? 'حالة الدفع: مدفوع مسبقاً' : 'المطلوب تحصيله عند الاستلام'}</div>
-              <div class="collect-val">${isPrepaid ? '0 ج.م (مدفوع)' : `${total.toLocaleString('en-US')} ج.م`}</div>
-              <div class="collect-method">${escapeHtml(methodLabel)}</div>
+              <div class="collect-label">${isPrepaid ? 'حالة الدفع: مدفوع مسبقاً' : isDeposit ? 'المتبقي المطلوب تحصيله عند الاستلام' : 'المبلغ المطلوب تحصيله عند الاستلام'}</div>
+              <div class="collect-val">${isPrepaid ? '0 ج.م (مدفوع)' : `${remainingCollect.toLocaleString('en-US')} ج.م`}</div>
+              <div class="collect-method">${escapeHtml(methodLabel)}${isDeposit ? ` · عربون: ${depositPaid.toLocaleString('en-US')} ج.م` : ''}</div>
             </div>
           </section>`
         : `<section class="waybill">
@@ -214,6 +221,7 @@ function buildPrintableHtml(order, settings, logoDataUri) {
             ${discount > 0 ? `<div class="t-row"><span>الخصم:</span><span>-${discount.toLocaleString('en-US')} ج.م</span></div>` : ''}
             <div class="t-row"><span>الشحن:</span><span>${shippingFee === 0 ? 'مجاني' : `${shippingFee.toLocaleString('en-US')} ج.م`}</span></div>
             <div class="t-row grand"><span>الإجمالي النهائي:</span><span>${total.toLocaleString('en-US')} ج.م</span></div>
+            ${isDeposit ? `<div class="t-row"><span>عربون مبدئي:</span><span>-${depositPaid.toLocaleString('en-US')} ج.م</span></div><div class="t-row"><strong>المتبقي عند الاستلام:</strong><strong>${remainingCollect.toLocaleString('en-US')} ج.م</strong></div>` : ''}
           </section>`
         : ''
     }
