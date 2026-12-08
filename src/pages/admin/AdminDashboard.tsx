@@ -50,7 +50,8 @@ import {
   Gift,
   FolderPlus,
   Eye,
-  EyeOff
+  EyeOff,
+  Printer
 } from 'lucide-react';
 
 function sanitizeAdminSocialLinks(input: any): Product['social_links'] | undefined {
@@ -88,7 +89,10 @@ import { WhatsAppCrmAdminSection } from './WhatsAppCrmAdminSection';
 import { PaymentGatewaySettingsCard } from './PaymentGatewaySettingsCard';
 import { MarketingAdToolsCard } from './MarketingAdToolsCard';
 import { PolicyPagesEditorCard } from './PolicyPagesEditorCard';
+import { CustomerServiceSettingsCard } from './CustomerServiceSettingsCard';
+import { PrintSettingsCard } from './PrintSettingsCard';
 import { InvoiceModal } from '../../components/InvoiceModal';
+import { printOrderDocument } from '../../utils/invoiceGenerator';
 import { neonDb } from '../../services/neonDb';
 import { SecurityPanel } from './SecurityPanel';
 import { FulfillmentPanel } from './FulfillmentPanel';
@@ -1342,8 +1346,27 @@ export const AdminDashboard: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Direct WhatsApp Message & E-Invoice Modal Triggers */}
+                    {/* Direct WhatsApp Message, Branch Print & E-Invoice Modal Triggers */}
                     <div className="flex flex-wrap items-center gap-2">
+                      {ord.print_status === 'printed' && (
+                        <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                          تمت الطباعة ✓
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          printOrderDocument(ord, settings);
+                          if (ord.print_status !== 'printed') {
+                            void neonDb.markOrderPrinted(ord.id, 'printed');
+                          }
+                        }}
+                        className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs inline-flex items-center gap-1.5 transition-all"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>طباعة بوليصة / فاتورة</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => setInvoiceModalOrder(ord)}
@@ -1403,16 +1426,20 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB 5: STORE SETTINGS */}
       {activeTab === 'settings' && (
         <div className="max-w-4xl mx-auto space-y-8">
+          {/* Primary Contact Number (syncs footer, header, checkout, invoices) & Auto-Print Station */}
+          <CustomerServiceSettingsCard settings={settings} updateSettings={updateSettings} />
+          <PrintSettingsCard settings={settings} updateSettings={updateSettings} />
+
           {/* Gateway, Meta Marketing & Policy Pages Cards */}
           <PaymentGatewaySettingsCard />
           <MarketingAdToolsCard settings={settings} updateSettings={updateSettings} />
-          <PolicyPagesEditorCard settings={settings} updateSettings={updateSettings} />
+          <PolicyPagesEditorCard settings={settings} updateSettings={async (partial) => { await updateSettings(partial); }} />
 
           {/* Section 1: Store Info & Socials */}
           <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-6">
             <h3 className="font-bold text-base text-slate-900 border-b border-slate-200 pb-3 flex items-center gap-2">
               <Settings className="w-5 h-5 text-amber-700" />
-              <span>{language === 'ar' ? 'بيانات المتجر وحسابات التواصل' : 'Store Info & Social Profiles'}</span>
+              <span>{language === 'ar' ? 'الهوية الرسمية والفواتير الضريبية وحسابات التواصل' : 'Store Legal Details & Social Profiles'}</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-cairo">
@@ -1433,36 +1460,6 @@ export const AdminDashboard: React.FC = () => {
                   value={settings.store_name_en}
                   onChange={(e) => updateSettings({ store_name_en: e.target.value })}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-600 mb-1">{language === 'ar' ? 'رقم الهاتف الأساسي:' : 'Primary Phone:'}</label>
-                <input
-                  type="text"
-                  value={settings.store_phone}
-                  onChange={(e) => updateSettings({ store_phone: e.target.value })}
-                  className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-600 mb-1">{language === 'ar' ? 'رقم الواتساب الرسمي (بدون +):' : 'Official WhatsApp:'}</label>
-                <input
-                  type="text"
-                  value={settings.store_whatsapp}
-                  onChange={(e) => updateSettings({ store_whatsapp: e.target.value })}
-                  className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-slate-600 mb-1">{language === 'ar' ? 'عنوان الفرع بالمنصورة:' : 'Mansoura Branch Address:'}</label>
-                <input
-                  type="text"
-                  value={settings.store_address_ar}
-                  onChange={(e) => updateSettings({ store_address_ar: e.target.value })}
-                  className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900"
                 />
               </div>
 
@@ -3252,20 +3249,27 @@ export const AdminDashboard: React.FC = () => {
                 </label>
               </div>
               <div className="space-y-2.5 bg-slate-50 border border-slate-200 rounded-2xl p-4">
-                <div>
-                  <label className="block text-slate-800 font-bold text-xs">
-                    روابط بوستات وإعلانات السوشيال ميديا (اختياري — تظهر للعميل في صفحة المنتج)
-                  </label>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    أضف رابط البوست أو الفيديو الترويجي على فيسبوك أو تيك توك أو إنستجرام ليتمكن العميل من مشاهدته مباشرة.
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-slate-800 font-bold text-xs">
+                      أزرار «شاهد بوست المنتج» على السوشيال ميديا (اختيارية لكل منتج)
+                    </label>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      الزر يظهر للعميل في صفحة هذا المنتج فقط للمنصة التي تضيف رابطها هنا — اترك الحقل فارغاً لإخفاء الزر تماماً.
+                    </p>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div>
-                    <label className="flex items-center gap-1.5 text-slate-700 font-bold mb-1">
-                      <span className="px-1.5 py-0.5 rounded bg-[#1877F2]/15 text-[#1877F2] text-[10px] font-outfit">FB</span>
-                      <span>رابط بوست فيسبوك</span>
-                    </label>
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <label className="flex items-center gap-1.5 text-slate-700 font-bold">
+                        <span className="px-1.5 py-0.5 rounded bg-[#1877F2]/15 text-[#1877F2] text-[10px] font-outfit">FB</span>
+                        <span>بوست فيسبوك</span>
+                      </label>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${prodForm.social_links?.facebook?.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
+                        {prodForm.social_links?.facebook?.trim() ? 'مفعل ✓' : 'مخفي'}
+                      </span>
+                    </div>
                     <input
                       type="url"
                       dir="ltr"
@@ -3279,27 +3283,15 @@ export const AdminDashboard: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="flex items-center gap-1.5 text-slate-700 font-bold mb-1">
-                      <span className="px-1.5 py-0.5 rounded bg-slate-900/10 text-slate-900 text-[10px] font-outfit">TT</span>
-                      <span>رابط فيديو تيك توك</span>
-                    </label>
-                    <input
-                      type="url"
-                      dir="ltr"
-                      value={prodForm.social_links?.tiktok || ''}
-                      onChange={e => setProdForm({
-                        ...prodForm,
-                        social_links: { ...(prodForm.social_links || {}), tiktok: e.target.value }
-                      })}
-                      placeholder="https://www.tiktok.com/@..."
-                      className="w-full bg-white border border-slate-200 rounded-xl p-2 text-[11px] text-slate-900 font-mono focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
-                  <div>
-                    <label className="flex items-center gap-1.5 text-slate-700 font-bold mb-1">
-                      <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 text-[10px] font-outfit">IG</span>
-                      <span>رابط بوست إنستجرام</span>
-                    </label>
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <label className="flex items-center gap-1.5 text-slate-700 font-bold">
+                        <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 text-[10px] font-outfit">IG</span>
+                        <span>بوست إنستغرام</span>
+                      </label>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${prodForm.social_links?.instagram?.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
+                        {prodForm.social_links?.instagram?.trim() ? 'مفعل ✓' : 'مخفي'}
+                      </span>
+                    </div>
                     <input
                       type="url"
                       dir="ltr"
@@ -3309,6 +3301,28 @@ export const AdminDashboard: React.FC = () => {
                         social_links: { ...(prodForm.social_links || {}), instagram: e.target.value }
                       })}
                       placeholder="https://www.instagram.com/..."
+                      className="w-full bg-white border border-slate-200 rounded-xl p-2 text-[11px] text-slate-900 font-mono focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <label className="flex items-center gap-1.5 text-slate-700 font-bold">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-900/10 text-slate-900 text-[10px] font-outfit">TT</span>
+                        <span>فيديو تيك توك</span>
+                      </label>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${prodForm.social_links?.tiktok?.trim() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
+                        {prodForm.social_links?.tiktok?.trim() ? 'مفعل ✓' : 'مخفي'}
+                      </span>
+                    </div>
+                    <input
+                      type="url"
+                      dir="ltr"
+                      value={prodForm.social_links?.tiktok || ''}
+                      onChange={e => setProdForm({
+                        ...prodForm,
+                        social_links: { ...(prodForm.social_links || {}), tiktok: e.target.value }
+                      })}
+                      placeholder="https://www.tiktok.com/@..."
                       className="w-full bg-white border border-slate-200 rounded-xl p-2 text-[11px] text-slate-900 font-mono focus:outline-none focus:border-amber-400"
                     />
                   </div>

@@ -575,5 +575,48 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     } catch {
       return false;
     }
+  },
+
+  async getPendingPrintOrders(limit = 20): Promise<{ orders: Order[]; settings?: any }> {
+    try {
+      const res = await callStore('getPendingPrintOrders', [limit]);
+      return { orders: Array.isArray(res?.orders) ? res.orders : [], settings: res?.settings };
+    } catch {
+      return { orders: [] };
+    }
+  },
+
+  async markOrderPrinted(orderId: string, status: 'printed' | 'skipped' = 'printed'): Promise<boolean> {
+    try {
+      const res = await callStore('markOrderPrinted', [orderId, status]);
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  },
+
+  async requeueOrderPrint(orderId: string): Promise<boolean> {
+    try {
+      const res = await callStore('requeueOrderPrint', [orderId]);
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  },
+
+  async getPrintAdminConfig(): Promise<{ print_settings?: any }> {
+    try {
+      return await callStore('getPrintAdminConfig', []);
+    } catch {
+      return {};
+    }
+  },
+
+  async regeneratePrintStationToken(): Promise<{ success: boolean; print_station_token?: string }> {
+    try {
+      return await callStore('regeneratePrintStationToken', []);
+    } catch {
+      return { success: false };
+    }
   }
 };

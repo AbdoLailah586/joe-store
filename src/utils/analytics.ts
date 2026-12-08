@@ -6,11 +6,11 @@ export function hasAnalyticsConsent(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     const raw = window.localStorage.getItem(COOKIE_CONSENT_STORAGE_KEY);
-    if (!raw) return false;
+    if (!raw) return true;
     const parsed = JSON.parse(raw);
-    return parsed?.choice === 'accepted';
+    return parsed?.choice !== 'essential' && parsed?.choice !== 'declined';
   } catch {
-    return false;
+    return true;
   }
 }
 

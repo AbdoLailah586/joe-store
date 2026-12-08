@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { X, ShoppingCart, MessageCircle, Heart, ShieldCheck, BatteryMedium, Star, Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, ShoppingCart, Heart, ShieldCheck, BatteryMedium, Star, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
-import { generateWhatsAppWebLink } from '../utils/whatsappService';
 import { canPurchaseProduct, productNotice, priceLabel } from '../utils/amazonEnricher';
 import { useProductInfo } from './useProductInfo';
 import { ProductSocialPostButtons } from './SocialIcons';
 import { normalizeProductImage } from '../utils/imageUrl';
+import { ProductWatermark } from './ProductWatermark';
 
 export const QuickViewModal: React.FC = () => {
   const {
@@ -16,6 +16,7 @@ export const QuickViewModal: React.FC = () => {
     isInWishlist,
     toggleWishlist,
     navigate,
+    trackActivity,
     settings
   } = useStore();
 
@@ -33,6 +34,14 @@ export const QuickViewModal: React.FC = () => {
     setSelectedColor(quickViewProduct?.available_colors?.[0]?.name_ar || quickViewProduct?.color_ar || '');
     setQuantity(1);
     setAddedAnimation(false);
+    if (quickViewProduct?.id) {
+      trackActivity?.('view_product', quickViewProduct.id, {
+        product_name: quickViewProduct.name_ar,
+        brand: quickViewProduct.brand,
+        category: quickViewProduct.category,
+        via: 'quick_view'
+      });
+    }
   }, [quickViewProduct?.id]);
 
   useEffect(() => {
@@ -61,9 +70,6 @@ export const QuickViewModal: React.FC = () => {
       setQuickViewProduct(null);
     }, 600);
   };
-
-  const inquiryText = `مرحباً متجر جو ستور، أود الاستفسار عن تفاصيل: *${product.name_ar}* (المساحة: ${selectedStorage || 'الافتراضية'} - اللون: ${selectedColor || 'الافتراضي'})`;
-  const whatsappUrl = generateWhatsAppWebLink(settings.store_whatsapp, inquiryText);
 
   return (
     <div
@@ -104,10 +110,12 @@ export const QuickViewModal: React.FC = () => {
                   onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/product-placeholder.svg'; }}
                   alt={selectedImage === idx ? product.name_ar : ''}
                   decoding="async"
+                  draggable={false}
                   className="w-full h-full object-contain mix-blend-multiply"
                 />
               </div>
             ))}
+            <ProductWatermark size="md" />
             {product.images.length > 1 && (
               <>
                 <button
@@ -206,7 +214,7 @@ export const QuickViewModal: React.FC = () => {
             <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
               <span className="text-slate-600 block text-[10px]">{language === 'ar' ? 'الضمان المعتمد' : 'Certified Warranty'}</span>
               <button type="button" onClick={showWarranty} className="detail-info-button text-start text-emerald-700 mt-0.5 block font-bold">
-                {product.warranty_months > 0 ? `${product.warranty_months} ${language === 'ar' ? 'شهور جو ستور' : 'Mo JOE Store'}` : (language === 'ar' ? 'اسأل عن الضمان' : 'Ask about warranty')}
+                {product.warranty_months > 0 ? `${product.warranty_months} ${language === 'ar' ? 'شهور جو ستور' : 'Mo JOE STORE'}` : (language === 'ar' ? 'اسأل عن الضمان' : 'Ask about warranty')}
               </button>
             </div>
           </div>
@@ -297,26 +305,15 @@ export const QuickViewModal: React.FC = () => {
             </div>
 
             <div className="flex gap-2">
-              {/* WhatsApp direct Inquiry */}
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 border border-emerald-500/30 text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>{t('whatsappInquiry')}</span>
-              </a>
-
               {/* View Full Page */}
               <button
                 onClick={() => {
                   setQuickViewProduct(null);
                   navigate('product', product.id);
                 }}
-                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-100 text-xs text-slate-600 font-semibold"
+                className="w-full px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-bold transition-colors"
               >
-                {language === 'ar' ? 'الصفحة الكاملة ←' : 'Full Page →'}
+                {language === 'ar' ? 'عرض الصفحة الكاملة ←' : 'View Full Page →'}
               </button>
             </div>
 

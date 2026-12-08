@@ -24,7 +24,41 @@ const sql: any = Object.assign((strings: any, ...values: any[]) => queryClient()
 });
 
 const PRODUCT_SELECT_COLUMNS = `id, name_ar, name_en, category, brand, price, old_price, cost_price, stock_quantity, is_active, is_featured, is_preowned, battery_health, warranty, colors, storage_options, images, specs, created_at, updated_at`;
-const ORDER_SELECT_COLUMNS = `id, order_number, customer_id, customer_name, customer_phone, customer_email, governorate, address, notes, items, subtotal, shipping_fee, discount, coupon_code, payment_receipt_url, idempotency_key, invoice_number, total, payment_method, payment_status, payment_reference, status, courier_name, packed_at, packed_by, cancellation_reason, cancelled_by, cancelled_at, created_at, updated_at`;
+const ORDER_SELECT_COLUMNS = `id, order_number, customer_id, customer_name, customer_phone, customer_email, governorate, address, notes, items, subtotal, shipping_fee, discount, coupon_code, payment_receipt_url, idempotency_key, invoice_number, print_status, printed_at, total, payment_method, payment_status, payment_reference, status, courier_name, packed_at, packed_by, cancellation_reason, cancelled_by, cancelled_at, created_at, updated_at`;
+
+let printQueueSchemaReady: Promise<void> | null = null;
+export async function ensurePrintQueueColumns(): Promise<void> {
+    if (!printQueueSchemaReady) {
+        printQueueSchemaReady = (async () => {
+            await sql.query(`
+              DO $$
+              BEGIN
+                IF EXISTS (
+                  SELECT 1 FROM information_schema.tables WHERE table_name = 'orders'
+                ) AND NOT EXISTS (
+                  SELECT 1 FROM information_schema.columns
+                  WHERE table_name = 'orders' AND column_name = 'print_status'
+                ) THEN
+                  ALTER TABLE orders ADD COLUMN print_status VARCHAR(24);
+                  UPDATE orders SET print_status = 'skipped' WHERE print_status IS NULL;
+                  ALTER TABLE orders ALTER COLUMN print_status SET DEFAULT 'pending';
+                  ALTER TABLE orders ALTER COLUMN print_status SET NOT NULL;
+                END IF;
+              END $$;
+            `);
+            await sql.query(`ALTER TABLE IF EXISTS orders ADD COLUMN IF NOT EXISTS printed_at TIMESTAMPTZ;`);
+            await sql.query(`
+              CREATE INDEX IF NOT EXISTS idx_orders_print_pending
+                ON orders(created_at ASC)
+                WHERE print_status = 'pending' AND status <> 'cancelled';
+            `);
+        })().catch(err => {
+            printQueueSchemaReady = null;
+            throw err;
+        });
+    }
+    return printQueueSchemaReady;
+}
 
 let crmSchemaReady: Promise<void> | null = null;
 export async function ensureUserCrmColumns(): Promise<void> {
@@ -213,6 +247,8 @@ export function mapRowToOrder(r: any): Order {
         payment_receipt_url: r.payment_receipt_url || undefined,
         idempotency_key: r.idempotency_key || undefined,
         invoice_number: r.invoice_number || (r.order_number ? `INV-${r.order_number}` : undefined),
+        print_status: (r.print_status === 'printed' || r.print_status === 'skipped' || r.print_status === 'pending' ? r.print_status : undefined),
+        printed_at: r.printed_at ? new Date(r.printed_at).toISOString() : undefined,
         total: Number(r.total || 0),
         payment_method: (r.payment_method || 'cod') as PaymentMethod,
         payment_status: (r.payment_status || 'unpaid') as PaymentStatus,
@@ -738,6 +774,7 @@ export const neonDb = {
      */
     async getOrders(): Promise<Order[]> {
         try {
+            await ensurePrintQueueColumns().catch(() => {});
             const rows = await sql.query(`SELECT ${ORDER_SELECT_COLUMNS} FROM orders ORDER BY created_at DESC LIMIT 200;`);
             return (rows as any[]).map(mapRowToOrder);
         }
@@ -758,6 +795,7 @@ export const neonDb = {
         const status = params?.status && params.status !== 'all' ? String(params.status).trim() : '';
         const search = String(params?.search || '').trim();
         try {
+            await ensurePrintQueueColumns().catch(() => {});
             const whereParts: string[] = ['1=1'];
             const queryParams: any[] = [];
             let idx = 1;
@@ -789,6 +827,67 @@ export const neonDb = {
         } catch (error) {
             console.error('❌ neonDb.getOrdersPaginated error:', error);
             return { orders: [], total: 0, page: 1, limit, pages: 1 };
+        }
+    },
+    async getPendingPrintOrders(limit = 20): Promise<Order[]> {
+        const safeLimit = Math.max(1, Math.min(50, Number(limit) || 20));
+        try {
+            await ensurePrintQueueColumns().catch(() => {});
+            const rows = await sql.query(
+                `SELECT ${ORDER_SELECT_COLUMNS}
+                 FROM orders
+                 WHERE COALESCE(print_status, 'pending') = 'pending'
+                   AND status <> 'cancelled'
+                   AND (
+                     payment_method IN ('cod', 'instapay', 'vodafone_cash')
+                     OR payment_status IN ('paid', 'verified')
+                     OR status IN ('confirmed', 'processing', 'shipped')
+                   )
+                   AND created_at >= NOW() - INTERVAL '30 days'
+                 ORDER BY created_at ASC
+                 LIMIT $1;`,
+                [safeLimit]
+            );
+            return (rows as any[]).map(mapRowToOrder);
+        } catch (error) {
+            console.error('❌ neonDb.getPendingPrintOrders error:', error);
+            return [];
+        }
+    },
+    async markOrderPrinted(orderId: string, status: 'printed' | 'skipped' = 'printed'): Promise<{ success: boolean }> {
+        const cleanId = String(orderId || '').trim();
+        if (!cleanId) return { success: false };
+        const cleanStatus = status === 'skipped' ? 'skipped' : 'printed';
+        try {
+            await ensurePrintQueueColumns().catch(() => {});
+            await sql`
+              UPDATE orders
+              SET print_status = ${cleanStatus},
+                  printed_at = CASE WHEN ${cleanStatus} = 'printed' THEN NOW() ELSE printed_at END,
+                  updated_at = NOW()
+              WHERE id = ${cleanId} OR order_number = ${cleanId};
+            `;
+            return { success: true };
+        } catch (error) {
+            console.error('❌ neonDb.markOrderPrinted error:', error);
+            return { success: false };
+        }
+    },
+    async requeueOrderPrint(orderId: string): Promise<{ success: boolean }> {
+        const cleanId = String(orderId || '').trim();
+        if (!cleanId) return { success: false };
+        try {
+            await ensurePrintQueueColumns().catch(() => {});
+            await sql`
+              UPDATE orders
+              SET print_status = 'pending',
+                  updated_at = NOW()
+              WHERE id = ${cleanId} OR order_number = ${cleanId};
+            `;
+            return { success: true };
+        } catch (error) {
+            console.error('❌ neonDb.requeueOrderPrint error:', error);
+            return { success: false };
         }
     },
     /**

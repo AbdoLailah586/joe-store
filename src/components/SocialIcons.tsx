@@ -1,7 +1,7 @@
 import React from 'react';
 import { ExternalLink } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { generateWhatsAppWebLink } from '../utils/whatsappService';
+import { generateWhatsAppWebLink, formatPhoneForWhatsApp } from '../utils/whatsappService';
 import { getProductSocialLinkEntries, type SocialPostPlatform } from '../utils/adLinks';
 import type { Product } from '../types';
 
@@ -40,7 +40,8 @@ export function BrandGlyph({ kind, className = 'w-4 h-4' }: { kind: SocialKey; c
 
 export const SocialIconLinks: React.FC = () => {
   const { settings } = useStore();
-  const waHref = generateWhatsAppWebLink(settings.store_whatsapp || '201554826209', 'مرحباً جو ستور!');
+  const waNumber = settings.store_whatsapp || (settings.store_phone ? formatPhoneForWhatsApp(settings.store_phone) : '201554826209');
+  const waHref = generateWhatsAppWebLink(waNumber, 'مرحباً جو ستور!');
   const items: { key: SocialKey; label: string; href: string }[] = [
     { key: 'whatsapp', label: 'WhatsApp', href: waHref },
     {
@@ -89,13 +90,13 @@ const PLATFORM_META: Record<
     classes: 'bg-[#1877F2]/10 hover:bg-[#1877F2]/20 text-[#145DBB] border-[#1877F2]/30',
   },
   tiktok: {
-    ar: 'شاهد فيديو المنتج على تيك توك',
-    en: 'Watch Product Video on TikTok',
+    ar: 'شاهد بوست المنتج على تيك توك',
+    en: 'View Product Post on TikTok',
     classes: 'bg-slate-900/5 hover:bg-slate-900/10 text-slate-900 border-slate-300',
   },
   instagram: {
-    ar: 'شاهد البوست على إنستجرام',
-    en: 'View Post on Instagram',
+    ar: 'شاهد بوست المنتج على إنستغرام',
+    en: 'View Product Post on Instagram',
     classes: 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 border-rose-500/30',
   },
 };

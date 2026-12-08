@@ -2,12 +2,13 @@ import { Order, WhatsAppNotification, StoreSettings } from '../types';
 import { readStoredArray, writeStoredJson, isStoredNotification } from './browserStorage';
 
 export const defaultSettings: StoreSettings = {
-  store_name_ar: 'جو ستور - JOE Store',
-  store_name_en: 'JOE Store',
+  store_name_ar: 'جو ستور - JOE STORE',
+  store_name_en: 'JOE STORE',
   store_phone: '01554826209',
   store_whatsapp: '201554826209',
   store_address_ar: 'المنصورة – شارع الإمام محمد عبده – ناصية آمون.',
   store_address_en: 'El Mansoura – Imam Mohamed Abdo Street – Amon Corner.',
+  store_maps_url: 'https://maps.app.goo.gl/3zBufAuroNUgESUF8',
   working_hours_ar: 'يومياً من الساعة 12 ظهراً حتى 12 منتصف الليل',
   working_hours_en: 'Daily from 12:00 PM to 12:00 AM',
   instapay_address: 'joestore@instapay',
@@ -36,6 +37,22 @@ export const defaultSettings: StoreSettings = {
   instagram_url: 'https://www.instagram.com/joestorejoe/',
   facebook_url: 'https://www.facebook.com/JOESTORE2022',
   active_theme: 'royal_gold',
+  print_settings: {
+    auto_print_enabled: true,
+    paper_preset: 'label_100x150',
+    paper_width_mm: 100,
+    paper_height_mm: 150,
+    margin_mm: 4,
+    font_scale: 1,
+    template_mode: 'combined',
+    copies: 1,
+    show_logo: true,
+    show_qr: true,
+    show_prices: true,
+    show_item_sku: true,
+    printer_name: '',
+    footer_note: 'شكراً لتسوقكم من JOE STORE — يحق للعميل المعاينة قبل الدفع',
+  },
   hero_slides: [
     {
       id: 'slide-hunter-banner',

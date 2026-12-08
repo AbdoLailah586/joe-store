@@ -242,6 +242,8 @@ export interface Order extends DeliveryAddressFields {
   tracking_number?: string;
   idempotency_key?: string;
   invoice_number?: string;
+  print_status?: 'pending' | 'printed' | 'skipped';
+  printed_at?: string;
   whatsapp_notification_sent: boolean;
   cancellation_reason?: string;
   cancelled_by?: string;
@@ -339,6 +341,24 @@ export interface HeroSlide {
   link_target?: string;
 }
 
+export interface PrintTemplateSettings {
+  auto_print_enabled?: boolean;
+  paper_preset?: 'label_100x150' | 'receipt_80' | 'receipt_58' | 'a4' | 'custom';
+  paper_width_mm?: number;
+  paper_height_mm?: number;
+  margin_mm?: number;
+  font_scale?: number;
+  template_mode?: 'combined' | 'waybill' | 'invoice';
+  copies?: number;
+  show_logo?: boolean;
+  show_qr?: boolean;
+  show_prices?: boolean;
+  show_item_sku?: boolean;
+  printer_name?: string;
+  footer_note?: string;
+  print_station_token?: string;
+}
+
 export interface StoreSettings {
   store_name_ar: string;
   store_name_en: string;
@@ -346,6 +366,7 @@ export interface StoreSettings {
   store_whatsapp: string;
   store_address_ar: string;
   store_address_en: string;
+  store_maps_url?: string;
   working_hours_ar: string;
   working_hours_en: string;
   instapay_address: string;
@@ -399,4 +420,5 @@ export interface StoreSettings {
   email_store_address?: string;
   email_security_note?: string;
   email_accent_color?: string;
+  print_settings?: PrintTemplateSettings;
 }

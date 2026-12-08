@@ -1,5 +1,5 @@
 import qrcode from 'qrcode-generator';
-import type { Order, StoreSettings } from '../types';
+import type { Order, PrintTemplateSettings, StoreSettings } from '../types';
 import { formatDeliveryAddress } from './deliveryAddress';
 
 export interface ElectronicInvoiceData {
@@ -72,7 +72,7 @@ export function buildElectronicInvoiceData(
     minute: '2-digit',
   });
 
-  const sellerName = settings.store_name_ar || 'جو ستور - JOE Store';
+  const sellerName = settings.store_name_ar || 'جو ستور - JOE STORE';
   const sellerAddress = settings.store_address_ar || 'المنصورة، الدقهلية، مصر';
   const sellerPhone = settings.store_phone || '01554826209';
   const commercialRegister = String(settings.commercial_register || '').trim() || 'قيد التحديث';
@@ -259,7 +259,7 @@ export function printElectronicInvoice(inv: ElectronicInvoiceData): boolean {
     </div>
 
     <div class="foot">
-      <span>فاتورة إلكترونية صادرة آلياً عبر نظام JOE Store</span>
+      <span>فاتورة إلكترونية صادرة آلياً عبر نظام JOE STORE</span>
       <span>صالحة للمراجعة والضمان عند تقديمها</span>
     </div>
   </div>
@@ -271,4 +271,630 @@ export function printElectronicInvoice(inv: ElectronicInvoiceData): boolean {
   printWin.document.write(html);
   printWin.document.close();
   return true;
+}
+
+export const PRINT_PAPER_PRESETS: Record<
+  NonNullable<PrintTemplateSettings['paper_preset']>,
+  { widthMm: number; heightMm: number; marginMm: number; labelAr: string; labelEn: string }
+> = {
+  label_100x150: {
+    widthMm: 100,
+    heightMm: 150,
+    marginMm: 3,
+    labelAr: 'بوليصة شحن حرارية قياسية (100 × 150 مم)',
+    labelEn: 'Thermal Waybill Label (100 × 150 mm)',
+  },
+  receipt_80: {
+    widthMm: 80,
+    heightMm: 210,
+    marginMm: 3,
+    labelAr: 'رول كاشير حراري 80 مم (80 × 210 مم)',
+    labelEn: 'Thermal Receipt Roll 80 mm',
+  },
+  receipt_58: {
+    widthMm: 58,
+    heightMm: 190,
+    marginMm: 2,
+    labelAr: 'رول كاشير صغير 58 مم (58 × 190 مم)',
+    labelEn: 'Compact Thermal Roll 58 mm',
+  },
+  a4: {
+    widthMm: 210,
+    heightMm: 297,
+    marginMm: 10,
+    labelAr: 'ورق A4 مكتبي (210 × 297 مم)',
+    labelEn: 'Office A4 Sheet (210 × 297 mm)',
+  },
+  custom: {
+    widthMm: 100,
+    heightMm: 150,
+    marginMm: 3,
+    labelAr: 'مقاس مخصص بالملليمتر (عرض × ارتفاع)',
+    labelEn: 'Custom Paper Size (mm)',
+  },
+};
+
+export interface ResolvedPrintSettings {
+  auto_print_enabled: boolean;
+  paper_preset: NonNullable<PrintTemplateSettings['paper_preset']>;
+  paper_width_mm: number;
+  paper_height_mm: number;
+  margin_mm: number;
+  font_scale: number;
+  template_mode: NonNullable<PrintTemplateSettings['template_mode']>;
+  copies: number;
+  show_logo: boolean;
+  show_qr: boolean;
+  show_prices: boolean;
+  show_item_sku: boolean;
+  printer_name: string;
+  footer_note: string;
+}
+
+export function resolvePrintSettings(settings?: Partial<StoreSettings>): ResolvedPrintSettings {
+  const raw = settings?.print_settings || {};
+  const presetKey = raw.paper_preset && raw.paper_preset in PRINT_PAPER_PRESETS ? raw.paper_preset : 'label_100x150';
+  const preset = PRINT_PAPER_PRESETS[presetKey];
+
+  const clampNum = (v: unknown, min: number, max: number, fallback: number) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  };
+
+  const paper_width_mm =
+    presetKey === 'custom'
+      ? clampNum(raw.paper_width_mm, 40, 260, preset.widthMm)
+      : clampNum(raw.paper_width_mm, 40, 260, preset.widthMm);
+  const paper_height_mm =
+    presetKey === 'custom'
+      ? clampNum(raw.paper_height_mm, 40, 420, preset.heightMm)
+      : clampNum(raw.paper_height_mm, 40, 420, preset.heightMm);
+
+  return {
+    auto_print_enabled: Boolean(raw.auto_print_enabled),
+    paper_preset: presetKey,
+    paper_width_mm,
+    paper_height_mm,
+    margin_mm: clampNum(raw.margin_mm, 0, 25, preset.marginMm),
+    font_scale: clampNum(raw.font_scale, 0.7, 1.45, 1),
+    template_mode:
+      raw.template_mode === 'waybill' || raw.template_mode === 'invoice' || raw.template_mode === 'combined'
+        ? raw.template_mode
+        : 'combined',
+    copies: Math.round(clampNum(raw.copies, 1, 5, 1)),
+    show_logo: raw.show_logo !== false,
+    show_qr: raw.show_qr !== false,
+    show_prices: raw.show_prices !== false,
+    show_item_sku: raw.show_item_sku !== false,
+    printer_name: String(raw.printer_name || '').trim(),
+    footer_note:
+      String(raw.footer_note || '').trim() ||
+      'تُراجع المنتجات وتُفحص بالضمان الرسمي من JOE STORE - للتواصل خدمة العملاء أعلاه',
+  };
+}
+
+export function buildOrderPrintDocumentHtml(
+  order: Order,
+  settings: Partial<StoreSettings>,
+  opts?: { autoPrint?: boolean; logoSrc?: string }
+): string {
+  const cfg = resolvePrintSettings(settings);
+  const inv = buildElectronicInvoiceData(order, settings);
+  const origin =
+    opts?.logoSrc ||
+    (typeof window !== 'undefined' && window.location?.origin ? `${window.location.origin}/logo.png` : '/logo.png');
+
+  const isNarrow = cfg.paper_width_mm <= 85;
+  const isWaybillOnly = cfg.template_mode === 'waybill';
+  const isInvoiceOnly = cfg.template_mode === 'invoice';
+  const printableWidthMm = Math.max(36, cfg.paper_width_mm - cfg.margin_mm * 2);
+
+  const baseFontPx = (isNarrow ? 9.5 : cfg.paper_width_mm <= 120 ? 10.5 : 12.5) * cfg.font_scale;
+  const isPrepaid = order.payment_status === 'paid' || order.payment_status === 'verified';
+  const amountToCollect = isPrepaid ? 0 : inv.total;
+
+  const destinationParts = [order.governorate, order.city].filter(Boolean);
+  const landmarkLine = [
+    order.landmark ? `علامة مميزة: ${order.landmark}` : '',
+    order.delivery_instructions ? `ملاحظات المندوب: ${order.delivery_instructions}` : '',
+    order.notes ? `ملاحظات الطلب: ${order.notes}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  const secondaryPhone = String(order.customer_secondary_phone || '').trim();
+  const itemRowsHtml = (order.items || [])
+    .map((item, idx) => {
+      const unitPrice = Number(item.product?.price || 0);
+      const qty = Math.max(1, Number(item.quantity || 1));
+      const lineTotal = unitPrice * qty;
+      const variant = [
+        item.selected_storage || item.product?.storage,
+        item.selected_color || item.product?.color_ar,
+      ]
+        .filter(Boolean)
+        .join(' • ');
+      const skuText = cfg.show_item_sku && item.product?.sku ? `SKU: ${item.product.sku}` : '';
+      return `
+      <tr>
+        <td class="c-idx">${idx + 1}</td>
+        <td class="c-name">
+          <div class="p-title">${escapeHtml(item.product?.name_ar || item.product?.name_en || 'منتج')}</div>
+          ${variant || skuText ? `<div class="p-sub">${escapeHtml([variant, skuText].filter(Boolean).join(' | '))}</div>` : ''}
+        </td>
+        <td class="c-qty">×${qty}</td>
+        ${
+          cfg.show_prices && !isWaybillOnly
+            ? `<td class="c-price">${lineTotal.toLocaleString('en-US')} ج.م</td>`
+            : ''
+        }
+      </tr>`;
+    })
+    .join('');
+
+  const pageBody = `
+  <div class="sheet">
+    <header class="head">
+      <div class="brand-wrap">
+        ${
+          cfg.show_logo
+            ? `<div class="logo-box"><img src="${escapeHtml(origin)}" alt="JOE STORE" onerror="this.style.display='none'" /></div>`
+            : ''
+        }
+        <div>
+          <div class="brand-title">JOE STORE</div>
+          <div class="brand-sub">${escapeHtml(inv.sellerName)}</div>
+          <div class="brand-contact">خدمة العملاء: <strong dir="ltr">${escapeHtml(inv.sellerPhone)}</strong></div>
+        </div>
+      </div>
+      <div class="order-badge">
+        <div class="ord-label">${isWaybillOnly ? 'بوليصة شحن' : isInvoiceOnly ? 'فاتورة ضريبية مبسطة' : 'بوليصة + فاتورة'}</div>
+        <div class="ord-num" dir="ltr">#${escapeHtml(inv.orderNumber)}</div>
+        <div class="ord-inv" dir="ltr">${escapeHtml(inv.invoiceNumber)}</div>
+        <div class="ord-date">${escapeHtml(inv.issuedAt)}</div>
+      </div>
+    </header>
+
+    ${
+      !isInvoiceOnly
+        ? `
+    <section class="waybill">
+      <div class="dest-row">
+        <span class="dest-pill">${escapeHtml(destinationParts.join(' — ') || 'مصر')}</span>
+        ${order.courier_name ? `<span class="courier-pill">الشحن: ${escapeHtml(order.courier_name)}</span>` : ''}
+      </div>
+      <div class="cust-grid">
+        <div class="cust-main">
+          <div><span class="lbl">المستلم:</span> <strong>${escapeHtml(inv.buyerName)}</strong></div>
+          <div><span class="lbl">الهاتف:</span> <strong dir="ltr">${escapeHtml(inv.buyerPhone)}</strong>${secondaryPhone ? ` / <strong dir="ltr">${escapeHtml(secondaryPhone)}</strong>` : ''}</div>
+          <div><span class="lbl">العنوان:</span> ${escapeHtml(inv.buyerAddress)}</div>
+          ${landmarkLine ? `<div class="notes">${escapeHtml(landmarkLine)}</div>` : ''}
+        </div>
+      </div>
+      <div class="collect-box ${isPrepaid ? 'paid' : 'cod'}">
+        <div class="collect-label">${isPrepaid ? 'حالة الدفع: مدفوع مسبقاً' : 'المبلغ المطلوب تحصيله عند الاستلام'}</div>
+        <div class="collect-val">${isPrepaid ? '0 ج.م (مدفوع بالكامل)' : `${amountToCollect.toLocaleString('en-US')} ج.م`}</div>
+        <div class="collect-method">${escapeHtml(inv.paymentMethodLabel)}</div>
+      </div>
+    </section>`
+        : `
+    <section class="waybill">
+      <div class="cust-main">
+        <div><span class="lbl">العميل:</span> <strong>${escapeHtml(inv.buyerName)}</strong> — <strong dir="ltr">${escapeHtml(inv.buyerPhone)}</strong></div>
+        <div><span class="lbl">العنوان:</span> ${escapeHtml(inv.buyerAddress)}</div>
+        <div><span class="lbl">السجل التجاري:</span> <strong dir="ltr">${escapeHtml(inv.commercialRegister)}</strong> | <span class="lbl">الرقم الضريبي:</span> <strong dir="ltr">${escapeHtml(inv.taxId)}</strong></div>
+      </div>
+    </section>`
+    }
+
+    <section class="items-sec">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>المنتج (${(order.items || []).reduce((s, i) => s + Math.max(1, Number(i.quantity || 1)), 0)} قطعة)</th>
+            <th>ك</th>
+            ${cfg.show_prices && !isWaybillOnly ? '<th>الإجمالي</th>' : ''}
+          </tr>
+        </thead>
+        <tbody>${itemRowsHtml}</tbody>
+      </table>
+    </section>
+
+    ${
+      cfg.show_prices && !isWaybillOnly
+        ? `
+    <section class="totals-sec">
+      <div class="t-row"><span>المجموع الفرعي:</span><span>${inv.subtotal.toLocaleString('en-US')} ج.م</span></div>
+      ${inv.discount > 0 ? `<div class="t-row"><span>الخصم ${inv.couponCode ? `(${escapeHtml(inv.couponCode)})` : ''}:</span><span>-${inv.discount.toLocaleString('en-US')} ج.م</span></div>` : ''}
+      ${inv.vatRate > 0 ? `<div class="t-row"><span>ض.ق.م (${inv.vatRate}% مدمجة):</span><span>${inv.vatAmount.toLocaleString('en-US')} ج.م</span></div>` : ''}
+      <div class="t-row"><span>الشحن والتوصيل:</span><span>${inv.shippingFee === 0 ? 'مجاني' : `${inv.shippingFee.toLocaleString('en-US')} ج.م`}</span></div>
+      <div class="t-row grand"><span>الإجمالي النهائي:</span><span>${inv.total.toLocaleString('en-US')} ج.م</span></div>
+    </section>`
+        : ''
+    }
+
+    <footer class="foot">
+      <div class="foot-text">
+        <div><strong>${escapeHtml(inv.sellerAddress)}</strong></div>
+        <div>${escapeHtml(cfg.footer_note)}</div>
+      </div>
+      ${
+        cfg.show_qr && inv.qrDataUri
+          ? `<img class="qr" src="${escapeHtml(inv.qrDataUri)}" alt="QR" />`
+          : ''
+      }
+    </footer>
+  </div>`;
+
+  const pagesHtml = Array.from({ length: cfg.copies }, () => `<div class="print-page">${pageBody}</div>`).join('');
+
+  return `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<title>JOE STORE - #${escapeHtml(inv.orderNumber)}</title>
+<style>
+  @page {
+    size: ${cfg.paper_width_mm}mm ${cfg.paper_height_mm}mm;
+    margin: ${cfg.margin_mm}mm;
+  }
+  * {
+    box-sizing: border-box;
+    font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    color: #000;
+    background: #fff;
+    font-size: ${baseFontPx.toFixed(2)}px;
+    line-height: 1.35;
+  }
+  .print-page {
+    width: ${printableWidthMm}mm;
+    margin: 0 auto;
+    page-break-after: always;
+    break-after: page;
+  }
+  .print-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .sheet {
+    border: 1.5px solid #0f172a;
+    border-radius: 6px;
+    padding: ${isNarrow ? '6px' : '9px'};
+    background: #fff;
+  }
+  .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    border-bottom: 2px solid #0f172a;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+  }
+  .brand-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .logo-box {
+    width: ${isNarrow ? '28px' : '36px'};
+    height: ${isNarrow ? '28px' : '36px'};
+    border-radius: 6px;
+    background: #0f172a;
+    padding: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .logo-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .brand-title {
+    font-weight: 900;
+    font-size: 1.15em;
+    letter-spacing: 0.08em;
+    color: #0f172a;
+  }
+  .brand-sub {
+    font-size: 0.78em;
+    color: #334155;
+    font-weight: 700;
+  }
+  .brand-contact {
+    font-size: 0.8em;
+    color: #0f172a;
+  }
+  .order-badge {
+    text-align: left;
+    flex-shrink: 0;
+  }
+  .ord-label {
+    font-size: 0.72em;
+    font-weight: 800;
+    background: #f59e0b;
+    color: #000;
+    padding: 1px 6px;
+    border-radius: 4px;
+    display: inline-block;
+    margin-bottom: 2px;
+  }
+  .ord-num {
+    font-weight: 900;
+    font-size: 1.15em;
+    font-family: monospace;
+  }
+  .ord-inv, .ord-date {
+    font-size: 0.72em;
+    color: #334155;
+  }
+  .waybill {
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    padding: ${isNarrow ? '5px' : '7px'};
+    background: #f8fafc;
+    margin-bottom: 6px;
+  }
+  .dest-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+  .dest-pill {
+    background: #0f172a;
+    color: #fff;
+    font-weight: 900;
+    font-size: 0.95em;
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .courier-pill {
+    font-size: 0.75em;
+    font-weight: 800;
+    border: 1px solid #0f172a;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .cust-main {
+    font-size: 0.9em;
+    line-height: 1.4;
+  }
+  .cust-main .lbl {
+    color: #475569;
+    font-weight: 700;
+  }
+  .notes {
+    margin-top: 3px;
+    padding: 3px 5px;
+    border-right: 2px solid #f59e0b;
+    background: #fffbeb;
+    font-size: 0.85em;
+    font-weight: 700;
+  }
+  .collect-box {
+    margin-top: 5px;
+    padding: 4px 6px;
+    border-radius: 4px;
+    border: 1.5px solid #0f172a;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .collect-box.cod {
+    background: #fef3c7;
+  }
+  .collect-box.paid {
+    background: #ecfdf5;
+  }
+  .collect-label {
+    font-size: 0.78em;
+    font-weight: 800;
+  }
+  .collect-val {
+    font-size: 1.15em;
+    font-weight: 900;
+  }
+  .collect-method {
+    font-size: 0.72em;
+    color: #334155;
+    width: 100%;
+  }
+  .items-sec table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88em;
+    margin-bottom: 6px;
+  }
+  .items-sec th, .items-sec td {
+    border-bottom: 1px dashed #cbd5e1;
+    padding: ${isNarrow ? '3px 2px' : '4px 4px'};
+    text-align: right;
+    vertical-align: top;
+  }
+  .items-sec th {
+    background: #e2e8f0;
+    font-weight: 900;
+    border-bottom: 1.5px solid #0f172a;
+  }
+  .c-idx { width: 18px; font-family: monospace; color: #475569; }
+  .c-qty { width: 28px; text-align: center !important; font-weight: 900; font-family: monospace; }
+  .c-price { width: 64px; text-align: left !important; font-weight: 800; white-space: nowrap; }
+  .p-title { font-weight: 800; }
+  .p-sub { font-size: 0.8em; color: #475569; }
+  .totals-sec {
+    border-top: 1.5px solid #0f172a;
+    padding-top: 4px;
+    margin-bottom: 6px;
+    font-size: 0.88em;
+  }
+  .t-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 1.5px 0;
+  }
+  .t-row.grand {
+    border-top: 1.5px solid #0f172a;
+    margin-top: 2px;
+    padding-top: 3px;
+    font-size: 1.12em;
+    font-weight: 900;
+  }
+  .foot {
+    border-top: 1px solid #cbd5e1;
+    padding-top: 5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .foot-text {
+    font-size: 0.74em;
+    color: #334155;
+    line-height: 1.35;
+  }
+  .qr {
+    width: ${isNarrow ? '46px' : '56px'};
+    height: ${isNarrow ? '46px' : '56px'};
+    border: 1px solid #0f172a;
+    padding: 2px;
+    background: #fff;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+  ${pagesHtml}
+  ${
+    opts?.autoPrint
+      ? '<script>window.onload = function () { setTimeout(function () { window.print(); }, 180); };</script>'
+      : ''
+  }
+</body>
+</html>`;
+}
+
+export function printOrderDocument(
+  order: Order,
+  settings: Partial<StoreSettings>,
+  opts?: { useIframe?: boolean }
+): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+
+  if (!opts?.useIframe) {
+    const html = buildOrderPrintDocumentHtml(order, settings, { autoPrint: true });
+    const win = window.open('', '_blank', 'width=860,height=920');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      return true;
+    }
+  }
+
+  const htmlForFrame = buildOrderPrintDocumentHtml(order, settings, { autoPrint: false });
+  const frameId = 'joe-auto-print-frame';
+  let frame = document.getElementById(frameId) as HTMLIFrameElement | null;
+  if (!frame) {
+    frame = document.createElement('iframe');
+    frame.id = frameId;
+    frame.setAttribute('aria-hidden', 'true');
+    frame.style.position = 'fixed';
+    frame.style.width = '0';
+    frame.style.height = '0';
+    frame.style.border = '0';
+    frame.style.opacity = '0';
+    frame.style.pointerEvents = 'none';
+    document.body.appendChild(frame);
+  }
+
+  let triggered = false;
+  const trigger = () => {
+    if (triggered) return;
+    triggered = true;
+    try {
+      frame?.contentWindow?.focus();
+      frame?.contentWindow?.print();
+    } catch {
+      // Ignore if host browser suppresses silent frame print
+    }
+  };
+
+  frame.onload = () => {
+    setTimeout(trigger, 120);
+  };
+
+  const doc = frame.contentDocument || frame.contentWindow?.document;
+  if (!doc) return false;
+  doc.open();
+  doc.write(htmlForFrame);
+  doc.close();
+  setTimeout(trigger, 320);
+  return true;
+}
+
+export function buildSampleOrderForPrintPreview(settings?: Partial<StoreSettings>): Order {
+  const now = new Date().toISOString();
+  return {
+    id: 'sample-print-order',
+    order_number: 'JOE-SAMPLE-01',
+    invoice_number: 'INV-JOE-SAMPLE-01',
+    customer_name: 'عميل تجريبي — أحمد محمود',
+    customer_phone: settings?.store_phone || '01554826209',
+    customer_whatsapp: settings?.store_phone || '01554826209',
+    governorate: 'الدقهلية',
+    city: 'المنصورة',
+    address_details: 'شارع الإمام محمد عبده - ناصية آمون - برج الأمون الدور 2',
+    landmark: 'أمام بوابة الفرع الرئيسي',
+    delivery_instructions: 'الاتصال قبل الوصول بـ 15 دقيقة',
+    items: [
+      {
+        product: {
+          id: 'sample-1',
+          name_ar: 'شاحن Anker 30W GaN أبيض أصلي',
+          name_en: 'Anker 30W GaN Charger',
+          sku: 'ANK-30W-WHT',
+          price: 850,
+        } as any,
+        quantity: 1,
+        selected_color: 'أبيض',
+      },
+      {
+        product: {
+          id: 'sample-2',
+          name_ar: 'كابل iPhone Anker PowerLine USB-C',
+          name_en: 'Anker PowerLine USB-C Cable',
+          sku: 'ANK-CBL-240',
+          price: 450,
+        } as any,
+        quantity: 2,
+        selected_color: 'أسود',
+      },
+    ],
+    subtotal: 1750,
+    shipping_fee: 60,
+    discount: 100,
+    coupon_code: 'JOE100',
+    total: 1710,
+    payment_method: 'cod',
+    payment_status: 'unpaid',
+    order_status: 'confirmed',
+    whatsapp_notification_sent: false,
+    created_at: now,
+    updated_at: now,
+  };
 }

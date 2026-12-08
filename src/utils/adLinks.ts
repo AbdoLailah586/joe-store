@@ -3,7 +3,7 @@ import type { ProductSocialLinks } from '../types';
 export type AdPlatformSource = 'facebook' | 'instagram' | 'tiktok' | 'google';
 export type SocialPostPlatform = 'facebook' | 'tiktok' | 'instagram';
 
-const SOCIAL_PLATFORMS: SocialPostPlatform[] = ['facebook', 'tiktok', 'instagram'];
+const SOCIAL_PLATFORMS: SocialPostPlatform[] = ['facebook', 'instagram', 'tiktok'];
 
 /**
  * Validates and normalizes an external social post URL to safe http/https URLs.

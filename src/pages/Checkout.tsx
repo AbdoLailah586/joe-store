@@ -480,8 +480,8 @@ export const Checkout: React.FC = () => {
       setPolicyError(true);
       setErrorMsg(
         language === 'ar'
-          ? 'يجب الموافقة على جميع الشروط والسياسات وملفات تعريف الارتباط (Cookies) أولاً قبل تأكيد الطلب.'
-          : 'You must accept the terms, privacy, return/shipping policies, and cookies notice before placing your order.'
+          ? 'يجب الموافقة على جميع الشروط والسياسات أولاً قبل تأكيد الطلب.'
+          : 'You must accept the terms, privacy, and return/shipping policies before placing your order.'
       );
       return;
     }
@@ -1358,7 +1358,7 @@ export const Checkout: React.FC = () => {
                       <button type="button" onClick={() => navigate('shipping')} className="text-amber-700 font-bold underline">
                         سياسة الشحن والتوصيل
                       </button>
-                      ، وجمع واستخدام ملفات تعريف الارتباط (<strong className="font-bold">Cookies</strong>) لإتمام الطلب.
+                      .
                     </>
                   ) : (
                     <>
@@ -1368,9 +1368,9 @@ export const Checkout: React.FC = () => {
                       <button type="button" onClick={() => navigate('privacy')} className="text-amber-700 font-bold underline">Privacy Policy</button>
                       ,{' '}
                       <button type="button" onClick={() => navigate('refund')} className="text-amber-700 font-bold underline">Warranty &amp; Returns</button>
-                      ,{' '}
+                      , and{' '}
                       <button type="button" onClick={() => navigate('shipping')} className="text-amber-700 font-bold underline">Shipping Policy</button>
-                      , and Cookies collection for placing this order.
+                      .
                     </>
                   )}
                 </span>

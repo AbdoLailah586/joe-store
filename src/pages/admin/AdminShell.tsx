@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes } from 'lucide-react';
+import { JoeStoreLogo } from '../../components/JoeStoreLogo';
 export const adminSections = [
   ['overview', 'نظرة عامة', LayoutDashboard, 'الإدارة'], ['analytics', 'تحليلات المبيعات', TrendingUp, 'الإدارة'],
   ['products', 'المنتجات', Package, 'الكتالوج والمخزون'], ['inventory', 'المخزون والتقارير', Layers, 'الكتالوج والمخزون'],
@@ -35,8 +36,8 @@ export function AdminShell({ active, onChange, onVisit, name, children, allowed 
   // theme — the customer storefront's own light-mode fix (StoreContext.tsx) is
   // untouched. Icons/photos are counter-inverted so they still read naturally.
   return <div className="min-h-screen bg-slate-50 text-slate-900">
-    <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-7 py-4 flex flex-wrap items-center justify-between gap-3">
-      <div><span className="font-black text-lg">JOE <span className="text-amber-700">Store</span></span><span className="text-sm text-slate-500 ms-3">مساحة إدارة المحل</span></div>
+    <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-3"><JoeStoreLogo size="sm" showSubtitle={false} /><span className="text-xs sm:text-sm text-slate-500 border-s border-slate-200 ps-3">مساحة إدارة المحل</span></div>
       <div className="flex items-center gap-4 text-sm">
         <span className="hidden sm:inline text-slate-600">أهلًا، {name}</span>
         <button onClick={toggleDark} title="وضع العين المريحة للورديات الطويلة" className="flex items-center gap-2 border border-slate-200 bg-white rounded-xl px-3 py-2 font-bold hover:bg-slate-50">

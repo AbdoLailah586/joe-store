@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Sun,
   Moon,
+  Phone,
 } from "lucide-react";
 import { useStore } from "../context/StoreContext";
 import { useLanguage } from "../context/LanguageContext";
@@ -36,6 +37,7 @@ export const Navbar: React.FC = () => {
     selectedCategory,
     products,
     trackActivity,
+    settings,
     themeMode,
     toggleThemeMode,
   } = useStore();
@@ -141,9 +143,19 @@ export const Navbar: React.FC = () => {
               <MapPin size={13} />
               {ar
                 ? "جو ستور · المنصورة، شارع الإمام محمد عبده"
-                : "JOE Store · Mansoura, Imam Mohamed Abdo St."}
+                : "JOE STORE · Mansoura, Imam Mohamed Abdo St."}
             </span>
             <div>
+              {settings.store_phone && (
+                <a
+                  href={`tel:${settings.store_phone}`}
+                  className="hidden sm:inline-flex items-center gap-1 hover:text-amber-800 font-outfit font-semibold"
+                  dir="ltr"
+                >
+                  <Phone size={12} />
+                  <span>{settings.store_phone}</span>
+                </a>
+              )}
               <button onClick={() => navigate("track-order")}>
                 {t("trackOrder")}
               </button>

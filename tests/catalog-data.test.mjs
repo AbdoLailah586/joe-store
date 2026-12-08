@@ -137,9 +137,10 @@ test('full updates retain zero columns and JSONB metadata while replacing public
 const icons = new Proxy({}, { get: () => props => React.createElement('svg', { className: props.className }) });
 const noop = () => {};
 const placeholderModules = Object.fromEntries([
-  '../../components/ExcelImportModal', '../../components/InvoiceModal', '../../utils/excelParser', '../../utils/whatsappService', '../../services/neonDb',
+  '../../components/ExcelImportModal', '../../components/InvoiceModal', '../../utils/excelParser', '../../utils/whatsappService', '../../utils/invoiceGenerator', '../../services/neonDb',
   '../../utils/fileValidation', './InventoryTab', './CustomerCrmTab', './EmailTemplatesTab', './UsersTab', './GuestVisitorsTab', './AdminShell',
   './WhatsAppCrmAdminSection', './PaymentGatewaySettingsCard', './MarketingAdToolsCard', './PolicyPagesEditorCard',
+  './CustomerServiceSettingsCard', './PrintSettingsCard',
   './SecurityPanel', './FulfillmentPanel', './SupportPanel', './SupplierQuotesPanel', './OverviewPanel', './ReviewsModerationPanel', '../../utils/detailModels', '../../utils/imageUrl'
 ].map(id => [id, new Proxy({}, { get: () => noop })]));
 const { AdminDashboard } = compile('src/pages/admin/AdminDashboard.tsx', {

@@ -580,3 +580,146 @@ test('Meta Pixel deduplicates Purchase events via eventID & CAPI includes EMQ fi
     else process.env.META_CAPI_ACCESS_TOKEN = prevToken;
   }
 });
+
+test('configurable print template honors custom dimensions, copies, JOE STORE branding, and dynamic customer phone', () => {
+  const invGen = compile('src/utils/invoiceGenerator.ts', {
+    './deliveryAddress': address
+  });
+  const html = invGen.buildOrderPrintDocumentHtml(
+    {
+      id: 'ord-print-1',
+      order_number: 'JOE-7701',
+      invoice_number: 'INV-JOE-7701',
+      created_at: '2026-12-08T10:00:00Z',
+      customer_name: 'محمود عادل',
+      customer_phone: '01099887766',
+      governorate: 'الدقهلية',
+      city: 'المنصورة',
+      street: 'شارع الجمهورية',
+      payment_method: 'cod',
+      payment_status: 'unpaid',
+      subtotal: 950,
+      discount: 50,
+      shipping_fee: 40,
+      total: 940,
+      items: [{ product: { name_ar: 'باور بانك أنكر', price: 950, sku: 'ANK-PB-1' }, quantity: 1 }]
+    },
+    {
+      store_phone: '01200011122',
+      print_settings: {
+        paper_preset: 'custom',
+        paper_width_mm: 80,
+        paper_height_mm: 185,
+        margin_mm: 2,
+        copies: 2,
+        template_mode: 'combined',
+        show_prices: true
+      }
+    }
+  );
+  assert.match(html, /@page\s*\{[\s\S]*size:\s*80mm\s+185mm;[\s\S]*margin:\s*2mm;/);
+  assert.ok(html.includes('JOE STORE'));
+  assert.ok(html.includes('01200011122'));
+  assert.ok(html.includes('#JOE-7701'));
+  assert.equal((html.match(/class="print-page"/g) || []).length, 2);
+});
+
+test('print queue endpoints require admin role or valid x-print-token and safeSettings strips station token', async () => {
+  let storedSettings = {
+    store_name_ar: 'JOE STORE',
+    store_phone: '01554826209',
+    print_settings: {
+      auto_print_enabled: true,
+      paper_preset: 'label_100x150',
+      paper_width_mm: 100,
+      paper_height_mm: 150,
+      print_station_token: 'jps_secret_branch_token_1234567890'
+    }
+  };
+  let marked = null;
+  const mon = { fetchWithTimeout: fetch, logStructured() {}, recordOperationalAlert: async () => {} };
+  const gw = compile('server/paymentGateway.ts', {
+    './whatsappCrm.js': whatsappCrm,
+    './monitoring.js': mon,
+    './metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) }
+  });
+  const api = compile('api/store.ts', {
+    '../server/store.js': { neonDb: {}, mapRowToOrder: r => r, logAudit: async () => {} },
+    '../server/whatsappCrm.js': whatsappCrm,
+    '../server/paymentGateway.js': gw,
+    '../server/monitoring.js': mon,
+    '../server/pricing.js': pricing,
+    '../server/rateLimit.js': { extractClientIp: () => '1.2.3.4', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': { saveOrder: async () => true, cancelOrder: async () => ({ success: true }) },
+    '../lib/totp.js': totp,
+    '../lib/session.js': {
+      database: () => ({}),
+      currentUser: () => null,
+      applyCors() {},
+      sameOrigin: req => req.headers?.origin === 'https://joestore.test',
+      passwordMatches,
+      passwordHash,
+      pendingSecondFactor: async () => null,
+      issueSession: async () => {},
+      endSession: async () => {},
+      endAllSessions: async () => {}
+    }
+  });
+
+  const storeMock = {
+    getStoreSettings: async () => storedSettings,
+    updateStoreSettings: async (next) => { storedSettings = next; return { success: true }; },
+    getPendingPrintOrders: async () => [{ id: 'ord-q1', order_number: 'JOE-8801', total: 500 }],
+    markOrderPrinted: async (id, status) => { marked = { id, status }; return { success: true }; }
+  };
+
+  // 1. Public getStoreSettings strips print_station_token but exposes has_print_station_token
+  const pubSettings = await api.execute({}, { setHeader() {} }, { method: 'getStoreSettings', args: [] }, { user: null, sql: async () => [], store: storeMock });
+  assert.equal(pubSettings.print_settings.print_station_token, undefined);
+  assert.equal(pubSettings.has_print_station_token, true);
+
+  // 2. Updating settings from client preserves stored print_station_token in DB
+  await api.execute(
+    {},
+    { setHeader() {} },
+    { method: 'updateStoreSettings', args: [{ store_phone: '01011223344', print_settings: { auto_print_enabled: true, paper_preset: 'receipt_80' } }] },
+    { user: { id: 'adm-1', email: access.OWNER_EMAIL, role: 'admin', admin_permissions: [] }, sql: async () => [], store: storeMock }
+  );
+  assert.equal(storedSettings.store_phone, '01011223344');
+  assert.equal(storedSettings.print_settings.print_station_token, 'jps_secret_branch_token_1234567890');
+
+  // 3. Anonymous caller or bad x-print-token is rejected with 403
+  await assert.rejects(
+    api.execute({ headers: { 'x-print-token': 'jps_wrong_token_0000000' } }, { setHeader() {} }, { method: 'getPendingPrintOrders', args: [10] }, { user: null, sql: async () => [], store: storeMock }),
+    e => e.status === 403
+  );
+
+  // 4. Branch print agent handler POST works without Origin when valid x-print-token header is sent
+  let statusOut = 200;
+  let jsonOut = null;
+  const mockRes = {
+    setHeader() {},
+    status(s) { statusOut = s; return this; },
+    json(j) { jsonOut = j; return this; }
+  };
+  await api.default(
+    { method: 'POST', headers: { 'x-print-token': 'jps_secret_branch_token_1234567890' }, body: { method: 'getPendingPrintOrders', args: [10] } },
+    mockRes,
+    { user: null, sql: async () => [], store: storeMock }
+  );
+  assert.equal(statusOut, 200);
+  assert.equal(jsonOut.result.orders.length, 1);
+  assert.equal(jsonOut.result.settings.print_settings.print_station_token, undefined);
+
+  await api.default(
+    { method: 'POST', headers: { 'x-print-token': 'jps_secret_branch_token_1234567890' }, body: { method: 'markOrderPrinted', args: ['ord-q1', 'printed'] } },
+    mockRes,
+    { user: null, sql: async () => [], store: storeMock }
+  );
+  assert.deepEqual(marked, { id: 'ord-q1', status: 'printed' });
+});

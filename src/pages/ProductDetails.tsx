@@ -9,7 +9,6 @@ import {
   Truck,
   CheckCircle,
   ShoppingCart,
-  MessageCircle,
   Heart,
   Share2,
   Star,
@@ -42,13 +41,12 @@ import confetti from 'canvas-confetti';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { ProductCard } from '../components/ProductCard';
-import { generateWhatsAppWebLink } from '../utils/whatsappService';
 import { enrichProductData, canPurchaseProduct, productNotice, priceLabel, publicSpecs, getCategoryComparisonRows } from '../utils/amazonEnricher';
 import { sortCatalogProducts } from '../utils/productSorting';
 import { neonDb } from '../services/neonDb';
 import { Product } from '../types';
-import { buildProductAdUrl } from '../utils/adLinks';
 import { ProductSocialPostButtons } from '../components/SocialIcons';
+import { ProductWatermark } from '../components/ProductWatermark';
 import { initMetaPixel, trackMetaEvent } from '../utils/metaPixel';
 import { hasAnalyticsConsent, initGa4, trackGa4ViewItem } from '../utils/analytics';
 
@@ -107,7 +105,6 @@ export const ProductDetails: React.FC = () => {
   const [quantity, setQuantity] = useState(1);
   const [addedToast, setAddedToast] = useState(false);
   const [shareToast, setShareToast] = useState(false);
-  const [adCopiedToast, setAdCopiedToast] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   // Zoom magnifier states
@@ -384,10 +381,6 @@ export const ProductDetails: React.FC = () => {
     }
   };
 
-  // Direct WhatsApp inquiry URL
-  const inquiryText = `مرحباً متجر جو ستور، أود الاستفسار عن المنتج:\n*${product.name_ar}*\n- السعر: ${displayedPrice}\n- كود المنتج: ${product.sku || product.id}\n- اللون المختار: ${selectedColor || 'الافتراضي'}\n- الكمية: ${quantity}`;
-  const whatsappUrl = generateWhatsAppWebLink(settings.store_whatsapp, inquiryText);
-
   // Bundle pricing calculation
   const selectedBundleItems: Product[] = [
     ...(bundleSelected[product.id] ? [product] : []),
@@ -630,6 +623,7 @@ export const ProductDetails: React.FC = () => {
                         src={normalizeProductImage(img)}
                         onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/product-placeholder.svg'; }}
                         alt={selectedImage === idx ? product.name_ar : ''}
+                        draggable={false}
                         className={`w-full h-full object-contain p-4 mix-blend-multiply transition-transform duration-200 will-change-transform ${
                           selectedImage === idx && isZooming ? 'scale-125' : 'scale-100'
                         }`}
@@ -643,6 +637,7 @@ export const ProductDetails: React.FC = () => {
                       />
                     </div>
                   ))}
+                  <ProductWatermark size="lg" className="bottom-11 end-3" />
 
                   {/* Badges on Main Image */}
                   <div className="absolute top-3 right-3 flex flex-col gap-1.5 pointer-events-none z-10">
@@ -908,33 +903,7 @@ export const ProductDetails: React.FC = () => {
                   <span>شراء الآن (إتمام فوري)</span>
                 </button>
 
-                {/* WhatsApp Quick Order */}
-                <a
-                  href={whatsappUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 border border-emerald-500/40 font-bold text-xs flex items-center justify-center gap-2 transition-all"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>{language === 'ar' ? 'استفسر عبر واتساب' : 'Ask on WhatsApp'}</span>
-                </a>
-
                 <ProductSocialPostButtons product={product} language={language} />
-
-                {/* Encoded Ad Link Copy (Meta / TikTok UTM) */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const adUrl = buildProductAdUrl({ productId: product.id, source: 'facebook', medium: 'cpc' });
-                    navigator.clipboard?.writeText(adUrl).catch(() => {});
-                    setAdCopiedToast(true);
-                    window.setTimeout(() => setAdCopiedToast(false), 2500);
-                  }}
-                  className="w-full py-2 px-4 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs flex items-center justify-center gap-2 transition-all"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span>{adCopiedToast ? '✓ تم نسخ رابط الإعلان المرمّز!' : 'نسخ رابط الإعلان المشفّر (Facebook / IG UTM)'}</span>
-                </button>
               </div>
 
               {/* Toast Alerts for Mobile */}
@@ -1287,33 +1256,7 @@ export const ProductDetails: React.FC = () => {
                   <span>شراء الآن (إتمام فوري)</span>
                 </button>
 
-                {/* WhatsApp Quick Order */}
-                <a
-                  href={whatsappUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 border border-emerald-500/40 font-bold text-xs flex items-center justify-center gap-2 transition-all"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>{language === 'ar' ? 'استفسر عبر واتساب' : 'Ask on WhatsApp'}</span>
-                </a>
-
                 <ProductSocialPostButtons product={product} language={language} />
-
-                {/* Encoded Ad Link Copy (Meta / TikTok UTM) */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const adUrl = buildProductAdUrl({ productId: product.id, source: 'facebook', medium: 'cpc' });
-                    navigator.clipboard?.writeText(adUrl).catch(() => {});
-                    setAdCopiedToast(true);
-                    window.setTimeout(() => setAdCopiedToast(false), 2500);
-                  }}
-                  className="w-full py-2 px-4 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs flex items-center justify-center gap-2 transition-all"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span>{adCopiedToast ? '✓ تم نسخ رابط الإعلان المرمّز!' : 'نسخ رابط الإعلان المشفّر (Facebook / IG UTM)'}</span>
-                </button>
               </div>
 
               {/* Guarantees & Seller info */}
@@ -1324,7 +1267,7 @@ export const ProductDetails: React.FC = () => {
                 </div>
                 <div className="flex items-center justify-between">
                   <span>يباع بواسطة:</span>
-                  <strong className="text-slate-900">جو ستور (JOE Store)</strong>
+                  <strong className="text-slate-900">جو ستور (JOE STORE)</strong>
                 </div>
                 <div className="flex items-center gap-1.5 text-emerald-700 pt-1">
                   <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
@@ -1383,6 +1326,7 @@ export const ProductDetails: React.FC = () => {
                       alt={product.name_ar}
                       className={`max-w-full max-h-28 sm:max-h-36 object-contain transition-opacity ${bundleSelected[product.id] ? 'opacity-100' : 'opacity-40'}`}
                     />
+                    <ProductWatermark size="xs" />
                   </div>
                   <p className="text-xs text-slate-800 line-clamp-2 leading-snug">
                     <strong className="text-slate-900">هذا المنتج:</strong> {product.name_ar}
@@ -1415,6 +1359,7 @@ export const ProductDetails: React.FC = () => {
                           alt={acc.name_ar}
                           className={`max-w-full max-h-28 sm:max-h-36 object-contain transition-opacity ${bundleSelected[acc.id] ? 'opacity-100' : 'opacity-40'}`}
                         />
+                        <ProductWatermark size="xs" />
                       </div>
                       <p className="text-xs text-slate-800 line-clamp-2 leading-snug">
                         {acc.name_ar}
@@ -1964,10 +1909,12 @@ export const ProductDetails: React.FC = () => {
                 <img
                   src={normalizeProductImage(img)}
                   alt=""
+                  draggable={false}
                   className="max-h-[75vh] max-w-full object-contain drop-shadow-2xl"
                 />
               </div>
             ))}
+            <ProductWatermark size="lg" className="bottom-6 end-6" />
             {product.images.length > 1 && (
               <>
                 <button

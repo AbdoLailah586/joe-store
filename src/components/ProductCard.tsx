@@ -5,7 +5,6 @@ import {
   ShoppingBag,
   BatteryMedium,
   ShieldCheck,
-  MessageCircle,
   Star,
   ArrowUpLeft,
   ArrowUpRight,
@@ -13,7 +12,6 @@ import {
 import { Product } from "../types";
 import { useStore } from "../context/StoreContext";
 import { useLanguage } from "../context/LanguageContext";
-import { generateWhatsAppWebLink } from "../utils/whatsappService";
 import {
   canPurchaseProduct,
   productNotice,
@@ -21,6 +19,7 @@ import {
 } from "../utils/amazonEnricher";
 import { useProductInfo } from "./useProductInfo";
 import { normalizeProductImage } from "../utils/imageUrl";
+import { ProductWatermark } from "./ProductWatermark";
 
 export const ProductCard: React.FC<{ product: Product }> = React.memo(({ product }) => {
   const {
@@ -71,10 +70,6 @@ export const ProductCard: React.FC<{ product: Product }> = React.memo(({ product
     }
   };
 
-  const whatsapp = generateWhatsAppWebLink(
-    settings.store_whatsapp,
-    `مرحباً جو ستور، أود الاستفسار عن: ${product.name_ar} (السعر: ${displayedPrice})`,
-  );
   const Arrow = isRTL ? ArrowUpLeft : ArrowUpRight;
   const hasSecondary = Boolean(secondaryImg && secondOk);
   return (
@@ -94,6 +89,7 @@ export const ProductCard: React.FC<{ product: Product }> = React.memo(({ product
               width="400"
               height="400"
               className="joe-primary-img absolute inset-0 w-full h-full object-contain"
+              draggable={false}
             />
             {hasSecondary && (
               <img
@@ -104,9 +100,11 @@ export const ProductCard: React.FC<{ product: Product }> = React.memo(({ product
                 loading="lazy"
                 width="400"
                 height="400"
+                draggable={false}
                 className="joe-secondary-img absolute inset-0 w-full h-full object-contain"
               />
             )}
+            <ProductWatermark size="sm" />
           </span>
         </button>
         {hasSecondary && (
@@ -147,7 +145,7 @@ export const ProductCard: React.FC<{ product: Product }> = React.memo(({ product
       </div>
       <div className="joe-product-content">
         <div className="joe-product-meta">
-          <button type="button" onClick={() => navigate("catalog", undefined, { category: "all", search: product.brand || "" })}>{product.brand || "JOE Store"}</button>
+          <button type="button" onClick={() => navigate("catalog", undefined, { category: "all", search: product.brand || "" })}>{product.brand || "JOE STORE"}</button>
           {product.reviews_count > 0 && product.rating > 0 && (
             <button type="button" onClick={showReviews} className="joe-product-rating" aria-label={ar ? "عرض التقييمات" : "View reviews"}>
               <Star size={12} fill="currentColor" />
@@ -212,18 +210,6 @@ export const ProductCard: React.FC<{ product: Product }> = React.memo(({ product
             <span>{t("addToCart")}</span>
             <Arrow size={15} />
           </button>
-          <a
-            href={whatsapp}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={
-              ar
-                ? `استفسر عن ${name} عبر واتساب`
-                : `Ask about ${name} on WhatsApp`
-            }
-          >
-            <MessageCircle size={18} />
-          </a>
         </div>
       </div>
     </article>

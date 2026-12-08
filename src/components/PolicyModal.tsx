@@ -182,7 +182,7 @@ export const PolicyModal: React.FC<PolicyModalProps> = ({ policy, onClose }) => 
               {displayTitle}
             </h2>
             <p className="text-xs text-amber-700 font-semibold mt-0.5">
-              متجر جو ستور (JOE Store) - المنصورة
+              متجر جو ستور (JOE STORE) - المنصورة
             </p>
           </div>
         </div>

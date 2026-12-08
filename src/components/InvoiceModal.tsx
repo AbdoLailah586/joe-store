@@ -2,7 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { X, Printer, FileText, ShieldCheck } from 'lucide-react';
 import type { Order, StoreSettings } from '../types';
 import { useLanguage } from '../context/LanguageContext';
-import { buildElectronicInvoiceData, printElectronicInvoice } from '../utils/invoiceGenerator';
+import { buildElectronicInvoiceData, printElectronicInvoice, printOrderDocument } from '../utils/invoiceGenerator';
 
 interface InvoiceModalProps {
   order: Order | null;
@@ -53,14 +53,23 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, settings, onC
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => printOrderDocument(order, settings)}
+              className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 font-black text-xs inline-flex items-center gap-1.5"
+              title="طباعة بالمقاس المضبوط للطابعة الحرارية / البوليصة"
+            >
+              <Printer className="w-4 h-4" />
+              <span>طباعة بوليصة الفرع</span>
+            </button>
             <button
               type="button"
               onClick={() => printElectronicInvoice(invoice)}
               className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs inline-flex items-center gap-1.5"
             >
               <Printer className="w-4 h-4" />
-              <span>طباعة / حفظ PDF</span>
+              <span>طباعة A4 / حفظ PDF</span>
             </button>
             <button
               type="button"

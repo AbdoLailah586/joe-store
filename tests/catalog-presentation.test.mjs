@@ -148,7 +148,7 @@ test('product social links sanitize unsafe URLs and render safe Facebook/TikTok/
     assert.match(html, /https:\/\/www\.facebook\.com\/JOESTORE2022\/posts\/123/);
     assert.match(html, /https:\/\/www\.tiktok\.com\/@joestore2026\/video\/999/);
     assert.match(html, /شاهد بوست المنتج على فيسبوك/);
-    assert.match(html, /شاهد فيديو المنتج على تيك توك/);
+    assert.match(html, /شاهد بوست المنتج على تيك توك/);
     assert.doesNotMatch(html, /javascript:alert/);
   }
 });

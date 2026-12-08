@@ -5,6 +5,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { InfoButton } from './DetailsDialog';
 import { productDetail } from '../utils/detailModels';
 import { normalizeProductImage } from '../utils/imageUrl';
+import { ProductWatermark } from './ProductWatermark';
 
 export const CartDrawer: React.FC = () => {
   const {
@@ -123,13 +124,16 @@ export const CartDrawer: React.FC = () => {
             ) : (
               cart.map((item, idx) => (
                 <div key={`${item.product.id}-${idx}`} className="pt-3 flex gap-3 items-center">
-                  <img
-                    src={normalizeProductImage(item.product.images[0])}
-                    alt={item.product.name_ar}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-16 h-16 object-cover rounded-xl bg-slate-100 flex-shrink-0 border border-slate-200"
-                  />
+                  <div className="relative w-16 h-16 flex-shrink-0 rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
+                    <img
+                      src={normalizeProductImage(item.product.images[0])}
+                      alt={item.product.name_ar}
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover"
+                    />
+                    <ProductWatermark size="xs" />
+                  </div>
                   <div className="flex-1 min-w-0">
                     <h4 className="text-xs font-bold text-slate-900 line-clamp-1">
                       <InfoButton details={productDetail(item.product, language, formatPrice)}>{language === 'ar' ? item.product.name_ar : item.product.name_en}</InfoButton>

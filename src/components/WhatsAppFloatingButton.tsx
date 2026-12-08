@@ -59,7 +59,7 @@ export const WhatsAppFloatingButton: React.FC = () => {
           {/* Body */}
           <div className="p-4 space-y-3 bg-white">
             <div className="p-3 rounded-2xl bg-slate-100 border border-slate-200 text-xs text-slate-800 leading-relaxed font-cairo">
-              أهلاً بك في متجر <strong>جو ستور (JOE Store)</strong>! كيف يمكننا مساعدتك اليوم بخصوص الهواتف، الإكسسوارات، أو طلباتك؟
+              أهلاً بك في متجر <strong>جو ستور (JOE STORE)</strong>! كيف يمكننا مساعدتك اليوم بخصوص الهواتف، الإكسسوارات، أو طلباتك؟
             </div>
 
             {/* Quick Chips */}

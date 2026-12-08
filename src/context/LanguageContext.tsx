@@ -12,7 +12,7 @@ interface Translations {
 
 export const translations: Translations = {
   // Brand & Header
-  storeName: { ar: 'جو ستور', en: 'JOE Store' },
+  storeName: { ar: 'جو ستور', en: 'JOE STORE' },
   storeSubtitle: { ar: 'وجهتك الأولى للهواتف والإكسسوارات الأصلية', en: 'Your Premier Hub for Phones & Accessories' },
   searchPlaceholder: { ar: 'ابحث عن هاتف، سماعة، شاحن، أو إكسسوار...', en: 'Search phones, earbuds, chargers, or accessories...' },
   allCategories: { ar: 'جميع الأقسام', en: 'All Categories' },
@@ -143,7 +143,7 @@ export const translations: Translations = {
   trackLive: { ar: 'متابعة مسار الشحنة', en: 'Track Shipment' },
 
   // Admin Dashboard
-  adminTitle: { ar: 'لوحة إدارة متجر جو ستور', en: 'JOE Store Admin Hub' },
+  adminTitle: { ar: 'لوحة إدارة متجر جو ستور', en: 'JOE STORE Admin Hub' },
   overviewTab: { ar: 'نظرة عامة وإحصائيات', en: 'Overview' },
   productsTab: { ar: 'إدارة المنتجات والمخزون', en: 'Products & Inventory' },
   ordersTab: { ar: 'الطلبات والمبيعات', en: 'Orders & Sales' },

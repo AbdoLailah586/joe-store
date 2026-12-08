@@ -6,67 +6,114 @@ interface LogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
   showSubtitle?: boolean;
   variant?: 'full' | 'icon-only' | 'horizontal';
+  tone?: 'default' | 'on-yellow' | 'on-dark';
 }
 
 export const JoeStoreLogo: React.FC<LogoProps> = ({
   className = '',
   size = 'md',
   showSubtitle = true,
-  variant = 'horizontal'
+  variant = 'horizontal',
+  tone = 'default',
 }) => {
   const { language } = useLanguage();
 
   const iconDimensions = {
     sm: 'w-8 h-9',
-    md: 'w-10 h-12',
-    lg: 'w-14 h-16',
-    xl: 'w-20 h-22'
+    md: 'w-10 h-11',
+    lg: 'w-14 h-15',
+    xl: 'w-20 h-22',
   }[size];
 
   const titleSize = {
-    sm: 'text-lg',
-    md: 'text-2xl',
-    lg: 'text-3xl',
-    xl: 'text-4xl'
+    sm: 'text-sm sm:text-base',
+    md: 'text-lg sm:text-xl',
+    lg: 'text-2xl sm:text-[26px]',
+    xl: 'text-3xl sm:text-4xl',
   }[size];
 
+  const isOnYellow = tone === 'on-yellow';
+  const isOnDark = tone === 'on-dark';
+
   return (
-    <div className={`flex items-center gap-3 select-none ${className}`}>
-      {/* 3D Golden Phone Silhouette Icon (Physical Wall Sign Emblem) */}
-      <div className={`relative flex-shrink-0 ${iconDimensions} transition-transform duration-300 hover:scale-105 group`}>
-        {/* Ambient Backlight Glow */}
-        <div className="absolute inset-0 bg-amber-500/25 blur-md rounded-2xl -z-10 group-hover:bg-amber-400/40 transition-all scale-110" />
+    <div className={`flex items-center gap-2.5 sm:gap-3 select-none ${className}`}>
+      {/* Official PSD Golden Logo Mark */}
+      <div
+        className={`relative flex-shrink-0 ${iconDimensions} transition-transform duration-300 hover:scale-105 group ${
+          isOnYellow
+            ? 'rounded-xl bg-slate-950 p-1.5 shadow-md ring-1 ring-slate-900/20'
+            : ''
+        }`}
+      >
+        {!isOnYellow && (
+          <div className="absolute inset-0 bg-amber-500/20 blur-md rounded-2xl -z-10 group-hover:bg-amber-400/35 transition-all scale-110" />
+        )}
 
         <picture>
-          <source srcSet="/logo.webp" type="image/webp" />
+          <source srcSet="/logo.svg?v=2" type="image/svg+xml" />
+          <source srcSet="/logo.webp?v=2" type="image/webp" />
           <img
-            src="/logo.png"
-            alt="JOE Store Logo"
-            className="w-full h-full object-contain drop-shadow-[0_4px_12px_rgba(245,158,11,0.35)] filter transition-all duration-300 select-none pointer-events-none"
+            src="/logo.png?v=2"
+            alt="JOE STORE Logo"
+            className={`w-full h-full object-contain transition-all duration-300 select-none pointer-events-none ${
+              isOnYellow
+                ? 'drop-shadow-[0_2px_6px_rgba(251,191,36,0.45)]'
+                : 'drop-shadow-[0_3px_10px_rgba(217,119,6,0.3)]'
+            }`}
             loading="eager"
             decoding="async"
           />
         </picture>
       </div>
 
-      {/* Typography side strictly in LTR: JOE first on left, Store next on right */}
+      {/* Typography side strictly in LTR & ALL-CAPS with Official Geometric Brand Font (Michroma) */}
       {variant !== 'icon-only' && (
         <div className="flex flex-col text-left" dir="ltr" style={{ direction: 'ltr', textAlign: 'left' }}>
-          <div className="flex items-center gap-1.5 font-outfit font-extrabold tracking-wider leading-none" dir="ltr" style={{ direction: 'ltr' }}>
-            <span className={`bg-gradient-to-r from-amber-800 via-amber-700 to-amber-800 bg-clip-text text-transparent ${titleSize} drop-shadow-[0_2px_4px_rgba(245,158,11,0.3)]`}>
+          <div
+            className="flex items-center gap-1.5 font-brand font-bold uppercase tracking-[0.06em] leading-none"
+            dir="ltr"
+            style={{ direction: 'ltr' }}
+          >
+            <span
+              className={`${titleSize} ${
+                isOnYellow
+                  ? 'text-slate-950'
+                  : isOnDark
+                    ? 'bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent'
+                    : 'bg-gradient-to-r from-amber-700 via-amber-500 to-amber-700 bg-clip-text text-transparent'
+              }`}
+            >
               JOE
             </span>
-            <span className={`text-slate-900  font-light italic font-serif ${titleSize}`}>
-              Store
+            <span
+              className={`${titleSize} ${
+                isOnYellow
+                  ? 'text-slate-900'
+                  : isOnDark
+                    ? 'text-white'
+                    : 'text-slate-900 dark:text-white'
+              }`}
+            >
+              STORE
             </span>
-            <span className="inline-block px-1.5 py-0.5 text-[9px] font-bold rounded bg-amber-500/20 text-amber-700  border border-amber-500/30 font-cairo">
+            <span
+              className={`hidden sm:inline-block px-1.5 py-0.5 text-[9px] font-bold rounded font-cairo tracking-normal normal-case ${
+                isOnYellow
+                  ? 'bg-slate-950 text-amber-300 border border-slate-900'
+                  : 'bg-amber-500/15 text-amber-800 border border-amber-500/30'
+              }`}
+            >
               {language === 'ar' ? 'جو ستور' : 'Mansoura'}
             </span>
           </div>
 
           {showSubtitle && (
-            <p className="hidden sm:flex text-[10px] text-slate-500  font-cairo font-medium tracking-wide mt-1 items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-700  animate-pulse"></span>
+            <p
+              className={`hidden sm:flex text-[10px] font-cairo font-medium tracking-wide mt-1 items-center gap-1 ${
+                isOnYellow ? 'text-slate-900/80' : 'text-slate-500'
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-700 animate-pulse" />
               <span>
                 {language === 'ar'
                   ? 'موبايلات وإكسسوارات أصلية | المنصورة'

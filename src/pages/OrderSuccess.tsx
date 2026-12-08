@@ -132,11 +132,11 @@ export const OrderSuccess: React.FC = () => {
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
           {gatewayStatus === 'paid' ? (
-            <>شكراً لاختيارك <strong>جو ستور (JOE Store)</strong>! تم توثيق عملية الدفع الإلكتروني وجاري تجهيز شحنتك.</>
+            <>شكراً لاختيارك <strong>جو ستور (JOE STORE)</strong>! تم توثيق عملية الدفع الإلكتروني وجاري تجهيز شحنتك.</>
           ) : gatewayStatus === 'failed' || gatewayStatus === 'unverified' ? (
             <>تم حفظ طلبك برقم <strong>#{orderNumber}</strong>، ولم يكتمل الدفع الإلكتروني بعد. يمكنك التنسيق عبر الواتساب أو الدفع عند الاستلام.</>
           ) : (
-            <>شكراً لاختيارك متجر <strong>جو ستور (JOE Store)</strong>! تم تسجيل طلبك بنجاح وجاري تجهيزه وتسليمه لشركة التوصيل.</>
+            <>شكراً لاختيارك متجر <strong>جو ستور (JOE STORE)</strong>! تم تسجيل طلبك بنجاح وجاري تجهيزه وتسليمه لشركة التوصيل.</>
           )}
         </p>
 

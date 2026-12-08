@@ -1,7 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { Megaphone, Copy, Check, Link2 } from 'lucide-react';
-import { useStore } from '../../context/StoreContext';
-import { buildProductAdUrl, buildStoreAdUrl, type AdPlatformSource } from '../../utils/adLinks';
+import React, { useState } from 'react';
+import { Megaphone, Copy, Check } from 'lucide-react';
 import { normalizeMetaPixelId } from '../../utils/metaPixel';
 import type { StoreSettings } from '../../types';
 
@@ -9,39 +7,15 @@ export const MarketingAdToolsCard: React.FC<{
   settings: StoreSettings;
   updateSettings: (partial: Partial<StoreSettings>) => void;
 }> = ({ settings, updateSettings }) => {
-  const { products } = useStore();
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.joestore-eg.com';
 
   const [copiedKey, setCopiedKey] = useState('');
-  const [adSource, setAdSource] = useState<AdPlatformSource>('facebook');
-  const [adCampaign, setAdCampaign] = useState('');
-  const [targetType, setTargetType] = useState<'home' | 'catalog' | 'product'>('product');
-  const [productSearch, setProductSearch] = useState('');
-  const [selectedProductId, setSelectedProductId] = useState(products[0]?.id || '');
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedKey(key);
     window.setTimeout(() => setCopiedKey(''), 2000);
   };
-
-  const matchingProducts = useMemo(() => {
-    const q = productSearch.trim().toLowerCase();
-    const active = products.filter(p => p.is_active !== false);
-    const list = q ? active.filter(p => `${p.name_ar} ${p.name_en} ${p.brand} ${p.id}`.toLowerCase().includes(q)) : active;
-    return list.slice(0, 60);
-  }, [products, productSearch]);
-
-  const activeId = selectedProductId || matchingProducts[0]?.id || '';
-  const generatedAdUrl = useMemo(() => {
-    if (targetType === 'product' && activeId) {
-      return buildProductAdUrl({ origin, productId: activeId, source: adSource, medium: 'cpc', campaign: adCampaign });
-    }
-    if (targetType === 'catalog') {
-      return buildStoreAdUrl({ origin, path: '/catalog', source: adSource, medium: 'cpc', campaign: adCampaign });
-    }
-    return buildStoreAdUrl({ origin, path: '/', source: adSource, medium: 'cpc', campaign: adCampaign });
-  }, [origin, targetType, activeId, adSource, adCampaign]);
 
   const csvFeedUrl = `${origin}/meta-feed.csv`;
   const xmlFeedUrl = `${origin}/meta-feed.xml`;
@@ -98,7 +72,7 @@ export const MarketingAdToolsCard: React.FC<{
               placeholder="G-XXXXXXXXXX"
               className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 font-mono"
             />
-            <span className="text-[11px] font-normal text-slate-500 block">يفعّل تتبع الزيارات وأحداث التجارة الإلكترونية تلقائياً بعد موافقة العميل على الكوكيز.</span>
+            <span className="text-[11px] font-normal text-slate-500 block">يُفعل تتبع الزيارات وأحداث التجارة الإلكترونية تلقائياً في الخلفية فور زيارة المتجر.</span>
           </label>
 
           <label className="space-y-1 font-bold text-slate-700">
@@ -174,41 +148,8 @@ export const MarketingAdToolsCard: React.FC<{
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-          <p className="font-bold text-slate-900 flex items-center gap-1.5">
-            <Link2 className="w-4 h-4 text-amber-700" />
-            <span>مولد روابط إعلانات الكاروسيل والسوشيال (UTM + URL Safe)</span>
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <select value={adSource} onChange={e => setAdSource(e.target.value as AdPlatformSource)} className="px-3 py-2 border border-slate-200 rounded-xl bg-white">
-              <option value="facebook">Facebook Ads</option>
-              <option value="instagram">Instagram Ads</option>
-              <option value="tiktok">TikTok Ads</option>
-              <option value="google">Google Ads</option>
-            </select>
-            <select value={targetType} onChange={e => setTargetType(e.target.value as any)} className="px-3 py-2 border border-slate-200 rounded-xl bg-white">
-              <option value="product">منتج محدد (Carousel)</option>
-              <option value="catalog">صفحة الكتالوج</option>
-              <option value="home">الصفحة الرئيسية</option>
-            </select>
-            <input type="text" value={adCampaign} onChange={e => setAdCampaign(e.target.value)} placeholder="اسم الحملة (اختياري)" className="px-3 py-2 border border-slate-200 rounded-xl bg-white" />
-          </div>
-          {targetType === 'product' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input type="text" value={productSearch} onChange={e => setProductSearch(e.target.value)} placeholder="ابحث عن منتج بالاسم أو الماركة..." className="px-3 py-2 border border-slate-200 rounded-xl bg-white" />
-              <select value={activeId} onChange={e => setSelectedProductId(e.target.value)} className="px-3 py-2 border border-slate-200 rounded-xl bg-white">
-                {matchingProducts.map(p => (
-                  <option key={p.id} value={p.id}>{p.name_ar} — {p.price} ج.م</option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl p-2.5">
-            <p dir="ltr" className="font-mono text-[11px] text-slate-800 truncate">{generatedAdUrl}</p>
-            <button type="button" onClick={() => copyText('ad', generatedAdUrl)} className="px-3 py-1.5 rounded-lg bg-amber-500 text-black font-bold shrink-0">
-              {copiedKey === 'ad' ? 'تم النسخ ✓' : 'نسخ رابط الإعلان'}
-            </button>
-          </div>
+        <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-900 font-semibold">
+          ✓ يتم التعرف تلقائياً (Auto-detect) على مصدر زيارات الإعلانات (Facebook · Instagram · TikTok · Google Ads) داخل سجلات الزوار دون الحاجة لروابط مخصصة.
         </div>
       </div>
     </div>

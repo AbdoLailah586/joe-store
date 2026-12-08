@@ -10,7 +10,6 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 import { Home } from './pages/Home';
 import { AuthModal } from './components/AuthModal';
 import { PwaStatus } from './components/PwaControls';
-import { CookieBanner } from './components/CookieBanner';
 import { PageShellSkeleton } from './components/Skeletons';
 
 const Catalog = lazy(() => import('./pages/Catalog').then(m => ({ default: m.Catalog })));
@@ -71,10 +70,7 @@ export const App: React.FC = () => {
       {/* 5. Mobile Bottom Dock */}
       {currentTab !== 'admin' && <MobileBottomNav />}
 
-      {/* 6. First-Visit Cookie Consent Banner */}
-      {currentTab !== 'admin' && <CookieBanner />}
-
-      {/* 7. Enterprise Footer */}
+      {/* 6. Enterprise Footer */}
       {currentTab !== 'admin' && <Footer />}
     </div>
   );

@@ -3,7 +3,7 @@ import { database, currentUser, issueSession, endSession, endAllSessions, applyC
 import { sendTransactionalEmail } from '../lib/mailer.js';
 import { checkRateLimit, clearRateLimit, extractClientIp } from '../server/rateLimit.js';
 import { generateTotpSecret, totpAuthUrl, verifyTotpCode } from '../lib/totp.js';
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { canAccessSection, isFullAdmin, normalizePermissions, publicUser, OWNER_EMAIL } from '../lib/access.js';
 import { normalizePhone } from '../src/utils/deliveryAddress.js';
 import { saveOrder, cancelOrder as cancelStoredOrder } from '../server/orderWrites.js';
@@ -44,7 +44,10 @@ const policies: Record<string,string[]> = {
   testWhatsAppConnection:['whatsapp','settings'],getWhatsAppNotifications:['whatsapp','orders'],
   sendOrderWhatsApp:['whatsapp','orders','fulfillment'],sendTestWhatsApp:['whatsapp','settings'],
   getPaymentGatewayAdminConfig:['settings','overview'],savePaymentGatewayConfig:['settings','overview'],
-  testPaymentGatewayConfig:['settings','overview']
+  testPaymentGatewayConfig:['settings','overview'],
+  getPrintAdminConfig:['orders','fulfillment','settings'],
+  regeneratePrintStationToken:['orders','fulfillment','settings'],
+  requeueOrderPrint:['orders','fulfillment','settings']
 };
 function safeSettings(settings: any) {
   if (!settings || typeof settings !== 'object') return settings;
@@ -52,10 +55,26 @@ function safeSettings(settings: any) {
   delete copy.whatsapp_automation_url;
   delete copy.whatsapp_automation_email;
   delete copy.whatsapp_automation_pass;
+  if (copy.print_settings && typeof copy.print_settings === 'object') {
+    const ps = { ...copy.print_settings };
+    const hasToken = Boolean(ps.print_station_token);
+    delete ps.print_station_token;
+    copy.print_settings = ps;
+    copy.has_print_station_token = hasToken;
+  }
   if (hasGatewaySettingsMetadata(settings)) {
     copy.payment_gateway_public = toPublicPaymentGatewayState(settings);
   }
   return copy;
+}
+function safeTokenMatches(a: string, b: string): boolean {
+  const s1 = String(a || '').trim();
+  const s2 = String(b || '').trim();
+  if (!s1 || !s2 || s1.length < 16) return false;
+  const b1 = Buffer.from(s1);
+  const b2 = Buffer.from(s2);
+  if (b1.length !== b2.length) return false;
+  return timingSafeEqual(b1, b2);
 }
 function safeProduct(product: any, privileged: boolean) {
   if (privileged) return product;
@@ -240,7 +259,47 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     if(!deps) await logAudit({actorId:user.id,actorName:user.name,action:'USER_ACCESS_CHANGED',entity:'user',entityId:id,after:{role:access.role,permissions}});
     return {success:true,user:publicUser(rows[0])};
   }
+  if(method==='getPendingPrintOrders' || method==='markOrderPrinted') {
+    const rawSettings = store.getStoreSettings ? (await store.getStoreSettings().catch(() => null)) || {} : {};
+    const headerToken = String(req?.headers?.['x-print-token'] || '').trim();
+    const expectedToken = String(rawSettings?.print_settings?.print_station_token || '').trim();
+    const tokenOk = safeTokenMatches(headerToken, expectedToken);
+    const adminOk = hasAny(user, ['orders', 'fulfillment', 'settings']);
+    if (!tokenOk && !adminOk) throw forbidden();
+    if (method === 'getPendingPrintOrders') {
+      if (typeof store.getPendingPrintOrders !== 'function') return { orders: [], settings: safeSettings(rawSettings) };
+      const limit = Math.max(1, Math.min(50, Number(args[0]) || 20));
+      const orders = await store.getPendingPrintOrders(limit);
+      return { orders, settings: safeSettings(rawSettings) };
+    }
+    if (typeof store.markOrderPrinted !== 'function') return { success: false };
+    const status = args[1] === 'skipped' ? 'skipped' : 'printed';
+    return store.markOrderPrinted(String(args[0] || ''), status);
+  }
   if(policies[method]&&!hasAny(user,policies[method])) throw forbidden();
+  if(method==='getPrintAdminConfig') {
+    const current = store.getStoreSettings ? (await store.getStoreSettings().catch(() => null)) || {} : {};
+    const ps = { ...(current.print_settings || {}) };
+    if (!ps.print_station_token) {
+      ps.print_station_token = `jps_${randomBytes(18).toString('hex')}`;
+      if (store.updateStoreSettings) {
+        await store.updateStoreSettings({ ...current, print_settings: ps }).catch(() => {});
+      }
+    }
+    return { print_settings: ps };
+  }
+  if(method==='regeneratePrintStationToken') {
+    const current = store.getStoreSettings ? (await store.getStoreSettings().catch(() => null)) || {} : {};
+    const nextToken = `jps_${randomBytes(18).toString('hex')}`;
+    const ps = { ...(current.print_settings || {}), print_station_token: nextToken };
+    if (store.updateStoreSettings) {
+      await store.updateStoreSettings({ ...current, print_settings: ps });
+    }
+    if (!deps && user) {
+      await logAudit({ actorId: user.id, actorName: user.name, action: 'PRINT_TOKEN_REGENERATED', entity: 'settings', entityId: 'main' });
+    }
+    return { success: true, print_station_token: nextToken };
+  }
   if(['setupTotp','confirmTotp','disableTotp'].includes(method)) {
     if(!user||user.id!==args[0]||(!isFullAdmin(user)&&!canAccessSection(user,'security'))) throw forbidden();
     const rows=await sql`SELECT totp_enabled,totp_secret,password_hash,totp_pending_secret FROM users WHERE id=${user.id}`;
@@ -325,13 +384,22 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         'tax_id',
         'vat_rate',
         'data_retention_months',
-        'dpo_contact_email'
+        'dpo_contact_email',
+        'store_maps_url',
+        'print_settings'
       ]) {
         if (incoming[cfgKey] === undefined && current[cfgKey] !== undefined) {
           incoming[cfgKey] = current[cfgKey];
         }
       }
+      if (incoming.print_settings && typeof incoming.print_settings === 'object' && current.print_settings?.print_station_token) {
+        incoming.print_settings = {
+          ...incoming.print_settings,
+          print_station_token: current.print_settings.print_station_token
+        };
+      }
       delete incoming.payment_gateway_public;
+      delete incoming.has_print_station_token;
     } catch {}
     return store.updateStoreSettings ? store.updateStoreSettings(incoming) : {success:true};
   }
@@ -1087,7 +1155,17 @@ export default async function handler(req:any,res:any,deps?:any) {
     await sql`DELETE FROM security_rate_limits WHERE window_start < NOW() - INTERVAL '7 days' AND (blocked_until IS NULL OR blocked_until < NOW());`.catch(() => {});
     return res.status(200).json({ ok: true, timestamp: new Date().toISOString(), jobs: jobStats });
   }
-  if(!sameOrigin(req)) return res.status(403).json({error:'الطلب يجب أن يأتي من المتجر نفسه.'});
+  const parsedPostBody = req.method === 'POST'
+    ? (typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body); } catch { return null; } })() : req.body)
+    : null;
+  const printTokenHeader = String(req.headers?.['x-print-token'] || '').trim();
+  const isPrintAgentPost = Boolean(
+    req.method === 'POST' &&
+    printTokenHeader.length >= 16 &&
+    parsedPostBody &&
+    (parsedPostBody.method === 'getPendingPrintOrders' || parsedPostBody.method === 'markOrderPrinted')
+  );
+  if(!sameOrigin(req) && !isPrintAgentPost) return res.status(403).json({error:'الطلب يجب أن يأتي من المتجر نفسه.'});
   if(req.method==='GET') {
     const parsed=parsePublicGetRequest(req.url);
     if(!parsed) return res.status(405).json({error:'Method Not Allowed'});

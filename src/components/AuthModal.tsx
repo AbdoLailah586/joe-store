@@ -19,6 +19,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
 import { loadGoogleIdentity } from '../services/googleIdentity';
+import { JoeStoreLogo } from './JoeStoreLogo';
 
 declare global {
   interface Window {
@@ -156,7 +157,7 @@ export const AuthModal: React.FC = () => {
   const handleGoogleCredentialResponse = async (response: any) => {
     if (!response || !response.credential) return;
     if (!acceptedPoliciesRef.current) {
-      setErrorMsg('يرجى وضع علامة الموافقة على الشروط والسياسات والكوكيز قبل تسجيل الدخول بحساب Google.');
+      setErrorMsg('يرجى وضع علامة الموافقة على الشروط وسياسة الخصوصية قبل تسجيل الدخول بحساب Google.');
       return;
     }
     setLoading(true);
@@ -184,7 +185,7 @@ export const AuthModal: React.FC = () => {
     e.preventDefault();
     setErrorMsg('');
     if (!acceptedPolicies) {
-      setErrorMsg('يجب الموافقة على جميع شروط الاستخدام وسياسة الخصوصية وملفات تعريف الارتباط (Cookies) للمتابعة.');
+      setErrorMsg('يجب الموافقة على جميع شروط الاستخدام وسياسة الخصوصية للمتابعة.');
       return;
     }
     if (mode === 'register' && !parentalConfirmed) {
@@ -428,9 +429,9 @@ export const AuthModal: React.FC = () => {
         ) : mode !== 'otp_verify' ? (
           <>
             {/* Header */}
-            <div className="text-center space-y-2">
-              <div className="w-14 h-14 rounded-2xl bg-amber-500/10 text-amber-700 border border-amber-500/30 flex items-center justify-center mx-auto shadow-inner">
-                <Lock className="w-7 h-7" />
+            <div className="text-center space-y-2.5">
+              <div className="flex justify-center">
+                <JoeStoreLogo size="md" showSubtitle={false} />
               </div>
               <h2 className="text-xl font-black text-slate-900">
                 {mode === 'login' ? 'تسجيل الدخول إلى جو ستور' : 'إنشاء حساب جديد وتوثيقه'}
@@ -454,8 +455,8 @@ export const AuthModal: React.FC = () => {
                 {!acceptedPolicies && (
                   <button
                     type="button"
-                    aria-label="يجب الموافقة على الشروط والكوكيز قبل تسجيل الدخول بحساب Google"
-                    onClick={() => setErrorMsg('يرجى وضع علامة الموافقة على الشروط والسياسات وملفات الكوكيز أولاً قبل تسجيل الدخول عبر Google.')}
+                    aria-label="يجب الموافقة على الشروط وسياسة الخصوصية قبل تسجيل الدخول بحساب Google"
+                    onClick={() => setErrorMsg('يرجى وضع علامة الموافقة على الشروط والسياسات أولاً قبل تسجيل الدخول عبر Google.')}
                     className="absolute inset-0 z-10 cursor-pointer rounded-full bg-white/35"
                   />
                 )}
@@ -623,7 +624,7 @@ export const AuthModal: React.FC = () => {
                     >
                       الاستبدال والضمان والشحن
                     </button>
-                    ، وجمع واستخدام ملفات تعريف الارتباط (<strong className="font-bold">Cookies</strong>) لإتمام الطلبات وحفظ الجلسة.
+                    .
                   </span>
                 </label>
               </div>

@@ -11,7 +11,6 @@ import {
   ShieldCheck,
   Camera,
   MapPin,
-  MessageCircle,
   SlidersHorizontal,
   Layers3,
   History,
@@ -29,11 +28,11 @@ import { useStore } from "../context/StoreContext";
 import { useLanguage } from "../context/LanguageContext";
 import { ProductCard } from "../components/ProductCard";
 import { ProductGridSkeleton } from "../components/Skeletons";
+import { ProductWatermark } from "../components/ProductWatermark";
 import { CategoryKey, Product, HeroSlide } from "../types";
 import { neonDb } from "../services/neonDb";
 import { SpotlightCard } from "../components/motion/SpotlightCard";
 import { AnimateStorefront } from "../components/motion/AnimateStorefront";
-import { generateWhatsAppWebLink } from "../utils/whatsappService";
 import { useDetails } from "../components/DetailsDialog";
 import { readStoredArray, writeStoredJson } from "../utils/browserStorage";
 import { sortCatalogProducts } from "../utils/productSorting";
@@ -372,12 +371,8 @@ export const Home: React.FC = () => {
     return Array.from(set);
   }, [products]);
 
-  const whatsapp = generateWhatsAppWebLink(
-    settings.store_whatsapp,
-    ar
-      ? "مرحباً جو ستور، محتاج مساعدة في اختيار المنتج المناسب."
-      : "Hello JOE Store, can you help me choose a product?",
-  );
+  const branchMapsUrl =
+    settings.store_maps_url || "https://maps.app.goo.gl/3zBufAuroNUgESUF8";
 
   return (
     <div ref={root} className="joe-home font-cairo">
@@ -387,24 +382,57 @@ export const Home: React.FC = () => {
       />
 
       {/* ==============================================================
-          0. KINETIC LIVE ANNOUNCEMENT TICKER
+          0. DUBAI PHONE STYLE TOP STORE HIGHLIGHTS STRIP (No scrolling ticker)
          ============================================================== */}
-      <div className="joe-promo-ticker" dir="ltr" aria-label={ar ? "أحدث عروض ومزايا جو ستور" : "Live store announcements"}>
-        <div className="joe-promo-ticker-track">
-          {[...Array(4)].flatMap((_, loopIdx) =>
-            [
-              ar ? "⚡ شواحن هنتر GaN الأصلية بضمان استبدال 12 شهر" : "⚡ Original HUNTER GaN Fast Chargers — 12M Warranty",
-              ar ? "🎧 سماعات أوريمو وساوندكور بخصومات حصرية" : "🎧 Oraimo & Soundcore Earbuds Hot Deals",
-              ar ? "📱 تشكيلة جرابات وكفرات أصلية لكل موديلات آيفون وسامسونج" : "📱 Huge Case Collection for iPhone & Galaxy Ultra",
-              ar ? "🚚 شحن سريع للمنصورة وكل محافظات مصر والدفع عند الاستلام" : "🚚 Express Shipping Nationwide + Cash on Delivery",
-              ar ? "📿 خواتم التسبيح الذكية Bei Qi و iQIBLA متوفرة الآن" : "📿 Bei Qi & iQIBLA Smart Tasbih Rings In Stock",
-            ].map((txt, msgIdx) => (
-              <span key={`${loopIdx}-${msgIdx}`} className="inline-flex items-center gap-2 whitespace-nowrap text-xs sm:text-[13px] font-cairo">
-                <span>{txt}</span>
-                <span className="text-amber-400">✦</span>
-              </span>
-            ))
-          )}
+      <div
+        className="joe-top-highlights"
+        aria-label={ar ? "مزايا متجر جو ستور" : "JOE STORE Highlights"}
+      >
+        <div className="joe-top-highlights-inner joe-container">
+          <div className="joe-top-highlight-item">
+            <span className="joe-top-highlight-icon">
+              <ShieldCheck size={20} strokeWidth={2.2} />
+            </span>
+            <div>
+              <strong>{ar ? "ضمان استبدال وفاتورة معتمدة" : "Official Warranty & Invoice"}</strong>
+              <span>{ar ? "ضمان حقيقي وفحص شامل" : "Verified & tested devices"}</span>
+            </div>
+          </div>
+
+          <div className="joe-top-highlight-item">
+            <span className="joe-top-highlight-icon">
+              <Truck size={20} strokeWidth={2.2} />
+            </span>
+            <div>
+              <strong>{ar ? "شحن سريع لكل محافظات مصر" : "Fast Nationwide Shipping"}</strong>
+              <span>{ar ? "توصيل آمن حتى باب البيت" : "Safe door-to-door delivery"}</span>
+            </div>
+          </div>
+
+          <div className="joe-top-highlight-item">
+            <span className="joe-top-highlight-icon">
+              <CheckCircle size={20} strokeWidth={2.2} />
+            </span>
+            <div>
+              <strong>{ar ? "منتجات أصلية 100%" : "100% Genuine Products"}</strong>
+              <span>{ar ? "كاش · إنستاباي · فودافون كاش" : "COD · InstaPay · Vodafone Cash"}</span>
+            </div>
+          </div>
+
+          <a
+            href={branchMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="joe-top-highlight-item hover:opacity-90 transition-opacity"
+          >
+            <span className="joe-top-highlight-icon">
+              <MapPin size={20} strokeWidth={2.2} />
+            </span>
+            <div>
+              <strong>{ar ? "فرعنا الرئيسي بالمنصورة" : "Mansoura Main Branch"}</strong>
+              <span>{ar ? "شارع الإمام محمد عبده · افتح الخريطة" : "Imam Mohamed Abdo St. · Map"}</span>
+            </div>
+          </a>
         </div>
       </div>
 
@@ -457,6 +485,7 @@ export const Home: React.FC = () => {
                         }}
                         className="w-full h-auto max-h-[260px] xs:max-h-[320px] sm:max-h-[420px] md:max-h-[480px] object-cover sm:object-contain mx-auto transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.015]"
                       />
+                      <ProductWatermark size="md" className="bottom-4 end-4" />
                       {slide.badge && (
                         <div className="absolute top-3 start-4 sm:top-5 sm:start-8 z-10 pointer-events-none">
                           <span className="joe-shimmer-badge inline-block px-3 py-1 rounded-full bg-slate-900/90 backdrop-blur-md text-amber-400 text-xs sm:text-sm font-black shadow-lg border border-amber-400/40 font-cairo">
@@ -541,6 +570,7 @@ export const Home: React.FC = () => {
                               isActive ? "joe-hero-float scale-100 group-hover:scale-105" : "scale-95"
                             }`}
                           />
+                          <ProductWatermark size="md" />
                         </button>
                       </div>
                     </div>
@@ -1220,13 +1250,13 @@ export const Home: React.FC = () => {
             </p>
           </div>
           <a
-            href={whatsapp}
+            href={branchMapsUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="joe-button joe-button-dark"
           >
-            <MessageCircle size={18} />
-            {ar ? "كلّمنا على واتساب" : "Chat on WhatsApp"}
+            <MapPin size={18} />
+            {ar ? "موقع الفرع على الخريطة" : "Branch Location on Maps"}
           </a>
         </div>
       </section>

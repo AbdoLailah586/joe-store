@@ -37,6 +37,7 @@ export default {
       fontFamily: {
         cairo: ['Cairo', 'sans-serif'],
         outfit: ['Outfit', 'sans-serif'],
+        brand: ['Michroma', 'Outfit', 'sans-serif'],
       },
       boxShadow: {
         'glow-gold': '0 0 25px -4px rgba(245, 158, 11, 0.35)',

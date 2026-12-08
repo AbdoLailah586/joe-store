@@ -537,38 +537,36 @@ test('smooth image and banner transitions are configured across Home hero, Produ
   assert.match(qvSrc, /cubic-bezier\(0\.22,1,0\.36,1\)/);
 });
 
-test('AuthModal and Checkout require explicit acceptance of Store Policies, Terms, Privacy, and Cookies', () => {
+test('AuthModal and Checkout require explicit acceptance of Store Policies, Terms, and Privacy without intrusive Cookie banners', () => {
   const authSrc = fs.readFileSync(new URL('../src/components/AuthModal.tsx', import.meta.url), 'utf8');
   assert.match(authSrc, /auth-policy-checkbox/);
-  assert.match(authSrc, /Cookies/);
   assert.match(authSrc, /if \(!acceptedPolicies\)/);
 
   const checkoutSrc = fs.readFileSync(new URL('../src/pages/Checkout.tsx', import.meta.url), 'utf8');
   assert.match(checkoutSrc, /checkout-policy-checkbox/);
-  assert.match(checkoutSrc, /Cookies/);
   assert.match(checkoutSrc, /if \(!acceptedPolicies\)/);
   assert.match(checkoutSrc, /navigate\('terms'\)/);
   assert.match(checkoutSrc, /navigate\('privacy'\)/);
-});
-
-test('CookieBanner shows only on first visit per device and persists consent across subsequent visits', () => {
-  const iconsMod = new Proxy({}, { get: (_, name) => name === '__esModule' ? true : () => React.createElement('svg') });
-  const storeMap = new Map();
-  const fakeStorage = {
-    readStorage: (k) => storeMap.get(k) ?? null,
-    writeStorage: (k, v) => { storeMap.set(k, v); return true; }
-  };
-  const cookieMod = compile('src/components/CookieBanner.tsx', {
-    'lucide-react': iconsMod,
-    '../context/StoreContext': { useStore: () => ({ navigate: () => {} }) },
-    '../context/LanguageContext': { useLanguage: () => ({ language: 'ar' }) },
-    '../utils/browserStorage': fakeStorage
-  });
-
-  assert.equal(cookieMod.hasCookieConsent(), false);
-  assert.equal(cookieMod.saveCookieConsent('accepted'), true);
-  assert.equal(cookieMod.hasCookieConsent(), true);
 
   const appSrc = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(appSrc, /CookieBanner/);
+  assert.doesNotMatch(appSrc, /CookieBanner/);
+});
+
+test('Analytics and background visitor tracking are active automatically on first visit unless explicitly opted out', () => {
+  const prevWin = globalThis.window;
+  const storeMap = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => storeMap.get(k) ?? null,
+      setItem: (k, v) => storeMap.set(k, String(v))
+    }
+  };
+  try {
+    const analytics = compile('src/utils/analytics.ts');
+    assert.equal(analytics.hasAnalyticsConsent(), true);
+    storeMap.set('joe_cookie_consent_v1', JSON.stringify({ choice: 'essential' }));
+    assert.equal(analytics.hasAnalyticsConsent(), false);
+  } finally {
+    globalThis.window = prevWin;
+  }
 });

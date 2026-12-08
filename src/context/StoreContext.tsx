@@ -58,6 +58,30 @@ import {
 import { syncSiteVerificationMeta } from '../utils/seo';
 import { startWebVitalsObserver } from '../utils/webVitals';
 
+function readClientTelemetry(): Record<string, any> {
+  if (typeof window === 'undefined') return {};
+  const consented = hasAnalyticsConsent();
+  if (!consented) {
+    return {
+      path: window.location.pathname,
+      cookie_consent: 'essential'
+    };
+  }
+  let timezone = '';
+  try {
+    timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {}
+  return {
+    path: `${window.location.pathname}${window.location.search}`,
+    user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+    screen_size: typeof window.screen !== 'undefined' ? `${window.screen.width}x${window.screen.height}` : '',
+    viewport: `${window.innerWidth}x${window.innerHeight}`,
+    browser_lang: typeof navigator !== 'undefined' ? navigator.language : '',
+    timezone,
+    cookie_consent: 'accepted'
+  };
+}
+
 export type AppTab =
   | 'home'
   | 'catalog'
@@ -131,7 +155,7 @@ interface StoreContextType {
 
   // Settings & WhatsApp
   settings: StoreSettings;
-  updateSettings: (newSettings: Partial<StoreSettings>) => void;
+  updateSettings: (newSettings: Partial<StoreSettings>) => Promise<boolean>;
   themeMode: 'light' | 'dark';
   toggleThemeMode: () => void;
   whatsappLogs: WhatsAppNotification[];
@@ -286,7 +310,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     writeStoredJson('joe_store_cart', cart);
     if (!deviceIsOnline()) return;
     const subtotal = cart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0);
-    const attribution = getOrCaptureVisitorAttribution();
+    const attribution = {
+      ...getOrCaptureVisitorAttribution(),
+      ...readClientTelemetry()
+    };
     neonDb.syncActiveCart({
       sessionId,
       customerId: account?.id,
@@ -426,18 +453,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => { active = false; };
   }, []);
 
-  const updateSettings = (newSettings: Partial<StoreSettings>) => {
+  const updateSettings = async (newSettings: Partial<StoreSettings>): Promise<boolean> => {
+    let nextUpdated: StoreSettings | null = null;
     setSettings(prev => {
       const nextMode = newSettings.theme_mode === 'dark' || newSettings.theme_mode === 'light'
         ? newSettings.theme_mode
         : themeMode;
       const updated = { ...prev, ...newSettings, theme_mode: nextMode };
+      nextUpdated = updated;
       writeStoredJson('joe_store_settings', updated);
-      neonDb.updateStoreSettings(updated).catch(err => {
-        console.warn('⚠️ Could not sync settings to database:', err);
-      });
       return updated;
     });
+    if (!nextUpdated) return false;
+    try {
+      const res = await neonDb.updateStoreSettings(nextUpdated);
+      return res?.success !== false;
+    } catch (err) {
+      console.warn('⚠️ Could not sync settings to database:', err);
+      return false;
+    }
   };
 
   const toggleThemeMode = () => {
@@ -493,31 +527,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  const readClientTelemetry = () => {
-    if (typeof window === 'undefined') return {};
-    const consented = hasAnalyticsConsent();
-    if (!consented) {
-      return {
-        path: window.location.pathname,
-        cookie_consent: 'essential'
-      };
-    }
-    let timezone = '';
-    try {
-      timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-    } catch {}
-    return {
-      path: `${window.location.pathname}${window.location.search}`,
-      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
-      screen_size: typeof window.screen !== 'undefined' ? `${window.screen.width}x${window.screen.height}` : '',
-      viewport: `${window.innerWidth}x${window.innerHeight}`,
-      browser_lang: typeof navigator !== 'undefined' ? navigator.language : '',
-      timezone,
-      cookie_consent: 'accepted'
-    };
-  };
-
-  // Track attribution & visitor session on load and navigation ONLY after explicit non-essential consent
+  // Track attribution & visitor session on load and navigation automatically in the background
   useEffect(() => {
     if (!deviceIsOnline() || !hasAnalyticsConsent()) return;
     const attr = getOrCaptureVisitorAttribution();
