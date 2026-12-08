@@ -436,6 +436,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     return { ...merged, theme_mode: themeMode };
   });
+  const settingsRef = useRef<StoreSettings>(settings);
+  settingsRef.current = settings;
 
   // Synchronize settings with database across all devices (mobile, laptop, and customers)
   useEffect(() => {
@@ -444,6 +446,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!active || !remoteSettings || typeof remoteSettings !== 'object') return;
       setSettings(prev => {
         const merged = { ...defaultSettings, ...prev, ...remoteSettings, theme_mode: themeMode };
+        settingsRef.current = merged;
         writeStoredJson('joe_store_settings', merged);
         return merged;
       });
@@ -454,20 +457,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const updateSettings = async (newSettings: Partial<StoreSettings>): Promise<boolean> => {
-    let nextUpdated: StoreSettings | null = null;
-    setSettings(prev => {
-      const nextMode = newSettings.theme_mode === 'dark' || newSettings.theme_mode === 'light'
-        ? newSettings.theme_mode
-        : themeMode;
-      const updated = { ...prev, ...newSettings, theme_mode: nextMode };
-      nextUpdated = updated;
-      writeStoredJson('joe_store_settings', updated);
-      return updated;
-    });
-    if (!nextUpdated) return false;
+    // Compute merged settings synchronously from settingsRef because React 18+ batches
+    // setSettings(prev => ...) callbacks and defers running them until render.
+    const current = settingsRef.current || settings;
+    const nextMode = newSettings.theme_mode === 'dark' || newSettings.theme_mode === 'light'
+      ? newSettings.theme_mode
+      : current.theme_mode || themeMode;
+    const nextUpdated: StoreSettings = { ...current, ...newSettings, theme_mode: nextMode };
+    settingsRef.current = nextUpdated;
+    setSettings(nextUpdated);
+    writeStoredJson('joe_store_settings', nextUpdated);
     try {
       const res = await neonDb.updateStoreSettings(nextUpdated);
-      return res?.success !== false;
+      if (res?.success === false) {
+        console.warn('⚠️ Server rejected settings update:', res.error);
+        return false;
+      }
+      return true;
     } catch (err) {
       console.warn('⚠️ Could not sync settings to database:', err);
       return false;
@@ -476,13 +482,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const toggleThemeMode = () => {
     setThemeMode(prev => {
-      const next = prev === 'dark' ? 'light' : 'dark';
+      const next: 'light' | 'dark' = prev === 'dark' ? 'light' : 'dark';
       try {
         window.localStorage.setItem('joe_theme_mode', next);
       } catch {
         // Ignore storage restrictions
       }
-      setSettings(s => ({ ...s, theme_mode: next }));
+      const nextSettings: StoreSettings = { ...(settingsRef.current || settings), theme_mode: next };
+      settingsRef.current = nextSettings;
+      setSettings(nextSettings);
       return next;
     });
   };

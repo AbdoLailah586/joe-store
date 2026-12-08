@@ -723,3 +723,95 @@ test('print queue endpoints require admin role or valid x-print-token and safeSe
   );
   assert.deepEqual(marked, { id: 'ord-q1', status: 'printed' });
 });
+
+test('StoreContext updateSettings syncs to neonDb and resolves true even when React defers setState updaters', async () => {
+  const ReactActual = require('react');
+  const savedPayloads = [];
+  let ctxValue = null;
+  let stateIndex = 0;
+
+  const reactMock = {
+    ...ReactActual,
+    default: ReactActual,
+    createContext: (d) => ReactActual.createContext(d),
+    useContext: ReactActual.useContext,
+    useEffect() {},
+    useRef: (init) => ({ current: init }),
+    useState: (init) => {
+      const idx = stateIndex++;
+      if (idx === 1) {
+        return [{ store_phone: '01554826209', theme_mode: 'light' }, () => {}];
+      }
+      return [typeof init === 'function' ? init() : init, () => {}];
+    }
+  };
+
+  let mockSaveOk = true;
+  const storeCtx = compile('src/context/StoreContext.tsx', {
+    react: reactMock,
+    '../data/seedProducts': { initialProducts: [] },
+    '../utils/whatsappService': {
+      defaultSettings: { store_phone: '01554826209', theme_mode: 'light' },
+      sendWhatsAppMessage: () => {},
+      recordWhatsAppNotification: () => {},
+      getWhatsAppLogs: () => [],
+      buildOrderConfirmationMessage: () => '',
+      buildPaymentConfirmedMessage: () => '',
+      buildShippedMessage: () => '',
+      buildOutForDeliveryMessage: () => '',
+      buildDeliveredMessage: () => '',
+      buildReviewRequestMessage: () => ''
+    },
+    '../services/neonDb': {
+      neonDb: {
+        getStoreSettings: async () => null,
+        updateStoreSettings: async (payload) => {
+          savedPayloads.push(payload);
+          return mockSaveOk ? { success: true } : { success: false, error: 'DB rejected' };
+        }
+      }
+    },
+    './AuthContext': { useAuth: () => ({ user: null, canAccessSection: () => false, sessionReady: true }) },
+    '../services/offlineCatalog': { deviceIsOnline: () => false, readOfflineCatalog: async () => [], saveOfflineCatalog: async () => {} },
+    '../utils/browserStorage': {
+      readStorage: () => null,
+      writeStorage: () => true,
+      removeStorage: () => true,
+      writeStoredJson: () => true,
+      readStoredArray: () => [],
+      readStoredSettings: (d) => d,
+      isStoredProduct: () => true,
+      isStoredCartItem: () => true,
+      isStoredOrder: () => true
+    },
+    '../utils/imageUrl': { normalizeProductImages: (x) => x || [] },
+    '../utils/visitorAttribution': { detectVisitorAttribution: () => ({}), getOrCaptureVisitorAttribution: () => ({}) },
+    '../utils/analytics': {
+      hasAnalyticsConsent: () => true,
+      initGa4: () => {},
+      revokeAnalyticsIfDeclined: () => {},
+      trackGa4AddToCart: () => {},
+      trackGa4PageView: () => {},
+      trackGa4Purchase: () => {},
+      readClientTelemetry: () => ({}),
+      trackVisitorEvent: () => {}
+    },
+    '../utils/metaPixel': { disableMetaPixel: () => {}, initMetaPixel: () => false, trackMetaEvent: () => {} },
+    '../utils/seo': { applyPageSeo: () => {}, buildProductJsonLd: () => ({}), buildStoreJsonLd: () => ({}), syncSiteVerificationMeta: () => {} },
+    '../utils/webVitals': { startWebVitalsObserver: () => {} }
+  });
+
+  const FakeChildren = () => null;
+  const elem = storeCtx.StoreProvider({ children: ReactActual.createElement(FakeChildren) });
+  ctxValue = elem.props.value;
+  assert.ok(ctxValue && typeof ctxValue.updateSettings === 'function');
+
+  const ok = await ctxValue.updateSettings({ store_phone: '01554055903' });
+  assert.equal(ok, true);
+  assert.equal(savedPayloads.length, 1);
+  assert.equal(savedPayloads[0].store_phone, '01554055903');
+
+  mockSaveOk = false;
+  const fail = await ctxValue.updateSettings({ store_phone: '01554826209' });
+  assert.equal(fail, false);
+});
