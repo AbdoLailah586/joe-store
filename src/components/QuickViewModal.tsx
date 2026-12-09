@@ -5,7 +5,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { canPurchaseProduct, productNotice, priceLabel } from '../utils/amazonEnricher';
 import { useProductInfo } from './useProductInfo';
 import { ProductSocialPostButtons } from './SocialIcons';
-import { normalizeProductImage } from '../utils/imageUrl';
+import { normalizeProductImage, getOptimizedImageUrl, getImageFallbackUrl } from '../utils/imageUrl';
 import { ProductWatermark } from './ProductWatermark';
 
 export const QuickViewModal: React.FC = () => {
@@ -94,7 +94,10 @@ export const QuickViewModal: React.FC = () => {
         {/* Product Images Side */}
         <div className="md:w-1/2 p-6 bg-slate-100/60 flex flex-col items-center justify-between border-b md:border-b-0 md:border-l border-slate-200">
           <div className="w-full aspect-square rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 mb-4 relative group">
-            {product.images.map((img, idx) => (
+            {product.images.map((img, idx) => {
+              const n = product.images.length;
+              const shouldRenderImg = idx === selectedImage || idx === (selectedImage + 1) % n || idx === (selectedImage - 1 + n) % n;
+              return (
               <div
                 key={`${product.id}-qv-${idx}`}
                 className={`absolute inset-0 flex items-center justify-center p-3 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -105,16 +108,23 @@ export const QuickViewModal: React.FC = () => {
                       : 'opacity-0 scale-95 translate-x-4 pointer-events-none z-0'
                 }`}
               >
-                <img
-                  src={normalizeProductImage(img)}
-                  onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/product-placeholder.svg'; }}
-                  alt={selectedImage === idx ? product.name_ar : ''}
-                  decoding="async"
-                  draggable={false}
-                  className="w-full h-full object-contain mix-blend-multiply"
-                />
+                {shouldRenderImg && (
+                  <img
+                    src={getOptimizedImageUrl(img, 'detail')}
+                    onError={event => {
+                      const next = getImageFallbackUrl(event.currentTarget.src, img);
+                      if (next === '/product-placeholder.svg') event.currentTarget.onerror = null;
+                      event.currentTarget.src = next;
+                    }}
+                    alt={selectedImage === idx ? product.name_ar : ''}
+                    loading={idx === selectedImage ? 'eager' : 'lazy'}
+                    decoding="async"
+                    draggable={false}
+                    className="w-full h-full object-contain mix-blend-multiply"
+                  />
+                )}
               </div>
-            ))}
+            );})}
             <ProductWatermark size="md" />
             {product.images.length > 1 && (
               <>
@@ -155,7 +165,7 @@ export const QuickViewModal: React.FC = () => {
                     selectedImage === i ? 'border-amber-400 scale-105' : 'border-transparent opacity-60 hover:opacity-100'
                   }`}
                 >
-                  <img src={normalizeProductImage(img)} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                  <img src={getOptimizedImageUrl(img, 'thumb')} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                 </button>
               ))}
             </div>

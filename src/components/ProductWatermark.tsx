@@ -27,8 +27,14 @@ export const ProductWatermark: React.FC<ProductWatermarkProps> = ({
       className={`pointer-events-none select-none absolute z-[3] flex items-center justify-center rounded-lg bg-white/55 backdrop-blur-[1px] p-0.5 shadow-xs ${SIZE_CLASSES[size]} ${className}`}
     >
       <img
-        src="/logo-watermark.png?v=2"
+        src="/logo-watermark-sm.webp?v=2"
+        onError={(e) => {
+          e.currentTarget.onerror = null;
+          e.currentTarget.src = '/logo-watermark.png?v=2';
+        }}
         alt=""
+        width={36}
+        height={38}
         draggable={false}
         loading="lazy"
         decoding="async"

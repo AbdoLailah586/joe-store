@@ -814,8 +814,8 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
           ) : (
             <div className="space-y-8">
               <div className="joe-catalog-products grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
-                {displayedProducts.map((product) => (
-                  <ProductCard key={product.id} product={product} />
+                {displayedProducts.map((product, idx) => (
+                  <ProductCard key={product.id} product={product} priority={idx < 4} />
                 ))}
               </div>
 

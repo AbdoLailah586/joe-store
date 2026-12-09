@@ -35,6 +35,7 @@ import { SpotlightCard } from "../components/motion/SpotlightCard";
 import { AnimateStorefront } from "../components/motion/AnimateStorefront";
 import { useDetails } from "../components/DetailsDialog";
 import { readStoredArray, writeStoredJson } from "../utils/browserStorage";
+import { getOptimizedImageUrl, getImageFallbackUrl } from "../utils/imageUrl";
 import { sortCatalogProducts } from "../utils/productSorting";
 import {
   CHARGING_SUBSECTIONS,
@@ -474,14 +475,15 @@ export const Home: React.FC = () => {
                       className="relative w-full cursor-pointer group overflow-hidden flex items-center justify-center select-none bg-slate-950 min-h-[180px] xs:min-h-[220px] sm:min-h-[300px] md:min-h-[380px]"
                     >
                       <img
-                        src={slide.image}
+                        src={getOptimizedImageUrl(slide.image, "hero")}
                         alt={ar ? slide.title_ar : slide.title_en}
                         loading={idx === 0 ? "eager" : "lazy"}
-                        fetchPriority={isActive ? "high" : "auto"}
+                        {...(isActive ? ({ fetchpriority: "high" } as Record<string, string>) : {})}
                         decoding="async"
                         onError={(e) => {
-                          e.currentTarget.onerror = null;
-                          e.currentTarget.src = "/product-placeholder.svg";
+                          const next = getImageFallbackUrl(e.currentTarget.src, slide.image);
+                          if (next === "/product-placeholder.svg") e.currentTarget.onerror = null;
+                          e.currentTarget.src = next;
                         }}
                         className="w-full h-auto max-h-[260px] xs:max-h-[320px] sm:max-h-[420px] md:max-h-[480px] object-cover sm:object-contain mx-auto transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.015]"
                       />
@@ -557,14 +559,15 @@ export const Home: React.FC = () => {
                           className="relative group cursor-pointer focus:outline-none flex items-center justify-center p-1 sm:p-2"
                         >
                           <img
-                            src={slide.image}
+                            src={getOptimizedImageUrl(slide.image, "hero")}
                             alt={ar ? slide.title_ar : slide.title_en}
                             loading={idx === 0 ? "eager" : "lazy"}
-                            fetchPriority={isActive ? "high" : "auto"}
+                            {...(isActive ? ({ fetchpriority: "high" } as Record<string, string>) : {})}
                             decoding="async"
                             onError={(e) => {
-                              e.currentTarget.onerror = null;
-                              e.currentTarget.src = "/product-placeholder.svg";
+                              const next = getImageFallbackUrl(e.currentTarget.src, slide.image);
+                              if (next === "/product-placeholder.svg") e.currentTarget.onerror = null;
+                              e.currentTarget.src = next;
                             }}
                             className={`max-h-[160px] xs:max-h-[190px] sm:max-h-[270px] md:max-h-[360px] w-auto object-contain transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] drop-shadow-md ${
                               isActive ? "joe-hero-float scale-100 group-hover:scale-105" : "scale-95"
@@ -736,11 +739,15 @@ export const Home: React.FC = () => {
                 >
                   <div className="joe-category-circle-img">
                     <img
-                      src={image}
+                      src={getOptimizedImageUrl(image, "thumb")}
                       alt={ar ? title : en}
+                      width={72}
+                      height={72}
+                      decoding="async"
                       onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        e.currentTarget.src = "/product-placeholder.svg";
+                        const next = getImageFallbackUrl(e.currentTarget.src, image);
+                        if (next === "/product-placeholder.svg") e.currentTarget.onerror = null;
+                        e.currentTarget.src = next;
                       }}
                       className="w-full h-full object-contain p-1.5 group-hover:scale-110 transition-transform duration-300"
                       loading="lazy"
@@ -800,8 +807,16 @@ export const Home: React.FC = () => {
                   className="group/sub flex items-center gap-2.5 p-2 rounded-2xl bg-white border border-slate-200/90 hover:border-amber-400 hover:bg-amber-50/40 text-start transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm"
                 >
                   <img
-                    src={sub.image}
+                    src={getOptimizedImageUrl(sub.image, "thumb")}
                     alt={ar ? sub.ar : sub.en}
+                    width={40}
+                    height={40}
+                    decoding="async"
+                    onError={(e) => {
+                      const next = getImageFallbackUrl(e.currentTarget.src, sub.image);
+                      if (next === "/product-placeholder.svg") e.currentTarget.onerror = null;
+                      e.currentTarget.src = next;
+                    }}
                     className="w-10 h-10 rounded-xl object-contain bg-slate-50 p-0.5 shrink-0 border border-slate-100 group-hover/sub:scale-105 transition-transform"
                     loading="lazy"
                   />
@@ -853,8 +868,16 @@ export const Home: React.FC = () => {
                   className="group/sub flex items-center gap-2.5 p-2 rounded-2xl bg-white border border-slate-200/90 hover:border-amber-400 hover:bg-amber-50/40 text-start transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm"
                 >
                   <img
-                    src={sub.image}
+                    src={getOptimizedImageUrl(sub.image, "thumb")}
                     alt={ar ? sub.ar : sub.en}
+                    width={40}
+                    height={40}
+                    decoding="async"
+                    onError={(e) => {
+                      const next = getImageFallbackUrl(e.currentTarget.src, sub.image);
+                      if (next === "/product-placeholder.svg") e.currentTarget.onerror = null;
+                      e.currentTarget.src = next;
+                    }}
                     className="w-10 h-10 rounded-xl object-contain bg-slate-50 p-0.5 shrink-0 border border-slate-100 group-hover/sub:scale-105 transition-transform"
                     loading="lazy"
                   />
@@ -946,8 +969,8 @@ export const Home: React.FC = () => {
 
           {/* Guaranteed 2 products per row on mobile (grid-cols-2) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-4 md:gap-6">
-            {offers.map((product) => (
-              <ProductCard key={product.id} product={product} />
+            {offers.map((product, idx) => (
+              <ProductCard key={product.id} product={product} priority={idx < 4} />
             ))}
           </div>
         </section>
@@ -1011,8 +1034,8 @@ export const Home: React.FC = () => {
           <ProductGridSkeleton count={8} />
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-4 md:gap-6">
-            {featured.map((product) => (
-              <ProductCard key={product.id} product={product} />
+            {featured.map((product, idx) => (
+              <ProductCard key={product.id} product={product} priority={offers.length === 0 && idx < 4} />
             ))}
           </div>
         )}

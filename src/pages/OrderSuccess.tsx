@@ -1,5 +1,5 @@
 import { formatDeliveryAddress } from '../utils/deliveryAddress';
-import { normalizeProductImage } from '../utils/imageUrl';
+import { getOptimizedImageUrl, getImageFallbackUrl } from '../utils/imageUrl';
 import React from 'react';
 import {
   CheckCircle,
@@ -213,7 +213,12 @@ export const OrderSuccess: React.FC = () => {
             <div key={idx} className="pt-2 flex items-center justify-between gap-4 text-xs">
               <div className="flex items-center gap-3">
                 <img
-                  src={normalizeProductImage(item.product.images[0])}
+                  src={getOptimizedImageUrl(item.product.images[0], 'thumb')}
+                  onError={e => {
+                    const next = getImageFallbackUrl(e.currentTarget.src, item.product.images[0]);
+                    if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
+                    e.currentTarget.src = next;
+                  }}
                   alt=""
                   loading="lazy"
                   decoding="async"

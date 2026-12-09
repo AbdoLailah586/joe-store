@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { AnimateStorefront } from '../components/motion/AnimateStorefront';
-import { normalizeProductImage } from '../utils/imageUrl';
+import { normalizeProductImage, getOptimizedImageUrl, getImageFallbackUrl, compressImageFile } from '../utils/imageUrl';
 import { validateImageFile } from '../utils/fileValidation';
 import { ProductDetailsSkeleton } from '../components/Skeletons';
 import {
@@ -412,7 +412,7 @@ export const ProductDetails: React.FC = () => {
   };
 
   // Image upload handler for customer review (max 3 images)
-  const handleReviewImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleReviewImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || !files.length) return;
     const currentCount = reviewImages.length;
@@ -422,40 +422,19 @@ export const ProductDetails: React.FC = () => {
       return;
     }
     const toProcess = Array.from(files).slice(0, remaining);
-    toProcess.forEach(file => {
+    for (const file of toProcess) {
       const check = validateImageFile(file);
       if (!check.valid) {
         alert(check.error);
-        return;
+        continue;
       }
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const maxDim = 800;
-          let w = img.width;
-          let h = img.height;
-          if (w > maxDim || h > maxDim) {
-            if (w > h) {
-              h = Math.round((h * maxDim) / w);
-              w = maxDim;
-            } else {
-              w = Math.round((w * maxDim) / h);
-              h = maxDim;
-            }
-          }
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx?.drawImage(img, 0, 0, w, h);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-          setReviewImages(prev => prev.length < 3 ? [...prev, dataUrl] : prev);
-        };
-        img.src = event.target?.result as string;
-      };
-      reader.readAsDataURL(file);
-    });
+      try {
+        const dataUrl = await compressImageFile(file, 800, 0.78);
+        setReviewImages(prev => prev.length < 3 ? [...prev, dataUrl] : prev);
+      } catch {
+        alert('تعذر معالجة صورة التقييم.');
+      }
+    }
     e.target.value = '';
   };
 
@@ -590,7 +569,18 @@ export const ProductDetails: React.FC = () => {
                         : 'border-slate-200 opacity-70 hover:opacity-100 hover:border-slate-500'
                     }`}
                   >
-                    <img src={normalizeProductImage(img)} alt="" className="w-full h-full object-cover" />
+                    <img
+                      src={getOptimizedImageUrl(img, 'thumb')}
+                      onError={e => {
+                        const next = getImageFallbackUrl(e.currentTarget.src, img);
+                        if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
+                        e.currentTarget.src = next;
+                      }}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover"
+                    />
                   </button>
                 ))}
               </div>
@@ -608,7 +598,10 @@ export const ProductDetails: React.FC = () => {
                   onClick={() => setLightboxOpen(true)}
                   className="joe-detail-gallery aspect-square w-full rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 relative cursor-crosshair group select-none shadow-xl touch-pan-y"
                 >
-                  {product.images.map((img, idx) => (
+                  {product.images.map((img, idx) => {
+                    const n = product.images.length;
+                    const shouldRenderImg = idx === selectedImage || idx === (selectedImage + 1) % n || idx === (selectedImage - 1 + n) % n;
+                    return (
                     <div
                       key={`${product.id}-main-${idx}`}
                       className={`joe-gallery-slide absolute inset-0 flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -619,24 +612,33 @@ export const ProductDetails: React.FC = () => {
                             : 'opacity-0 scale-[0.96] translate-x-5 pointer-events-none z-0'
                       }`}
                     >
-                      <img
-                        src={normalizeProductImage(img)}
-                        onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/product-placeholder.svg'; }}
-                        alt={selectedImage === idx ? product.name_ar : ''}
-                        draggable={false}
-                        className={`w-full h-full object-contain p-4 mix-blend-multiply transition-transform duration-200 will-change-transform ${
-                          selectedImage === idx && isZooming ? 'scale-125' : 'scale-100'
-                        }`}
-                        style={
-                          selectedImage === idx && isZooming
-                            ? {
-                                transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
-                              }
-                            : undefined
-                        }
-                      />
+                      {shouldRenderImg && (
+                        <img
+                          src={getOptimizedImageUrl(img, 'detail')}
+                          onError={event => {
+                            const next = getImageFallbackUrl(event.currentTarget.src, img);
+                            if (next === '/product-placeholder.svg') event.currentTarget.onerror = null;
+                            event.currentTarget.src = next;
+                          }}
+                          alt={selectedImage === idx ? product.name_ar : ''}
+                          loading={idx === selectedImage ? 'eager' : 'lazy'}
+                          {...(idx === selectedImage ? ({ fetchpriority: 'high' } as Record<string, string>) : {})}
+                          decoding="async"
+                          draggable={false}
+                          className={`w-full h-full object-contain p-4 mix-blend-multiply transition-transform duration-200 will-change-transform ${
+                            selectedImage === idx && isZooming ? 'scale-125' : 'scale-100'
+                          }`}
+                          style={
+                            selectedImage === idx && isZooming
+                              ? {
+                                  transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
+                                }
+                              : undefined
+                          }
+                        />
+                      )}
                     </div>
-                  ))}
+                  );})}
                   <ProductWatermark size="lg" className="bottom-11 end-3" />
 
                   {/* Badges on Main Image */}
@@ -1322,7 +1324,14 @@ export const ProductDetails: React.FC = () => {
                       />
                     </label>
                     <img
-                      src={normalizeProductImage(product.images[0])}
+                      src={getOptimizedImageUrl(product.images[0], 'card')}
+                      loading="lazy"
+                      decoding="async"
+                      onError={e => {
+                        const next = getImageFallbackUrl(e.currentTarget.src, product.images[0]);
+                        if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
+                        e.currentTarget.src = next;
+                      }}
                       alt={product.name_ar}
                       className={`max-w-full max-h-28 sm:max-h-36 object-contain transition-opacity ${bundleSelected[product.id] ? 'opacity-100' : 'opacity-40'}`}
                     />
@@ -1355,7 +1364,14 @@ export const ProductDetails: React.FC = () => {
                           />
                         </label>
                         <img
-                          src={acc.images[0]}
+                          src={getOptimizedImageUrl(acc.images[0], 'card')}
+                          loading="lazy"
+                          decoding="async"
+                          onError={e => {
+                            const next = getImageFallbackUrl(e.currentTarget.src, acc.images[0]);
+                            if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
+                            e.currentTarget.src = next;
+                          }}
                           alt={acc.name_ar}
                           className={`max-w-full max-h-28 sm:max-h-36 object-contain transition-opacity ${bundleSelected[acc.id] ? 'opacity-100' : 'opacity-40'}`}
                         />
@@ -1456,9 +1472,18 @@ export const ProductDetails: React.FC = () => {
                     idx % 2 === 1 ? 'lg:col-span-6 lg:order-1' : 'lg:col-span-6 lg:order-2'
                   }`}>
                     <img
-                      src={feat.image_url}
+                      src={getOptimizedImageUrl(feat.image_url, 'detail')}
                       alt={feat.title}
-                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      loading="lazy"
+                      decoding="async"
+                      onError={(e) => {
+                        const next = getImageFallbackUrl(e.currentTarget.src, feat.image_url);
+                        if (next !== '/product-placeholder.svg' && e.currentTarget.src !== next) {
+                          e.currentTarget.src = next;
+                        } else {
+                          e.currentTarget.style.display = 'none';
+                        }
+                      }}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
@@ -1488,7 +1513,7 @@ export const ProductDetails: React.FC = () => {
                     <th className="p-4 text-center min-w-[180px] bg-amber-500/10 border-x border-amber-500/20">
                       <div className="space-y-2">
                         <div className="w-16 h-16 mx-auto rounded-lg overflow-hidden bg-slate-100 p-1">
-                          <img src={normalizeProductImage(product.images[0])} alt="" className="w-full h-full object-contain" />
+                          <img src={getOptimizedImageUrl(product.images[0], 'thumb')} loading="lazy" decoding="async" alt="" className="w-full h-full object-contain" />
                         </div>
                         <span className="text-amber-700 font-bold block truncate max-w-[160px]">{product.name_ar}</span>
                         <span className="px-2 py-0.5 rounded-full bg-amber-500 text-black font-extrabold text-[10px]">المنتج الحالي</span>
@@ -1500,7 +1525,7 @@ export const ProductDetails: React.FC = () => {
                       <th key={comp.id} className="p-4 text-center min-w-[180px]">
                         <div className="space-y-2">
                           <div className="w-16 h-16 mx-auto rounded-lg overflow-hidden bg-slate-100 p-1">
-                            <img src={comp.images[0]} alt="" className="w-full h-full object-contain" />
+                            <img src={getOptimizedImageUrl(comp.images[0], 'thumb')} loading="lazy" decoding="async" alt="" className="w-full h-full object-contain" />
                           </div>
                           <button
                             onClick={() => navigate('product', comp.id)}
@@ -1895,7 +1920,10 @@ export const ProductDetails: React.FC = () => {
 
           {/* Main big image with smooth transitions */}
           <div className="flex-1 flex items-center justify-center p-4 overflow-hidden relative group">
-            {product.images.map((img, idx) => (
+            {product.images.map((img, idx) => {
+              const n = product.images.length;
+              const shouldRenderImg = idx === selectedImage || idx === (selectedImage + 1) % n || idx === (selectedImage - 1 + n) % n;
+              return (
               <div
                 key={`${product.id}-lb-${idx}`}
                 className={`absolute inset-4 flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -1906,14 +1934,22 @@ export const ProductDetails: React.FC = () => {
                       : 'opacity-0 scale-95 translate-x-6 pointer-events-none z-0'
                 }`}
               >
-                <img
-                  src={normalizeProductImage(img)}
-                  alt=""
-                  draggable={false}
-                  className="max-h-[75vh] max-w-full object-contain drop-shadow-2xl"
-                />
+                {shouldRenderImg && (
+                  <img
+                    src={getOptimizedImageUrl(img, 'detail')}
+                    onError={e => {
+                      const next = getImageFallbackUrl(e.currentTarget.src, img);
+                      if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
+                      e.currentTarget.src = next;
+                    }}
+                    alt=""
+                    decoding="async"
+                    draggable={false}
+                    className="max-h-[75vh] max-w-full object-contain drop-shadow-2xl"
+                  />
+                )}
               </div>
-            ))}
+            );})}
             <ProductWatermark size="lg" className="bottom-6 end-6" />
             {product.images.length > 1 && (
               <>
@@ -1947,7 +1983,7 @@ export const ProductDetails: React.FC = () => {
                   selectedImage === idx ? 'border-amber-400 scale-105 shadow-glow-gold' : 'border-slate-200 opacity-50 hover:opacity-100'
                 }`}
               >
-                <img src={normalizeProductImage(img)} alt="" className="w-full h-full object-cover" />
+                <img src={getOptimizedImageUrl(img, 'thumb')} loading="lazy" decoding="async" alt="" className="w-full h-full object-cover" />
               </button>
             ))}
           </div>

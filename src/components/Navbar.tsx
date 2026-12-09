@@ -23,6 +23,7 @@ import { AccountMenu } from "./AccountMenu";
 import { JoeStoreLogo } from "./JoeStoreLogo";
 import { CategoryKey } from "../types";
 import { priceLabel } from "../utils/amazonEnricher";
+import { getOptimizedImageUrl, getImageFallbackUrl } from "../utils/imageUrl";
 
 export const Navbar: React.FC = () => {
   const {
@@ -231,14 +232,16 @@ export const Navbar: React.FC = () => {
                     }}
                   >
                     <img
-                      src={p.images[0] || "/product-placeholder.svg"}
+                      src={getOptimizedImageUrl(p.images[0], "thumb")}
                       alt=""
                       loading="lazy"
+                      decoding="async"
                       width={40}
                       height={40}
                       onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        e.currentTarget.src = "/product-placeholder.svg";
+                        const next = getImageFallbackUrl(e.currentTarget.src, p.images[0]);
+                        if (next === "/product-placeholder.svg") e.currentTarget.onerror = null;
+                        e.currentTarget.src = next;
                       }}
                     />
                     <span>

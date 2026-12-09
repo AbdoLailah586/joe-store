@@ -18,10 +18,10 @@ import {
   priceLabel,
 } from "../utils/amazonEnricher";
 import { useProductInfo } from "./useProductInfo";
-import { normalizeProductImage } from "../utils/imageUrl";
+import { normalizeProductImage, getOptimizedImageUrl, getImageFallbackUrl } from "../utils/imageUrl";
 import { ProductWatermark } from "./ProductWatermark";
 
-export const ProductCard: React.FC<{ product: Product }> = React.memo(({ product }) => {
+export const ProductCard: React.FC<{ product: Product; priority?: boolean }> = React.memo(({ product, priority = false }) => {
   const {
     addToCart,
     isInWishlist,
@@ -46,34 +46,50 @@ export const ProductCard: React.FC<{ product: Product }> = React.memo(({ product
     used_good: t("usedGood"),
     unknown: ar ? "الحالة تحتاج تأكيد" : "Confirm condition",
   }[product.condition];
-  const initialImg = normalizeProductImage(product.images?.[0]);
+  const rawInitial = product.images?.[0];
+  const initialImg = getOptimizedImageUrl(rawInitial, "card");
   const rawSecond = product.images?.[1] ? normalizeProductImage(product.images[1]) : null;
-  const secondaryImg = rawSecond && rawSecond !== initialImg && rawSecond !== "/product-placeholder.svg" ? rawSecond : null;
+  const secondaryImg = rawSecond && rawSecond !== normalizeProductImage(rawInitial) && rawSecond !== "/product-placeholder.svg"
+    ? getOptimizedImageUrl(rawSecond, "card")
+    : null;
   const [imgSrc, setImgSrc] = useState(initialImg);
   const [secondOk, setSecondOk] = useState(true);
-  const retryRef = useRef(0);
+  const [secondArmed, setSecondArmed] = useState(false);
+  const fallbackTriedRef = useRef(false);
 
   useEffect(() => {
-    setImgSrc(normalizeProductImage(product.images?.[0]));
+    setImgSrc(getOptimizedImageUrl(product.images?.[0], "card"));
     setSecondOk(true);
-    retryRef.current = 0;
+    setSecondArmed(false);
+    fallbackTriedRef.current = false;
   }, [product.images]);
 
   const handleImageError = () => {
-    if (retryRef.current < 2 && initialImg && initialImg !== "/product-placeholder.svg") {
-      retryRef.current += 1;
-      setTimeout(() => {
-        setImgSrc(`${initialImg}?v=${Date.now()}`);
-      }, 1000);
-    } else {
-      setImgSrc("/product-placeholder.svg");
+    if (!fallbackTriedRef.current) {
+      fallbackTriedRef.current = true;
+      const next = getImageFallbackUrl(imgSrc, rawInitial);
+      if (next !== imgSrc) {
+        setImgSrc(next);
+        return;
+      }
+    }
+    setImgSrc("/product-placeholder.svg");
+  };
+
+  const armSecondary = () => {
+    if (secondaryImg && secondOk && !secondArmed) {
+      setSecondArmed(true);
     }
   };
 
   const Arrow = isRTL ? ArrowUpLeft : ArrowUpRight;
   const hasSecondary = Boolean(secondaryImg && secondOk);
   return (
-    <article className={`joe-product-card group ${hasSecondary ? "is-multi-img" : ""}`}>
+    <article
+      onMouseEnter={armSecondary}
+      onFocus={armSecondary}
+      className={`joe-product-card group ${hasSecondary ? "is-multi-img" : ""}`}
+    >
       <div className="joe-product-media">
         <button
           className="joe-product-image block"
@@ -85,19 +101,29 @@ export const ProductCard: React.FC<{ product: Product }> = React.memo(({ product
               src={imgSrc}
               onError={handleImageError}
               alt={name}
-              loading="lazy"
+              loading={priority ? "eager" : "lazy"}
+              {...(priority ? ({ fetchpriority: "high" } as Record<string, string>) : {})}
+              decoding="async"
               width="400"
               height="400"
               className="joe-primary-img absolute inset-0 w-full h-full object-contain"
               draggable={false}
             />
-            {hasSecondary && (
+            {hasSecondary && secondArmed && (
               <img
                 src={secondaryImg!}
-                onError={() => setSecondOk(false)}
+                onError={(e) => {
+                  const fallback = getImageFallbackUrl(e.currentTarget.src, rawSecond);
+                  if (fallback !== "/product-placeholder.svg" && e.currentTarget.src !== fallback) {
+                    e.currentTarget.src = fallback;
+                  } else {
+                    setSecondOk(false);
+                  }
+                }}
                 alt=""
                 aria-hidden="true"
                 loading="lazy"
+                decoding="async"
                 width="400"
                 height="400"
                 draggable={false}

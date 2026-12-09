@@ -2,6 +2,8 @@
  * Utility functions for normalizing, sanitizing, and optimizing product image URLs.
  */
 
+export type ImageVariant = 'thumb' | 'card' | 'detail' | 'hero';
+
 export function normalizeProductImage(raw: string | undefined | null): string {
   if (!raw || typeof raw !== 'string') return '/product-placeholder.svg';
   let url = raw.trim();
@@ -29,10 +31,93 @@ export function normalizeProductImages(images: (string | undefined | null)[] | u
 }
 
 /**
- * Optimizes an uploaded image file on the client side:
- * Resizes large photos to maxDimension (default 1200px) and compresses to lightweight WebP/JPEG Data URL.
+ * Returns the fastest CDN-ready URL for a given display slot:
+ * - 'thumb' / 'card': 420px WebP thumbnail under /product-images/thumbs/
+ * - 'detail' / 'hero': 960px/1280px WebP under /product-images/opt/ (or native .webp)
+ * - Supported third-party CDNs (Shopify, Wix) receive explicit resize/WebP params.
  */
-export async function compressImageFile(file: File, maxDimension = 1200, quality = 0.85): Promise<string> {
+export function getOptimizedImageUrl(
+  raw: string | undefined | null,
+  variant: ImageVariant = 'card',
+): string {
+  const url = normalizeProductImage(raw);
+  if (
+    url === '/product-placeholder.svg' ||
+    url.startsWith('data:') ||
+    url.startsWith('blob:')
+  ) {
+    return url;
+  }
+
+  if (url.startsWith('/product-images/')) {
+    const rest = url.slice('/product-images/'.length);
+    const [cleanRel, query] = rest.split('?');
+    if (
+      !cleanRel ||
+      cleanRel.includes('/') ||
+      /\.svg$/i.test(cleanRel) ||
+      !/\.(jpe?g|png|webp|avif)$/i.test(cleanRel)
+    ) {
+      return url;
+    }
+    const suffix = query ? `?${query}` : '';
+    if (variant === 'thumb' || variant === 'card') {
+      return `/product-images/thumbs/${cleanRel}.webp${suffix}`;
+    }
+    if (/\.webp$/i.test(cleanRel)) {
+      return `/product-images/${cleanRel}${suffix}`;
+    }
+    return `/product-images/opt/${cleanRel}.webp${suffix}`;
+  }
+
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const parsed = new URL(url);
+      const targetWidth = variant === 'thumb' || variant === 'card' ? 420 : 960;
+      if (parsed.hostname === 'cdn.shopify.com') {
+        parsed.searchParams.set('width', String(targetWidth));
+        return parsed.toString();
+      }
+      if (
+        parsed.hostname === 'static.wixstatic.com' &&
+        parsed.pathname.startsWith('/media/') &&
+        !parsed.pathname.includes('/v1/')
+      ) {
+        const cleanPath = parsed.pathname.replace(/\/+$/, '');
+        parsed.pathname = `${cleanPath}/v1/fit/w_${targetWidth},h_${targetWidth},q_80/file.webp`;
+        return parsed.toString();
+      }
+    } catch {}
+  }
+
+  return url;
+}
+
+/**
+ * Resolves the next fallback URL when an optimized image fails to load:
+ * first tries the original normalized URL if different, then the SVG placeholder.
+ */
+export function getImageFallbackUrl(
+  currentSrc: string,
+  raw: string | undefined | null,
+): string {
+  const original = normalizeProductImage(raw);
+  if (
+    original &&
+    original !== '/product-placeholder.svg' &&
+    currentSrc !== original &&
+    !currentSrc.endsWith(original)
+  ) {
+    return original;
+  }
+  return '/product-placeholder.svg';
+}
+
+/**
+ * Optimizes an uploaded image file on the client side:
+ * Resizes large photos to maxDimension (default 1000px) and compresses to lightweight WebP Data URL.
+ */
+export async function compressImageFile(file: File, maxDimension = 1000, quality = 0.8): Promise<string> {
   return new Promise((resolve, reject) => {
     // If not in a browser environment or FileReader unavailable, fallback
     if (typeof window === 'undefined' || typeof FileReader === 'undefined') {
@@ -60,8 +145,13 @@ export async function compressImageFile(file: File, maxDimension = 1200, quality
       img.onload = () => {
         try {
           let { width, height } = img;
-          if (width <= maxDimension && height <= maxDimension && file.size < 300 * 1024) {
-            // Already small enough, keep as-is
+          if (
+            width <= maxDimension &&
+            height <= maxDimension &&
+            file.size < 45 * 1024 &&
+            file.type === 'image/webp'
+          ) {
+            // Already small optimized WebP
             resolve(dataUrl);
             return;
           }

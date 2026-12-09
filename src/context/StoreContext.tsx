@@ -364,18 +364,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     window.addEventListener('focus',retry);return()=>window.removeEventListener('focus',retry);
   },[isOfflineCatalog]);
 
+  const lastCatalogFetchRef = useRef<{ conn: number; includeHidden: boolean } | null>(null);
+
   // Only the complete public product projection is persisted for offline browsing.
   useEffect(() => {
-    if (sessionReady === false) return;
+    const canViewHiddenProducts = sessionReady !== false &&
+      ['products', 'scraped_catalog', 'inventory', 'quality', 'stocktake', 'reorder', 'labels', 'suppliers']
+        .some(section => accountSections.includes(section));
+    if (
+      lastCatalogFetchRef.current &&
+      lastCatalogFetchRef.current.conn === connectionVersion &&
+      lastCatalogFetchRef.current.includeHidden === canViewHiddenProducts
+    ) {
+      return;
+    }
+    lastCatalogFetchRef.current = { conn: connectionVersion, includeHidden: canViewHiddenProducts };
     let cancelled = false;
-    setIsCatalogLoading(true); setCatalogLoaded(false); setOrders([]); setActiveCarts([]);
+    setIsCatalogLoading(true); setCatalogLoaded(false);
     const offlineFallback=async()=>{
       const snapshot=await readOfflineCatalog();
       if(!cancelled){setProducts(snapshot?.products||[]);setCatalogSavedAt(snapshot?.savedAt);setIsOfflineCatalog(true)}
     };
-    // 1. Fetch public catalog via CDN-cacheable GET; staff with product access fetch live uncached rows via POST
-    const canViewHiddenProducts = ['products', 'scraped_catalog', 'inventory', 'quality', 'stocktake', 'reorder', 'labels', 'suppliers']
-      .some(section => accountSections.includes(section));
+    // 1. Fetch public catalog immediately in parallel with session check; staff with product access re-fetch uncached rows via POST
     const catalogRequest = deviceIsOnline()
       ? neonDb.getAllProducts({ includeHidden: canViewHiddenProducts })
       : Promise.reject(new Error('Offline'));
@@ -391,6 +401,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }).catch(offlineFallback).finally(() => { if (!cancelled) setIsCatalogLoading(false); });
 
+    return () => { cancelled = true; };
+  }, [sessionReady, accountAccessKey, connectionVersion]);
+
+  useEffect(() => {
+    if (sessionReady === false) return;
+    let cancelled = false;
+    setOrders([]); setActiveCarts([]);
     // 2. Fetch live orders from Neon only for signed-in users
     if(deviceIsOnline() && account) neonDb.getOrders().then(dbOrders => {
       if (!cancelled && dbOrders) {

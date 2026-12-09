@@ -49,21 +49,24 @@ export const JoeStoreLogo: React.FC<LogoProps> = ({
           <div className="absolute inset-0 bg-amber-500/20 blur-md rounded-2xl -z-10 group-hover:bg-amber-400/35 transition-all scale-110" />
         )}
 
-        <picture>
-          <source srcSet="/logo.svg?v=2" type="image/svg+xml" />
-          <source srcSet="/logo.webp?v=2" type="image/webp" />
-          <img
-            src="/logo.png?v=2"
-            alt="JOE STORE Logo"
-            className={`w-full h-full object-contain transition-all duration-300 select-none pointer-events-none ${
-              isOnYellow
-                ? 'drop-shadow-[0_2px_6px_rgba(251,191,36,0.45)]'
-                : 'drop-shadow-[0_3px_10px_rgba(217,119,6,0.3)]'
-            }`}
-            loading="eager"
-            decoding="async"
-          />
-        </picture>
+        <img
+          src={size === 'xl' ? '/logo.webp?v=2' : '/logo-sm.webp?v=2'}
+          onError={(e) => {
+            e.currentTarget.onerror = null;
+            e.currentTarget.src = '/logo.png?v=2';
+          }}
+          alt="JOE STORE Logo"
+          width={size === 'xl' ? 80 : 44}
+          height={size === 'xl' ? 88 : 48}
+          className={`w-full h-full object-contain transition-all duration-300 select-none pointer-events-none ${
+            isOnYellow
+              ? 'drop-shadow-[0_2px_6px_rgba(251,191,36,0.45)]'
+              : 'drop-shadow-[0_3px_10px_rgba(217,119,6,0.3)]'
+          }`}
+          loading="eager"
+          {...({ fetchpriority: "high" } as Record<string, string>)}
+          decoding="async"
+        />
       </div>
 
       {/* Typography side strictly in LTR & ALL-CAPS with Official Geometric Brand Font (Michroma) */}

@@ -108,8 +108,31 @@ function devApiPlugin(): Plugin {
   };
 }
 
+function slimSeedCatalogPlugin(): Plugin {
+  return {
+    name: 'slim-seed-catalog-plugin',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (
+        importer &&
+        source.endsWith('/data/seedProducts') &&
+        !source.includes('?fallback')
+      ) {
+        return '\0virtual:empty-seed-products';
+      }
+      return null;
+    },
+    load(id) {
+      if (id === '\0virtual:empty-seed-products') {
+        return 'export const initialProducts = [];';
+      }
+      return null;
+    }
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), devApiPlugin()],
+  plugins: [slimSeedCatalogPlugin(), react(), devApiPlugin()],
   server: {
     port: 5174,
     open: false,

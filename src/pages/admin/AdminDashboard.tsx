@@ -388,7 +388,7 @@ export const AdminDashboard: React.FC = () => {
       return;
     }
     try {
-      const compressed = await compressImageFile(file, 1400, 0.84);
+      const compressed = await compressImageFile(file, 1000, 0.8);
       callback(compressed);
     } catch {
       alert('تعذر قراءة أو ضغط ملف الصورة.');
@@ -606,7 +606,7 @@ export const AdminDashboard: React.FC = () => {
           setProductSaveError(check.error || 'ملف صورة غير مدعوم.');
           continue;
         }
-        const compressed = await compressImageFile(file, 1200, 0.85);
+        const compressed = await compressImageFile(file, 1000, 0.8);
         if (compressed) {
           newImages.push(compressed);
         }
