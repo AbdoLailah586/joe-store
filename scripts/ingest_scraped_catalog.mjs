@@ -11,7 +11,26 @@ if (!rawUrl) {
 const sql = neon(rawUrl);
 
 const SCRAPED_DIR = path.resolve('data/scraped_catalog');
-const SITES = ['hainoteko', 'elmaktabatech', 'anker', 'oraimo', 'zoka'];
+const DEFAULT_SITES = [
+  'hainoteko',
+  'elmaktabatech',
+  'anker',
+  'oraimo',
+  'zoka',
+  'amazon_eg',
+  'eloroby',
+  'etisal'
+];
+
+function resolveSelectedSites() {
+  const idx = process.argv.indexOf('--sites');
+  if (idx !== -1) {
+    const cliSites = process.argv.slice(idx + 1).filter(s => s && !s.startsWith('--'));
+    if (cliSites.length > 0) return cliSites;
+  }
+  return DEFAULT_SITES;
+}
+const SITES = resolveSelectedSites();
 
 const MATCH_STOP_WORDS = new Set([
   'original', 'brand', 'new', 'with', 'and', 'for', 'the', 'edition', 'pro', 'plus', 'max', 'mini',
@@ -71,7 +90,16 @@ function buildStoreIndex(storeRows) {
   });
 }
 
-const BRAND_GROUPS = { soundcore: 'anker', anker: 'anker', redmi: 'xiaomi', xiaomi: 'xiaomi' };
+const BRAND_GROUPS = {
+  soundcore: 'anker',
+  anker: 'anker',
+  eufy: 'anker',
+  nebula: 'anker',
+  hollyview: 'hollyview',
+  hollyland: 'hollyview',
+  redmi: 'xiaomi',
+  xiaomi: 'xiaomi'
+};
 function brandsCompatible(a, b) {
   if (!a || !b) return false;
   const ga = BRAND_GROUPS[a] || a;

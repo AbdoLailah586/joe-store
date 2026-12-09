@@ -436,7 +436,15 @@ export interface StoreSettings {
   deposit_settings?: DepositSettings;
 }
 
-export type ScrapedSourceSite = 'hainoteko' | 'elmaktabatech' | 'anker' | 'oraimo' | 'zoka';
+export type ScrapedSourceSite =
+  | 'hainoteko'
+  | 'elmaktabatech'
+  | 'anker'
+  | 'oraimo'
+  | 'zoka'
+  | 'amazon_eg'
+  | 'eloroby'
+  | 'etisal';
 export type ScrapedProductStatus = 'pending' | 'approved' | 'already_in_store' | 'ignored';
 
 export interface ScrapedProductVariant {

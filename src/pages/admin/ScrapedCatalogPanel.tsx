@@ -30,7 +30,10 @@ const SITE_META: Record<string, { label: string; domain: string; badgeClass: str
   elmaktabatech: { label: 'المكتبة تك', domain: 'elmaktabatech.com', badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-200' },
   anker: { label: 'Anker Official', domain: 'anker.com', badgeClass: 'bg-cyan-100 text-cyan-900 border-cyan-200' },
   oraimo: { label: 'Oraimo Egypt', domain: 'eg.oraimo.com', badgeClass: 'bg-lime-100 text-lime-900 border-lime-200' },
-  zoka: { label: 'Zoka Sounds', domain: 'zoka.co/collections/sounds', badgeClass: 'bg-violet-100 text-violet-900 border-violet-200' }
+  zoka: { label: 'Zoka Sounds', domain: 'zoka.co/collections/sounds', badgeClass: 'bg-violet-100 text-violet-900 border-violet-200' },
+  amazon_eg: { label: 'Amazon Egypt', domain: 'amazon.eg', badgeClass: 'bg-orange-100 text-orange-900 border-orange-200' },
+  eloroby: { label: 'Eloroby (W&O)', domain: 'eloroby.com', badgeClass: 'bg-rose-100 text-rose-900 border-rose-200' },
+  etisal: { label: 'اتصال ستور', domain: 'etisalstore.com', badgeClass: 'bg-indigo-100 text-indigo-900 border-indigo-200' }
 };
 
 const STATUS_LABELS: Record<string, { label: string; badgeClass: string }> = {
@@ -353,7 +356,7 @@ export const ScrapedCatalogPanel: React.FC = () => {
             <span>مخزن الويب سكرابينج (كتالوج التجهيز والاعتماد)</span>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            هنا جميع المنتجات المسحوبة من المواقع الخمسة بكامل صورها ومواصفاتها ومميزاتها والشركات والأقسام.{' '}
+            هنا جميع المنتجات المسحوبة من المصادر والمواقع المربوطة ({Object.keys(SITE_META).length}) بكامل صورها ومواصفاتها ومميزاتها والشركات والأقسام.{' '}
             <strong>لا يتم إدخال أي منتج إلى متجر جو ستور تلقائياً</strong> — يمكنك معاينة الصور الكاملة، ومطابقة الموجود لديك، أو الضغط على{' '}
             <span className="text-amber-800 font-bold">اعتماد وإضافة للمتجر</span> مع تحديد سعر البيع الخاص بك.
           </p>
@@ -387,7 +390,7 @@ export const ScrapedCatalogPanel: React.FC = () => {
       )}
 
       {/* Source Site Breakdown Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <button
           type="button"
           onClick={() => setSourceSite('all')}
@@ -397,7 +400,7 @@ export const ScrapedCatalogPanel: React.FC = () => {
               : 'bg-white border-slate-200 hover:border-slate-300'
           }`}
         >
-          <p className="text-[11px] font-bold text-slate-500">كل المواقع (5)</p>
+          <p className="text-[11px] font-bold text-slate-500">كل المواقع ({Object.keys(SITE_META).length})</p>
           <p className="text-2xl font-black text-slate-900 font-outfit mt-1">{summary.total}</p>
           <p className="text-[10px] text-slate-500 mt-1">
             متاح: {summary.by_status.pending || 0} • موجود: {summary.by_status.already_in_store || 0}
