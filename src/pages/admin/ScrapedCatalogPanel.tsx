@@ -32,7 +32,7 @@ const SITE_META: Record<string, { label: string; domain: string; badgeClass: str
   oraimo: { label: 'Oraimo Egypt', domain: 'eg.oraimo.com', badgeClass: 'bg-lime-100 text-lime-900 border-lime-200' },
   zoka: { label: 'Zoka Sounds', domain: 'zoka.co/collections/sounds', badgeClass: 'bg-violet-100 text-violet-900 border-violet-200' },
   amazon_eg: { label: 'Amazon Egypt', domain: 'amazon.eg', badgeClass: 'bg-orange-100 text-orange-900 border-orange-200' },
-  eloroby: { label: 'Eloroby (W&O)', domain: 'eloroby.com', badgeClass: 'bg-rose-100 text-rose-900 border-rose-200' },
+  eloroby: { label: 'إيلوروبي (Eloroby)', domain: 'eloroby.com', badgeClass: 'bg-rose-100 text-rose-900 border-rose-200' },
   etisal: { label: 'اتصال ستور', domain: 'etisalstore.com', badgeClass: 'bg-indigo-100 text-indigo-900 border-indigo-200' }
 };
 

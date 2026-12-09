@@ -67,6 +67,8 @@ BATCH2_BRANDS = [
     "Itel", "itel", "HMD", "Nokia", "Honor", "Huawei", "Samsung", "Apple",
     "Xiaomi", "Redmi", "OPPO", "Oppo", "Vivo", "Tecno", "Realme", "TCL",
     "Lenovo", "Amazfit", "Kospet", "Mibro", "Oraimo", "Baseus", "JBL",
+    "SODO", "Sodo", "Telzeal", "Choetech", "NeePho", "Green Lion", "GREEN LION",
+    "GREEN", "ONEMUST", "iQIBLA", "Scykei", "Kieslect", "Recci", "HOCO",
 ]
 
 AR_BRAND_NORMALIZE = {
@@ -121,8 +123,19 @@ AR_BRAND_NORMALIZE = {
     "بلوكاما": "Plokama",
     "هولي فيو": "HollyView",
     "هولي لاند": "Hollyland",
+    "hollyand": "Hollyland",
     "جوي روم": "JOYROOM",
     "هاينو تيكو": "Haino Teko",
+    "شوتيك": "Choetech",
+    "شويتك": "Choetech",
+    "سودو": "SODO",
+    "تيلزيل": "Telzeal",
+    "نيفو": "NeePho",
+    "نييفو": "NeePho",
+    "جرين ليون": "Green Lion",
+    "ون ماست": "ONEMUST",
+    "اي قبلة": "iQIBLA",
+    "أي قبلة": "iQIBLA",
 }
 
 
@@ -241,38 +254,70 @@ def save_site_json(site: str, items: list[dict]):
 
 
 # ==============================================================================
-# 1. ELOROBY (`eloroby`) - https://www.eloroby.com/brand/wo-gudhu
+# 1. ELOROBY (`eloroby`) - https://www.eloroby.com/brands
 # ==============================================================================
+ELOROBY_BRAND_SLUGS = [
+    ("W&O", "wo-gudhu"),
+    ("Anker", "anker-syc4y"),
+    ("JOYROOM", "joyroom-xkequ"),
+    ("JBL", "jbl-vyjoo"),
+    ("SODO", "sodo-iylzx"),
+    ("Oraimo", "oraimo-fmldy"),
+    ("Hollyland", "hollyand-qnd1f"),
+    ("Telzeal", "telzeal-pcs4f"),
+    ("Telzeal", "Telzeal-J5Nwi"),
+    ("Choetech", "choetech-dyqmy"),
+    ("NeePho", "NeePho-N3Mbn"),
+    ("Realme", "realme-exjzn"),
+    ("Green Lion", "GREEN-4id0p"),
+    ("Green Lion", "GREEN-LION-prHSa"),
+    ("ONEMUST", "ONEMUST-Nw39L"),
+    ("PLOKAMA", "PLOKAMA-k6C5P"),
+    ("Redmi", "Redmi-gJWNz"),
+    ("Infinix", "INFINIX-hKElW"),
+    ("iQIBLA", "iQIBLA-Pw2nZ"),
+]
+
+
 def scrape_eloroby() -> list[dict]:
-    print("\n=== [1] Scraping Eloroby (W&O brand) ===")
+    print(f"\n=== [1] Scraping Eloroby ({len(ELOROBY_BRAND_SLUGS)} brand listings) ===")
     sess = requests.Session()
     sess.headers.update({**BROWSER_HEADERS, "Accept-Language": "ar-EG,ar;q=0.9,en;q=0.8"})
 
-    product_urls: list[str] = []
-    next_url: str | None = "https://www.eloroby.com/brand/wo-gudhu"
-    visited_listing = set()
+    url_brand_map: dict[str, tuple[str, str]] = {}
+    for brand_label, slug in ELOROBY_BRAND_SLUGS:
+        brand_page_url = f"https://www.eloroby.com/brand/{slug}"
+        next_url: str | None = brand_page_url
+        visited_listing = set()
+        found_for_brand = 0
 
-    while next_url and next_url not in visited_listing:
-        visited_listing.add(next_url)
-        r = fetch_with_retry(sess, next_url, timeout=25)
-        if not r or r.status_code != 200:
-            break
-        soup = BeautifulSoup(r.text, "html.parser")
-        for a in soup.find_all("a", href=True):
-            full = urljoin("https://www.eloroby.com", a["href"])
-            if "/product/" in full and "/product/variant-price" not in full:
-                full_clean = full.split("#")[0]
-                if full_clean not in product_urls:
-                    product_urls.append(full_clean)
-        nxt = soup.select_one('a[rel="next"], .pagination a[aria-label*="Next"]')
-        next_url = urljoin("https://www.eloroby.com", nxt["href"]) if nxt and nxt.get("href") else None
+        while next_url and next_url not in visited_listing:
+            visited_listing.add(next_url)
+            r = fetch_with_retry(sess, next_url, timeout=25)
+            if not r or r.status_code != 200:
+                print(f"  [WARN] HTTP {r.status_code if r else 'ERR'} on {next_url}")
+                break
+            soup = BeautifulSoup(r.text, "html.parser")
+            for a in soup.find_all("a", href=True):
+                full = urljoin("https://www.eloroby.com", a["href"])
+                if "/product/" in full and "/product/variant-price" not in full:
+                    full_clean = full.split("#")[0]
+                    if full_clean not in url_brand_map:
+                        url_brand_map[full_clean] = (brand_label, brand_page_url)
+                        found_for_brand += 1
+            nxt = soup.select_one('a[rel="next"], .pagination a[aria-label*="Next"]')
+            next_url = urljoin("https://www.eloroby.com", nxt["href"]) if nxt and nxt.get("href") else None
+        print(f"  Brand '{brand_label}' ({slug}): +{found_for_brand} product URLs")
 
-    print(f"  Discovered {len(product_urls)} W&O product URLs on Eloroby")
+    product_items = list(url_brand_map.items())
+    print(f"  Total unique product URLs across selected Eloroby brands: {len(product_items)}")
     out: list[dict] = []
 
-    def fetch_one(url: str) -> dict | None:
+    def fetch_one(entry: tuple[str, tuple[str, str]]) -> dict | None:
+        url, (brand_hint, brand_page_url) = entry
         r = fetch_with_retry(sess, url, timeout=25)
         if not r or r.status_code != 200:
+            print(f"  [SKIP] HTTP {r.status_code if r else 'ERR'} on {url}")
             return None
         soup = BeautifulSoup(r.text, "html.parser")
 
@@ -291,8 +336,8 @@ def scrape_eloroby() -> list[dict]:
         title_ar = h_candidates[0] if h_candidates else og_title
         title_en = og_title or title_ar
 
-        brand_raw = meta_val("product:brand") or "W&O"
-        brand = normalize_brand(f"{title_en} {title_ar}", brand_raw, default_brand="W&O")
+        brand_raw = meta_val("product:brand") or brand_hint
+        brand = normalize_brand(f"{title_en} {title_ar}", brand_raw, [brand_hint], default_brand=brand_hint)
 
         price_str = meta_val("product:price:amount") or ""
         if not price_str:
@@ -328,8 +373,25 @@ def scrape_eloroby() -> list[dict]:
                 k, v = feat.split(":", 1)
                 specs.setdefault(k.strip(" :•-"), v.strip())
 
+        breadcrumbs = [
+            clean_text(li.get_text(" ", strip=True), 120)
+            for li in soup.select("ul.breadcrumb li a, .breadcrumb li a")
+            if clean_text(li.get_text(" ", strip=True), 120) and "الرئيسية" not in li.get_text()
+        ]
+        source_cats = list(dict.fromkeys([*breadcrumbs, brand]))
+
+        variants = []
+        for opt in soup.select("form#option-choice-form input[type='radio']"):
+            val = clean_text(opt.get("value") or "", 100)
+            if val and not val.startswith("#"):
+                variants.append({"title": val})
+        for col_sp in soup.select("form#option-choice-form span.aiz-megabox-elem[data-title], form#option-choice-form label[data-title]"):
+            ct = clean_text(col_sp.get("data-title") or "", 100)
+            if ct and not any(v.get("color") == ct for v in variants):
+                variants.append({"color": ct})
+
         slug = urlparse(url).path.rstrip("/").split("/")[-1]
-        suggested_cat = map_batch2_category(f"{title_en} {title_ar}", ["W&O", "Smart Watch"], url)
+        suggested_cat = map_batch2_category(f"{title_en} {title_ar}", source_cats, url)
 
         return {
             "id": make_id("eloroby", slug or url),
@@ -342,8 +404,8 @@ def scrape_eloroby() -> list[dict]:
             "name_ar": title_ar[:350],
             "name_en": title_en[:350],
             "brand": brand,
-            "source_category": "W&O Smart Watches",
-            "source_categories": ["W&O"],
+            "source_category": " > ".join(source_cats)[:480],
+            "source_categories": source_cats[:10],
             "suggested_category": suggested_cat,
             "source_price": source_price,
             "source_currency": "EGP",
@@ -353,15 +415,18 @@ def scrape_eloroby() -> list[dict]:
             "description_en": clean_text(meta_val("og:description"), 4000) or title_en,
             "features": features[:35],
             "specs": specs,
-            "variants": [],
-            "extra_data": {"brand_page": "https://www.eloroby.com/brand/wo-gudhu"},
+            "variants": variants[:30],
+            "extra_data": {"brand_page": brand_page_url, "brand_hint": brand_hint},
         }
 
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        for res in ex.map(fetch_one, product_urls):
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        done = 0
+        for res in ex.map(fetch_one, product_items):
+            done += 1
             if res:
                 out.append(res)
-                print(f"  [eloroby] {res['name_en'][:45]} | imgs={len(res['images'])} | price={res['source_price']}")
+            if done % 25 == 0 or done == len(product_items):
+                print(f"  Fetched Eloroby products: {done}/{len(product_items)} (saved={len(out)})")
 
     save_site_json("eloroby", out)
     return out
