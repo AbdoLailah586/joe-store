@@ -26,6 +26,11 @@ import {
   createGatewayCheckoutSession,
   resolveRequestOrigin
 } from '../server/paymentGateway.js';
+import {
+  BOT_SHIELD_HEADERS,
+  buildBotChallengeJson,
+  classifyIncomingBot
+} from '../lib/botShield.js';
 
 const fail = (status: number, message: string, code?: string) => Object.assign(new Error(message), {status, code});
 const forbidden = () => fail(403,'هذا الإجراء غير متاح ضمن صلاحيات حسابك.');
@@ -330,6 +335,23 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
   }
   if(method==='getProducts') {
     const params={...(args[0]||{})},privileged=hasAny(user,productSections);
+    if(!privileged) {
+      const ip = extractClientIp(req);
+      if (ip && ip !== 'unknown') {
+        const rl = await checkRateLimit(sql, {
+          key: `catalog:${ip}`,
+          maxHits: 45,
+          windowSeconds: 60,
+          blockSeconds: 300
+        });
+        if (!rl.allowed) {
+          throw Object.assign(
+            fail(429, 'تم رصد طلبات سريعة متكررة على الكتالوج. انتظر قليلاً ثم أعد المحاولة (BOT_CHECK_DETECTED).'),
+            { code: 'BOT_CHECK_DETECTED', retryAfterSeconds: rl.retryAfterSeconds }
+          );
+        }
+      }
+    }
     params.includeHidden=privileged&&params.includeHidden===true;
     params.limit=Math.max(1,Math.min(300,Number(params.limit)||50));params.offset=Math.max(0,Number(params.offset)||0);
     const result=await store.getProducts(params);
@@ -1255,6 +1277,18 @@ export default async function handler(req:any,res:any,deps?:any) {
     parsedPostBody &&
     (parsedPostBody.method === 'getPendingPrintOrders' || parsedPostBody.method === 'markOrderPrinted')
   );
+  for (const [hk, hv] of Object.entries(BOT_SHIELD_HEADERS)) {
+    res.setHeader(hk, hv);
+  }
+  const incomingUa = String(req.headers?.['user-agent'] || '').trim();
+  const secFetchMode = String(req.headers?.['sec-fetch-mode'] || '').toLowerCase();
+  if (!isPrintAgentPost && ((incomingUa && classifyIncomingBot(incomingUa).blocked) || secFetchMode === 'navigate')) {
+    const challenge = buildBotChallengeJson(
+      secFetchMode === 'navigate' ? 'direct_api_navigation_blocked' : 'bot_user_agent',
+      403
+    );
+    return res.status(challenge.status).json(challenge.body);
+  }
   if(!sameOrigin(req) && !isPrintAgentPost) return res.status(403).json({error:'الطلب يجب أن يأتي من المتجر نفسه.'});
   if(req.method==='GET') {
     const parsed=parsePublicGetRequest(req.url);
@@ -1272,6 +1306,7 @@ export default async function handler(req:any,res:any,deps?:any) {
       return res.status(200).json({result:result??null});
     } catch(error:any) {
       res.setHeader('Cache-Control','no-store');
+      if (error.status === 429 && error.retryAfterSeconds) res.setHeader('Retry-After', String(error.retryAfterSeconds));
       console.error('[store]',error.status||500,error.code||error.message?.slice(0,100));
       return res.status(error.status||500).json({error:error.status?error.message:'تعذر تنفيذ الطلب في الخادم. حاول مرة أخرى.',code:error.status?error.code:undefined});
     }
@@ -1286,6 +1321,7 @@ export default async function handler(req:any,res:any,deps?:any) {
     if (elapsed > 2000) console.warn(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', event: 'slow_post', method: body?.method, elapsedMs: elapsed }));
     return res.status(200).json({result: out});
   } catch(error:any) {
+    if (error.status === 429 && error.retryAfterSeconds) res.setHeader('Retry-After', String(error.retryAfterSeconds));
     console.error('[store]',error.status||500,error.code||error.message?.slice(0,100));
     return res.status(error.status||500).json({error:error.status?error.message:'تعذر تنفيذ الطلب في الخادم. حاول مرة أخرى.',code:error.status?error.code:undefined});
   }

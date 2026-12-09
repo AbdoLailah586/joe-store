@@ -2,8 +2,39 @@
 import { decodeDeliveryNotes, encodeDeliveryNotes, formatDeliveryAddress } from '../utils/deliveryAddress';
 import { Product, Order, CategoryKey, OrderStatus, PaymentMethod, PaymentStatus, ScrapedCatalogResponse } from '../types';
 
+function buildBrowserProofHeaders(): Record<string, string> {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return {};
+  let nonce = '';
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(2);
+      crypto.getRandomValues(buf);
+      nonce = (buf[0].toString(36) + buf[1].toString(36)).slice(0, 10);
+    }
+  } catch {}
+  if (!nonce) nonce = Math.random().toString(36).slice(2, 12) || 'webclient1';
+  const cleanNonce = nonce.replace(/[^a-z0-9]/gi, '').slice(0, 16);
+  const input = `joestore-guard-2026:${String(navigator.userAgent || '').slice(0, 48)}:${cleanNonce}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  const sig = (hash >>> 0).toString(16).padStart(8, '0');
+  return {
+    'X-Requested-With': 'XMLHttpRequest',
+    'X-Joe-Client': 'storefront-web',
+    'X-Joe-Proof': `${cleanNonce}.${sig}`
+  };
+}
+
 async function callStore(method: string, args: any[] = []) {
-  const response = await fetch('/api/store', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({method,args}) });
+  const response = await fetch('/api/store', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...buildBrowserProofHeaders() },
+    body: JSON.stringify({ method, args })
+  });
   const data = await response.json();
   if (!response.ok) throw Object.assign(new Error(data.error || 'تعذر تنفيذ الطلب. راجع صلاحية حسابك.'),{code:data.code});
   return data.result;
@@ -14,7 +45,11 @@ async function callPublicStoreGet(method: string, query: Record<string, string |
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== '') searchParams.set(key, String(value));
   }
-  const response = await fetch(`/api/store?${searchParams.toString()}`, { method: 'GET', credentials: 'same-origin' });
+  const proofHeaders = buildBrowserProofHeaders();
+  const init: RequestInit = Object.keys(proofHeaders).length
+    ? { method: 'GET', credentials: 'same-origin', headers: proofHeaders }
+    : { method: 'GET', credentials: 'same-origin' };
+  const response = await fetch(`/api/store?${searchParams.toString()}`, init);
   const data = await response.json();
   if (!response.ok) throw Object.assign(new Error(data.error || 'تعذر تنفيذ الطلب. راجع صلاحية حسابك.'),{code:data.code});
   return data.result;

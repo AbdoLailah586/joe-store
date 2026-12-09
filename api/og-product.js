@@ -1,5 +1,13 @@
 import { neon } from '@neondatabase/serverless';
 import { handleSitemap, handleMetaFeed } from '../server/feeds.js';
+import { currentUser, sessionToken } from '../lib/session.js';
+import { isFullAdmin, canAccessSection } from '../lib/access.js';
+import {
+  BOT_SHIELD_HEADERS,
+  buildBotChallengeHtml,
+  classifyIncomingBot,
+  isAllowedCatalogFeedCrawler
+} from '../lib/botShield.js';
 
 // Instant in-memory fallback for key products to ensure 0ms latency and high reliability
 const FALLBACK_PRODUCTS = {
@@ -33,8 +41,34 @@ function escapeHtml(str) {
 export default async function handler(req, res) {
   const reqUrl = new URL(req.url || '/api/og-product', 'http://localhost');
   const kind = String(req.query?.kind || reqUrl.searchParams.get('kind') || '').trim().toLowerCase();
+  const ua = String(req.headers?.['user-agent'] || '');
+
+  for (const [hk, hv] of Object.entries(BOT_SHIELD_HEADERS)) {
+    res.setHeader(hk, hv);
+  }
+
+  const bot = ua ? classifyIncomingBot(ua) : { allowedBot: false, blocked: false, reason: null };
+  if (bot.blocked) {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet, noai, noimageai');
+    return res.status(403).send(buildBotChallengeHtml(bot.reason || 'bot_blocked', reqUrl.pathname));
+  }
+
   if (kind === 'sitemap') return handleSitemap(req, res);
-  if (kind === 'feed') return handleMetaFeed(req, res);
+  if (kind === 'feed') {
+    if (!isAllowedCatalogFeedCrawler(ua)) {
+      const hasToken = Boolean(sessionToken(req));
+      const user = hasToken ? await currentUser(req).catch(() => null) : null;
+      const canReadFeed = Boolean(user && (isFullAdmin(user) || canAccessSection(user, 'products') || canAccessSection(user, 'overview')));
+      if (!canReadFeed) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store, private');
+        return res.status(403).send(buildBotChallengeHtml('catalog_feed_restricted', reqUrl.pathname));
+      }
+    }
+    return handleMetaFeed(req, res);
+  }
 
   const { id } = req.query || {};
   const productId = (id || reqUrl.searchParams.get('id') || '').trim();
@@ -67,9 +101,8 @@ export default async function handler(req, res) {
     }
   }
 
-  // Detect whether request is from a social crawler (WhatsApp, Facebook, Instagram, TikTok, Twitter, Telegram, etc.)
-  const userAgent = req.headers['user-agent'] || '';
-  const isCrawler = /whatsapp|facebookexternalhit|facebot|instagram|tiktok|twitterbot|telegrambot|linkedinbot|slackbot|discordbot|applebot|bingbot|pinterest|google-structured-data-testing-tool/i.test(userAgent);
+  // Detect verified search & social crawlers using shared botShield helper
+  const isCrawler = bot.allowedBot;
 
   // If a regular user/browser directly requested /api/og-product?id=..., redirect them to the real product page
   if (!isCrawler && req.url && req.url.startsWith('/api/')) {
@@ -151,6 +184,13 @@ export default async function handler(req, res) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(desc)}">
+  <meta name="robots" content="index, follow, noai, noimageai">
+  <meta name="GPTBot" content="noindex, nofollow, noarchive, nosnippet, noai, noimageai">
+  <meta name="ClaudeBot" content="noindex, nofollow, noarchive, nosnippet, noai, noimageai">
+  <meta name="CCBot" content="noindex, nofollow, noarchive, nosnippet">
+  <meta name="Google-Extended" content="noindex, nofollow, noai, noimageai">
+  <meta name="tdm-reservation" content="1">
+  <meta name="ai-content-declaration" content="no-training, no-scraping, no-automated-harvesting">
 
   <!-- Open Graph / WhatsApp / Facebook / Telegram -->
   <meta property="og:type" content="product">
