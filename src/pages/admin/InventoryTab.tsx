@@ -275,9 +275,12 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                         </button>
 
                         <button
-                          onClick={() => {
+                          onClick={async () => {
                             if (confirm(`هل أنت متأكد من حذف المنتج: ${p.name_ar}؟`)) {
-                              deleteProduct(p.id);
+                              const ok = await deleteProduct(p.id);
+                              if (!ok) {
+                                alert('تعذر حذف المنتج من قاعدة البيانات. يرجى التأكد من اتصالك وصلاحياتك والمحاولة مرة أخرى.');
+                              }
                             }
                           }}
                           className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/25 text-rose-700 transition-colors"

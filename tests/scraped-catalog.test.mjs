@@ -242,6 +242,62 @@ test('api/store enforces scraped_catalog RBAC and strips unsafe image URLs on ap
   assert.equal(capturedApproveArgs[2].id, 'staff-s');
 });
 
+test('deleteProduct removes row from Postgres products, resets scraped links, logs audit, and enforces products RBAC', async () => {
+  const { sql, calls, queue } = mockSql();
+  const { neonDb } = loadStore(sql);
+
+  queue.push([{ id: 'prod-del-1', name_ar: 'شاحن محذوف', name_en: 'Deleted Charger', brand: 'Anker', category: 'chargers', price: 450 }]);
+  const ok = await neonDb.deleteProduct('prod-del-1', { id: 'adm-1', name: 'Admin' });
+  assert.equal(ok, true);
+  assert.ok(calls.some(c => c.query.includes('DELETE FROM products WHERE id =') && c.params.includes('prod-del-1')));
+  assert.ok(calls.some(c => c.query.includes('UPDATE scraped_products') && c.params.includes('prod-del-1')));
+  assert.ok(calls.some(c => c.query.includes('INSERT INTO audit_log') && c.params.includes('PRODUCT_DELETED')));
+
+  const address = compile('src/utils/deliveryAddress.ts');
+  const monMock = { fetchWithTimeout: fetch, logStructured() {}, recordOperationalAlert: async () => {} };
+  const pricing = compile('server/pricing.ts', { '../src/data/governorates.js': { egyptianGovernorates: [], findAddressGovernorate: () => null }, '../src/utils/deliveryAddress.js': address });
+  const rateMock = { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} };
+  const gw = compile('server/paymentGateway.ts', { './whatsappCrm.js': { buildServerOrderWhatsAppMessage: () => '', dispatchWhatsAppViaCrm: async () => ({}), resolveCrmConfig: () => ({ configured: false }) }, './monitoring.js': monMock, './metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) } });
+
+  let capturedDelete = null;
+  const mockStore = {
+    deleteProduct: async (...args) => { capturedDelete = args; return true; }
+  };
+  const { execute } = compile('api/store.ts', {
+    '../server/store.js': { neonDb: mockStore, mapRowToOrder: r => r, logAudit: async () => {} },
+    '../server/whatsappCrm.js': { buildServerOrderWhatsAppMessage: () => '', dispatchWhatsAppViaCrm: async () => ({}), resolveCrmConfig: () => ({ configured: false }) },
+    '../server/paymentGateway.js': gw,
+    '../server/monitoring.js': monMock,
+    '../server/pricing.js': pricing,
+    '../server/rateLimit.js': rateMock,
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': {},
+    '../lib/totp.js': totp,
+    '../lib/session.js': { database: () => ({}), currentUser: () => null, passwordMatches, passwordHash, pendingSecondFactor: async () => null, issueSession: async () => {}, endSession: async () => {}, endAllSessions: async () => {} }
+  });
+
+  const res = { setHeader() {} };
+  const prodStaff = { id: 'staff-p', name: 'Products Staff', role: 'customer', email: 'p@example.com', admin_permissions: ['products'] };
+  const unrelatedStaff = { id: 'staff-o', name: 'Orders Staff', role: 'customer', email: 'o@example.com', admin_permissions: ['orders'] };
+
+  await assert.rejects(
+    execute({}, res, { method: 'deleteProduct', args: ['prod-del-1'] }, { user: unrelatedStaff, sql: async () => [], store: mockStore }),
+    e => e.status === 403
+  );
+  await assert.rejects(
+    execute({}, res, { method: 'deleteProduct', args: ['   '] }, { user: prodStaff, sql: async () => [], store: mockStore }),
+    e => e.status === 400
+  );
+  const resVal = await execute({}, res, { method: 'deleteProduct', args: ['prod-del-1'] }, { user: prodStaff, sql: async () => [], store: mockStore });
+  assert.equal(resVal, true);
+  assert.equal(capturedDelete[0], 'prod-del-1');
+  assert.equal(capturedDelete[1].id, 'staff-p');
+});
+
 test('AdminShell exposes scraped_catalog section and ScrapedCatalogPanel renders all multi-image previews', () => {
   const icons = new Proxy({}, { get: () => () => null });
   const { adminSections } = compile('src/pages/admin/AdminShell.tsx', {

@@ -106,7 +106,7 @@ interface StoreContextType {
   addProduct: (product: Partial<Product>) => void;
   bulkAddProducts: (newProducts: Partial<Product>[]) => void;
   updateProduct: (id: string, updated: Partial<Product>) => void;
-  deleteProduct: (id: string) => void;
+  deleteProduct: (id: string) => Promise<boolean>;
   duplicateProduct: (id: string) => void;
   toggleProductVisibility: (id: string, isActive: boolean) => Promise<boolean>;
 
@@ -907,11 +907,38 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  const deleteProduct = (id: string) => {
-    if (!accountSections.includes('products')) return;
+  const deleteProduct = async (id: string): Promise<boolean> => {
+    if (!accountSections.includes('products')) return false;
+    const previous = products.find(p => p.id === id);
+    const wasLocallyEdited = locallyEditedIds.current.has(id);
     productCacheDirty.current = true;
     locallyDeletedIds.current.add(id);
+    locallyEditedIds.current.delete(id);
     setProducts(prev => prev.filter(p => p.id !== id));
+    try {
+      const ok = await neonDb.deleteProduct(id);
+      if (!ok) {
+        locallyDeletedIds.current.delete(id);
+        if (wasLocallyEdited) locallyEditedIds.current.add(id);
+        if (previous) {
+          productCacheDirty.current = true;
+          setProducts(prev => prev.some(p => p.id === id) ? prev : [previous, ...prev]);
+        }
+        return false;
+      }
+      setCart(prev => prev.filter(item => item.product.id !== id));
+      setWishlist(prev => prev.filter(wid => wid !== id));
+      setRecentlyViewedIds(prev => prev.filter(rid => rid !== id));
+      return true;
+    } catch {
+      locallyDeletedIds.current.delete(id);
+      if (wasLocallyEdited) locallyEditedIds.current.add(id);
+      if (previous) {
+        productCacheDirty.current = true;
+        setProducts(prev => prev.some(p => p.id === id) ? prev : [previous, ...prev]);
+      }
+      return false;
+    }
   };
 
   const duplicateProduct = (id: string) => {

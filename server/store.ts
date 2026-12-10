@@ -645,6 +645,49 @@ export const neonDb = {
         }
     },
     /**
+     * 2b. Permanently Delete Product from Storefront & Catalog
+     */
+    async deleteProduct(productId: string, actor?: { id: string; name: string }): Promise<boolean> {
+        try {
+            const cleanId = String(productId || '').trim();
+            if (!cleanId) return false;
+            const before = await sql `SELECT id, name_ar, name_en, brand, category, price FROM products WHERE id = ${cleanId} LIMIT 1;`;
+            await sql `DELETE FROM products WHERE id = ${cleanId};`;
+            try {
+                await ensureScrapedCatalogSchema();
+                await sql `
+                  UPDATE scraped_products
+                  SET
+                    matched_product_id = CASE WHEN matched_product_id = ${cleanId} THEN NULL ELSE matched_product_id END,
+                    approved_product_id = CASE WHEN approved_product_id = ${cleanId} THEN NULL ELSE approved_product_id END,
+                    status = CASE
+                      WHEN status IN ('approved', 'already_in_store') AND (approved_product_id = ${cleanId} OR matched_product_id = ${cleanId}) THEN 'pending'
+                      ELSE status
+                    END,
+                    updated_at = NOW()
+                  WHERE matched_product_id = ${cleanId} OR approved_product_id = ${cleanId};
+                `;
+            } catch {
+                // Ignore if scraped_products table is absent in isolated unit-test environments
+            }
+            if (before.length > 0) {
+                await logAudit({
+                    actorId: actor?.id,
+                    actorName: actor?.name,
+                    action: 'PRODUCT_DELETED',
+                    entity: 'product',
+                    entityId: cleanId,
+                    before: before[0]
+                });
+            }
+            return true;
+        }
+        catch (error) {
+            console.error('❌ neonDb.deleteProduct error:', error);
+            return false;
+        }
+    },
+    /**
      * 3. Update Product Stock and Price
      */
     async updateProduct(productId: string, updates: Partial<{

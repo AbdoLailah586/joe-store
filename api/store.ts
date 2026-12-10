@@ -38,7 +38,7 @@ const hasAny = (user: any, sections: string[]) => sections.some(section=>canAcce
 const productSections=['products','scraped_catalog','inventory','quality','stocktake','reorder','labels','suppliers'];
 const orderSections=['overview','analytics','orders','crm'];
 const policies: Record<string,string[]> = {
-  toggleProductVisibility:['products'],updateProduct:['products'],bulkInsertProducts:['products'],
+  toggleProductVisibility:['products'],updateProduct:['products'],deleteProduct:['products'],bulkInsertProducts:['products'],
   getScrapedProducts:['scraped_catalog','products'],bulkUpsertScrapedProducts:['scraped_catalog','products'],refreshScrapedStoreMatches:['scraped_catalog','products'],approveScrapedProduct:['scraped_catalog','products'],syncScrapedToExistingProduct:['scraped_catalog','products'],updateScrapedProductStatus:['scraped_catalog','products'],
   getAllUsers:['users'],getUserInsights:['users'],getGuestVisitors:['users','crm','guests'],getGuestInsights:['users','crm','guests'],
   getActiveCarts:['crm'],updateOrderState:['orders'],
@@ -1151,6 +1151,12 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     }
     const actor=user?{id:user.id,name:user.name}:undefined;
     if(method==='updateProduct')args[2]=actor;
+    if(method==='deleteProduct') {
+      const productId = String(args[0] || '').trim();
+      if(!productId) throw fail(400,'معرّف المنتج غير صالح.');
+      args[0]=productId;
+      args[1]=actor;
+    }
     if(method==='updateProductReviewStatus')args[2]=actor;
     if(method==='deleteProductReview')args[1]=actor;
     if(['updateOrderStatus','confirmPacking'].includes(method)) {

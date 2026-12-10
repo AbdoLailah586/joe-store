@@ -943,9 +943,12 @@ export const AdminDashboard: React.FC = () => {
             }}
             onToggleFeatured={handleToggleHomepageFeatured}
             onDuplicate={duplicateProduct}
-            onDelete={(p) => {
+            onDelete={async (p) => {
               if (confirm(`هل أنت متأكد من حذف المنتج: ${p.name_ar}؟`)) {
-                deleteProduct(p.id);
+                const ok = await deleteProduct(p.id);
+                if (!ok) {
+                  alert('تعذر حذف المنتج من قاعدة البيانات. يرجى التأكد من اتصالك وصلاحياتك والمحاولة مرة أخرى.');
+                }
               }
             }}
             onShowInfo={showProductInfo}

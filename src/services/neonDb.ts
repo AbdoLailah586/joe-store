@@ -288,6 +288,11 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
   async toggleProductVisibility(productId: string, isActive: boolean): Promise<boolean> { return await callStore('toggleProductVisibility', [productId,isActive]); },
 
   /**
+   * 2b. Permanently Delete Product
+   */
+  async deleteProduct(productId: string): Promise<boolean> { return await callStore('deleteProduct', [productId]); },
+
+  /**
    * 3. Update Product Stock and Price
    */
   async updateProduct(productId: string, updates: Partial<{
