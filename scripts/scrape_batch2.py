@@ -69,6 +69,7 @@ BATCH2_BRANDS = [
     "Lenovo", "Amazfit", "Kospet", "Mibro", "Oraimo", "Baseus", "JBL",
     "SODO", "Sodo", "Telzeal", "Choetech", "NeePho", "Green Lion", "GREEN LION",
     "GREEN", "ONEMUST", "iQIBLA", "Scykei", "Kieslect", "Recci", "HOCO",
+    "X-Scoot", "XSCOOT", "Earldom", "Lito", "DADU", "SENDEM",
 ]
 
 AR_BRAND_NORMALIZE = {
@@ -136,6 +137,18 @@ AR_BRAND_NORMALIZE = {
     "ون ماست": "ONEMUST",
     "اي قبلة": "iQIBLA",
     "أي قبلة": "iQIBLA",
+    "ايرلدوم": "Earldom",
+    "إيرلدوم": "Earldom",
+    "اكس سكوت": "X-Scoot",
+    "بايسوس": "Baseus",
+    "بيسوس": "Baseus",
+    "هوكو": "HOCO",
+    "لدنيو": "LDNIO",
+    "يسيدو": "Yesido",
+    "ويو": "WiWU",
+    "بورسودو": "Porodo",
+    "سندم": "SENDEM",
+    "سينديم": "SENDEM",
 }
 
 
@@ -173,7 +186,7 @@ def normalize_brand(title: str, explicit_brand: str = "", categories: list[str] 
                 if b.lower() == "oppo":
                     return "OPPO"
                 return b
-        if exp_clean and low not in ("none", "generic", "unknown", "eloroby", "etisal", "amazon"):
+        if exp_clean and low not in ("none", "generic", "unknown", "eloroby", "etisal", "amazon", "default brand", "default", "three", "three egypt", "vontx", "juomla", "kimostore", "target", "target store", "elshennawy", "3rafoty"):
             return exp_clean
 
     hay = " ".join([title or "", exp, " ".join(categories or [])]).lower()
@@ -196,9 +209,10 @@ def map_batch2_category(title: str, source_cats: list[str] | None = None, source
     if any(k in text for k in ["feature-phone", "feature phone", "هواتف بأزرار", "هواتف زراير"]):
         return "feature_phones"
     if any(k in text for k in ["smartphone", "smart-phone", "iphone", "موبايل", "الهواتف الذكية", "هاتف ذكي", "tablet", "تابلت"]):
-        if "iphone" in text or "apple" in text and "smart-phone" in text:
-            return "iphones"
-        if not any(acc in text for acc in ["cable", "charger", "case", "cover", "holder", "screen", "كفر", "اسكرين", "شاحن", "كابل", "حامل"]):
+        if "iphone" in text or ("apple" in text and "smart-phone" in text):
+            if not any(acc in text for acc in ["cable", "charger", "case", "cover", "holder", "screen", "bracket", "stand", "mount", "neck", "strap", "band", "earphone", "headphone", "tripod", "softbox", "mic", "كفر", "اسكرين", "شاحن", "كابل", "حامل", "ستاند"]):
+                return "iphones"
+        if not any(acc in text for acc in ["cable", "charger", "case", "cover", "holder", "screen", "bracket", "stand", "mount", "neck", "strap", "band", "earphone", "headphone", "tripod", "softbox", "mic", "كفر", "اسكرين", "شاحن", "كابل", "حامل", "ستاند"]):
             return "smartphones"
     if any(k in text for k in ["jump starter", "air compressor", "car-accessories", "اكسسورات عربية", "إكسسوارات عربية", "ضاغط هواء", "جامب ستارتر", "كار اكسسوار"]):
         if any(k in text for k in ["car charger", "شاحن سيارة"]):
@@ -213,9 +227,9 @@ def map_batch2_category(title: str, source_cats: list[str] | None = None, source
         return "smartwatches"
     if any(k in text for k in ["tasbih", "smart ring", "خاتم"]):
         return "smart_rings"
-    if any(k in text for k in ["microphone", "lavalier", "lark ", "gimbal", "stabilizer", "ring light", "tripod", "selfie stick", "studio light", "ترايبود", "رينج لايت", "مايك", "ميكروفون", "جيمبال", "حامل تصوير"]):
+    if any(k in text for k in ["microphone", "lavalier", "lark ", "gimbal", "stabilizer", "ring light", "tripod", "selfie stick", "studio light", "softbox", "soft box", "ليد إضاءة", "ترايبود", "رينج لايت", "مايك", "ميكروفون", "جيمبال", "حامل تصوير"]):
         return "photography_mics"
-    if any(k in text for k in ["car holder", "phone holder", "stand", "mount", "حامل", "ستاند"]):
+    if any(k in text for k in ["car holder", "phone holder", "desktop holder", "holder", "stand", "mount", "bracket", "حامل", "ستاند"]):
         return "holders_stands"
     if any(k in text for k in ["power bank", "powerbank", "power house", "باور بانك", "باور هاوس"]):
         return "powerbanks"
@@ -229,7 +243,9 @@ def map_batch2_category(title: str, source_cats: list[str] | None = None, source
         return "wireless_chargers"
     if any(k in text for k in ["power strip", "charging station", "مشترك كهرباء"]):
         return "desktop_chargers"
-    if any(k in text for k in ["wall-charger", "travel-charger", "universal-travel-adapters", "charger", "adapter", "شاحن", "محولات و شواحن"]) and "cable" not in text:
+    if any(k in text for k in ["wall-charger", "travel-charger", "universal-travel-adapters", "charger", "gan ", "شاحن", "محولات و شواحن"]):
+        return "chargers"
+    if any(k in text for k in ["adapter", "pd ", "محول"]) and "cable" not in text and "كابل" not in text:
         return "chargers"
     if any(k in text for k in ["cable", "cord", "كابل", "كابلات", "وصلة"]):
         return "cables"

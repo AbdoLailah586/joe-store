@@ -318,4 +318,20 @@ test('AdminShell exposes scraped_catalog section and ScrapedCatalogPanel renders
   assert.match(html, /4(?:<!-- -->)? صور/);
   assert.match(html, /اعتماد وتحديد السعر/);
   assert.match(html, /https:\/\/cdn\.shopify\.com\/4\.jpg/);
+  for (const label of [
+    'elshennawy.com',
+    'targetstoreg.com',
+    'kimostore.net',
+    'vontx.com',
+    'juomla.net/en',
+    'shiftstore-eg.com',
+    'hardwaremarket.net',
+    'handasia.net',
+    'three-egypt.com',
+    'makerselectronics.com',
+    'raneen.com',
+    '3rafoty.com'
+  ]) {
+    assert.ok(html.includes(label), `ScrapedCatalogPanel must include Batch 3 domain ${label}`);
+  }
 });

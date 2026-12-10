@@ -82,6 +82,7 @@ import { ExcelImportModal } from '../../components/ExcelImportModal';
 import { downloadSampleExcelTemplate, exportCatalogToExcel } from '../../utils/excelParser';
 import { generateWhatsAppWebLink, sendWhatsAppMessage, buildDefaultWhatsAppMessage } from '../../utils/whatsappService';
 import { InventoryTab } from './InventoryTab';
+import { ProductsCatalogManager } from './ProductsCatalogManager';
 import { CustomerCrmTab } from './CustomerCrmTab';
 import { EmailTemplatesTab } from './EmailTemplatesTab';
 import { UsersTab } from './UsersTab';
@@ -925,162 +926,30 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Products Table */}
-          <div className="rounded-3xl bg-white border border-slate-200 overflow-hidden shadow-2xl">
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-white text-slate-600 text-[11px] font-bold border-b border-slate-200">
-                  <tr>
-                    <th className="p-3.5">المنتج</th>
-                    <th className="p-3.5">القسم</th>
-                    <th className="p-3.5">الحالة</th>
-                    <th className="p-3.5">البطارية</th>
-                    <th className="p-3.5">السعر</th>
-                    <th className="p-3.5">المخزون</th>
-                    <th className="p-3.5 text-center">الإجراءات</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 text-slate-800">
-                  {filteredProducts.map((p) => {
-                    const isHidden = p.is_active === false;
-                    const cleanedSocial = sanitizeAdminSocialLinks(p.social_links);
-                    const socialEntries = cleanedSocial
-                      ? (['facebook', 'tiktok', 'instagram'] as const)
-                          .filter(k => Boolean(cleanedSocial[k]))
-                          .map(k => ({ platform: k, url: cleanedSocial[k]! }))
-                      : [];
-                    return (
-                    <tr key={p.id} className={`hover:bg-slate-100 transition-colors ${isHidden ? 'opacity-65 bg-slate-50/70' : ''}`}>
-                      <td className="p-3.5 flex items-center gap-3">
-                        <img
-                          src={p.images[0]}
-                          alt=""
-                          className="w-10 h-10 rounded-xl object-cover bg-slate-100 border border-slate-200 flex-shrink-0"
-                        />
-                        <div>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <button type="button" onClick={() => showProductInfo(p)} className="detail-info-button text-start font-bold text-slate-900 block line-clamp-1">{p.name_ar}</button>
-                            {isHidden && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 text-[9px] font-bold">مخفي</span>
-                            )}
-                            {socialEntries.map(({ platform, url }) => (
-                              <a
-                                key={platform}
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title={`رابط ${platform}`}
-                                className="inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-[9px] font-bold uppercase font-outfit"
-                              >
-                                {platform === 'facebook' ? 'FB' : platform === 'tiktok' ? 'TT' : 'IG'}
-                              </a>
-                            ))}
-                          </div>
-                          <span className="text-[10px] text-slate-600 font-outfit">{p.brand} {p.storage && `• ${p.storage}`}</span>
-                        </div>
-                      </td>
-
-                      <td className="p-3.5">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px]">
-                          {p.category}
-                        </span>
-                      </td>
-
-                      <td className="p-3.5">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          p.condition === 'mint' ? 'bg-amber-500/20 text-amber-700' : 'bg-emerald-500/20 text-emerald-700'
-                        }`}>
-                          {p.condition === 'mint' ? 'كسر زيرو' : 'جديد'}
-                        </span>
-                      </td>
-
-                      <td className="p-3.5">
-                        {p.battery_health ? (
-                          <span className="text-emerald-700 font-bold font-outfit">
-                            {p.battery_health}%
-                          </span>
-                        ) : (
-                          <span className="text-slate-500">-</span>
-                        )}
-                      </td>
-
-                      <td className="p-3.5 font-bold font-outfit text-amber-700">
-                        {formatPrice(p.price)}
-                      </td>
-
-                      <td className="p-3.5 font-outfit">
-                        <span className={`px-2 py-0.5 rounded font-bold ${p.stock > 0 ? 'text-emerald-700 bg-emerald-500/10' : 'text-rose-700 bg-rose-500/10'}`}>
-                          {p.stock} قطعة
-                        </span>
-                      </td>
-
-                      <td className="p-3.5">
-                        <div className="flex items-center justify-center gap-1.5">
-                          {/* Show / Hide visibility toggle */}
-                          <button
-                            type="button"
-                            onClick={() => toggleProductVisibility(p.id, isHidden)}
-                            className={`p-1.5 rounded-lg transition-colors border ${
-                              !isHidden
-                                ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 border-emerald-500/30'
-                                : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 border-amber-500/30'
-                            }`}
-                            title={!isHidden ? 'ظاهر في المتجر (انقر لإخفاء المنتج عن العملاء)' : 'مخفي عن العملاء (انقر لإظهار المنتج)'}
-                          >
-                            {!isHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                          </button>
-
-                          {/* Pin / Star to Homepage Default */}
-                          <button
-                            onClick={() => handleToggleHomepageFeatured(p.id)}
-                            className={`p-1.5 rounded-lg transition-colors ${
-                              (settings.homepage_featured_ids || []).includes(p.id)
-                                ? 'bg-amber-500/20 text-amber-700 border border-amber-500/30'
-                                : 'bg-slate-100 hover:bg-slate-200 text-slate-400 hover:text-amber-600'
-                            }`}
-                            title={(settings.homepage_featured_ids || []).includes(p.id) ? 'مثبت في الصفحة الرئيسية (اضغط للإلغاء)' : 'تثبيت كمنتج افتراضي في الصفحة الرئيسية'}
-                          >
-                            <Star className={`w-3.5 h-3.5 ${(settings.homepage_featured_ids || []).includes(p.id) ? 'fill-amber-500 text-amber-600' : ''}`} />
-                          </button>
-
-                          {/* Duplicate */}
-                          <button
-                            onClick={() => duplicateProduct(p.id)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-100 text-slate-600 hover:text-amber-700"
-                            title="تكرار ونسخ المنتج"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Edit */}
-                          <button
-                            onClick={() => handleOpenEditProduct(p)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-100 text-slate-600 hover:text-blue-700"
-                            title="تعديل"
-                          >
-                            <Edit className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Delete */}
-                          <button
-                            onClick={() => {
-                              if (confirm(`هل أنت متأكد من حذف المنتج: ${p.name_ar}؟`)) {
-                                deleteProduct(p.id);
-                              }
-                            }}
-                            className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700"
-                            title="حذف"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );})}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          {/* Products Catalog Manager (Table Inline Edit + Square Cards Grid) */}
+          <ProductsCatalogManager
+            products={filteredProducts}
+            homepageFeaturedIds={settings.homepage_featured_ids || []}
+            onQuickSave={(id, patch) => {
+              updateProduct(id, {
+                name_ar: patch.name_ar,
+                price: patch.price,
+                images: patch.images
+              });
+            }}
+            onFullEdit={handleOpenEditProduct}
+            onToggleVisibility={(id, nextActive) => {
+              toggleProductVisibility(id, nextActive);
+            }}
+            onToggleFeatured={handleToggleHomepageFeatured}
+            onDuplicate={duplicateProduct}
+            onDelete={(p) => {
+              if (confirm(`هل أنت متأكد من حذف المنتج: ${p.name_ar}؟`)) {
+                deleteProduct(p.id);
+              }
+            }}
+            onShowInfo={showProductInfo}
+          />
             </>
           )}
         </div>

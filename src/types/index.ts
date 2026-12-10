@@ -444,7 +444,19 @@ export type ScrapedSourceSite =
   | 'zoka'
   | 'amazon_eg'
   | 'eloroby'
-  | 'etisal';
+  | 'etisal'
+  | 'elshennawy'
+  | 'targetstoreg'
+  | 'kimostore'
+  | 'vontx'
+  | 'juomla'
+  | 'shiftstore'
+  | 'hardwaremarket'
+  | 'handasia'
+  | 'three_egypt'
+  | 'makerselectronics'
+  | 'raneen'
+  | '3rafoty';
 export type ScrapedProductStatus = 'pending' | 'approved' | 'already_in_store' | 'ignored';
 
 export interface ScrapedProductVariant {

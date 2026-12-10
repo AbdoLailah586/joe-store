@@ -33,7 +33,19 @@ const SITE_META: Record<string, { label: string; domain: string; badgeClass: str
   zoka: { label: 'Zoka Sounds', domain: 'zoka.co/collections/sounds', badgeClass: 'bg-violet-100 text-violet-900 border-violet-200' },
   amazon_eg: { label: 'Amazon Egypt', domain: 'amazon.eg', badgeClass: 'bg-orange-100 text-orange-900 border-orange-200' },
   eloroby: { label: 'إيلوروبي (Eloroby)', domain: 'eloroby.com', badgeClass: 'bg-rose-100 text-rose-900 border-rose-200' },
-  etisal: { label: 'اتصال ستور', domain: 'etisalstore.com', badgeClass: 'bg-indigo-100 text-indigo-900 border-indigo-200' }
+  etisal: { label: 'اتصال ستور', domain: 'etisalstore.com', badgeClass: 'bg-indigo-100 text-indigo-900 border-indigo-200' },
+  elshennawy: { label: 'الشناوي (ElShennawy)', domain: 'elshennawy.com', badgeClass: 'bg-teal-100 text-teal-900 border-teal-200' },
+  targetstoreg: { label: 'تارجت ستور (Target)', domain: 'targetstoreg.com', badgeClass: 'bg-red-100 text-red-900 border-red-200' },
+  kimostore: { label: 'كيمو ستور (Kimo)', domain: 'kimostore.net', badgeClass: 'bg-amber-100 text-amber-900 border-amber-200' },
+  vontx: { label: 'فونتكس (Vontx)', domain: 'vontx.com', badgeClass: 'bg-fuchsia-100 text-fuchsia-900 border-fuchsia-200' },
+  juomla: { label: 'جملة (Juomla)', domain: 'juomla.net/en', badgeClass: 'bg-pink-100 text-pink-900 border-pink-200' },
+  shiftstore: { label: 'شيفت ستور (Plokama)', domain: 'shiftstore-eg.com', badgeClass: 'bg-purple-100 text-purple-900 border-purple-200' },
+  hardwaremarket: { label: 'هاردوير ماركت', domain: 'hardwaremarket.net', badgeClass: 'bg-blue-100 text-blue-900 border-blue-200' },
+  handasia: { label: 'هندسية (Handasia)', domain: 'handasia.net', badgeClass: 'bg-yellow-100 text-yellow-900 border-yellow-200' },
+  three_egypt: { label: 'ثري إيجيبت (3 Egypt)', domain: 'three-egypt.com', badgeClass: 'bg-green-100 text-green-900 border-green-200' },
+  makerselectronics: { label: 'ميكرز إلكترونكس', domain: 'makerselectronics.com', badgeClass: 'bg-slate-100 text-slate-900 border-slate-300' },
+  raneen: { label: 'رنين (Raneen)', domain: 'raneen.com', badgeClass: 'bg-sky-100 text-sky-900 border-sky-300' },
+  '3rafoty': { label: 'عرفوتي (3rafoty)', domain: '3rafoty.com', badgeClass: 'bg-stone-100 text-stone-900 border-stone-300' }
 };
 
 const STATUS_LABELS: Record<string, { label: string; badgeClass: string }> = {

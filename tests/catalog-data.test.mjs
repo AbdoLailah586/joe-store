@@ -138,7 +138,7 @@ const icons = new Proxy({}, { get: () => props => React.createElement('svg', { c
 const noop = () => {};
 const placeholderModules = Object.fromEntries([
   '../../components/ExcelImportModal', '../../components/InvoiceModal', '../../utils/excelParser', '../../utils/whatsappService', '../../utils/invoiceGenerator', '../../services/neonDb',
-  '../../utils/fileValidation', './InventoryTab', './CustomerCrmTab', './EmailTemplatesTab', './UsersTab', './GuestVisitorsTab', './AdminShell',
+  '../../utils/fileValidation', './InventoryTab', './ProductsCatalogManager', './CustomerCrmTab', './EmailTemplatesTab', './UsersTab', './GuestVisitorsTab', './AdminShell',
   './WhatsAppCrmAdminSection', './PaymentGatewaySettingsCard', './DepositSettingsCard', './MarketingAdToolsCard', './PolicyPagesEditorCard',
   './CustomerServiceSettingsCard', './PrintSettingsCard',
   './SecurityPanel', './FulfillmentPanel', './SupportPanel', './SupplierQuotesPanel', './OverviewPanel', './ReviewsModerationPanel', '../../utils/detailModels', '../../utils/imageUrl'

@@ -19,7 +19,19 @@ const DEFAULT_SITES = [
   'zoka',
   'amazon_eg',
   'eloroby',
-  'etisal'
+  'etisal',
+  'elshennawy',
+  'targetstoreg',
+  'kimostore',
+  'vontx',
+  'juomla',
+  'shiftstore',
+  'hardwaremarket',
+  'handasia',
+  'three_egypt',
+  'makerselectronics',
+  'raneen',
+  '3rafoty'
 ];
 
 function resolveSelectedSites() {
