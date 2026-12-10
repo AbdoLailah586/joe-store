@@ -2281,11 +2281,20 @@
   position: relative;
   width: 100%;
   padding-block: 10px;
+  padding-inline: 28px;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   -ms-overflow-style: none;
   mask-image: linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%);
   -webkit-mask-image: linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%);
+}
+.joe-marquee-interactive {
+  touch-action: pan-x pan-y;
+  cursor: grab;
+  user-select: none;
+}
+.joe-marquee-interactive:active {
+  cursor: grabbing;
 }
 .joe-marquee-container::-webkit-scrollbar {
   display: none;

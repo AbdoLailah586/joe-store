@@ -29,6 +29,7 @@ import { useLanguage } from "../context/LanguageContext";
 import { ProductCard } from "../components/ProductCard";
 import { ProductGridSkeleton } from "../components/Skeletons";
 import { ProductWatermark } from "../components/ProductWatermark";
+import { InfiniteCarouselMarquee } from "../components/InfiniteCarouselMarquee";
 import { CategoryKey, Product, HeroSlide } from "../types";
 import { neonDb } from "../services/neonDb";
 import { SpotlightCard } from "../components/motion/SpotlightCard";
@@ -725,14 +726,20 @@ export const Home: React.FC = () => {
           </button>
         </div>
 
-        {/* Animated Sliding Category Cards (Left-to-Right Marquee) */}
-        <div className="joe-marquee-container" dir="ltr">
-          <div className="joe-categories-marquee-track">
-            {[...activeCategories, ...activeCategories, ...activeCategories].map(({ key, ar: title, en, image }, idx) => {
+        {/* Animated, Bidirectional Touch-Swipeable Category Carousel */}
+        <InfiniteCarouselMarquee
+          ariaLabel={ar ? "تسوق حسب الفئات" : "Shop by Category"}
+          cycleDurationSec={52}
+          itemsCount={activeCategories.length}
+          trackClassName="gap-4"
+          ar={ar}
+          stepPx={280}
+          renderCopy={(copyIdx) =>
+            activeCategories.map(({ key, ar: title, en, image }) => {
               const count = countProductsInCategory(products, key);
               return (
                 <button
-                  key={`${key}-${idx}`}
+                  key={`${key}-${copyIdx}`}
                   type="button"
                   onClick={() => shop(key)}
                   className="joe-category-circle group focus:outline-none"
@@ -761,9 +768,9 @@ export const Home: React.FC = () => {
                   </span>
                 </button>
               );
-            })}
-          </div>
-        </div>
+            })
+          }
+        />
 
         {/* Dedicated Chargers & Cables Interactive Subsections Showcase */}
         <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
@@ -911,12 +918,18 @@ export const Home: React.FC = () => {
             </button>
           </div>
 
-          {/* Continuous Infinite Gliding Marquee (Touch-swipeable & Never disappearing) */}
-          <div className="joe-marquee-container" dir="ltr">
-            <div className="joe-marquee-track">
-              {[...allBrands, ...allBrands, ...allBrands, ...allBrands].map((brand, idx) => (
+          {/* Continuous Infinite Gliding Marquee (Bidirectional touch-swipe, drag & arrow buttons) */}
+          <InfiniteCarouselMarquee
+            ariaLabel={ar ? "تسوق حسب العلامة التجارية" : "Shop by Brand"}
+            cycleDurationSec={80}
+            itemsCount={allBrands.length}
+            trackClassName="gap-3.5"
+            ar={ar}
+            stepPx={260}
+            renderCopy={(copyIdx) =>
+              allBrands.map((brand) => (
                 <button
-                  key={`${brand}-${idx}`}
+                  key={`${brand}-${copyIdx}`}
                   type="button"
                   onClick={() =>
                     navigate("catalog", undefined, {
@@ -935,9 +948,9 @@ export const Home: React.FC = () => {
                   <Award className="w-4 h-4 text-amber-500 flex-shrink-0" />
                   <span>{brand}</span>
                 </button>
-              ))}
-            </div>
-          </div>
+              ))
+            }
+          />
         </section>
       )}
 
