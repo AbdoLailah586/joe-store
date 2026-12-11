@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://joe-store-2026.vercel.app" target="_blank">
-    <img src="https://img.shields.io/badge/Live_Store-joe--store--2026.vercel.app-F59E0B?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Store" />
+  <a href="https://www.joestore-eg.com" target="_blank">
+    <img src="https://img.shields.io/badge/Live_Store-www.joestore--eg.com-F59E0B?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Store" />
   </a>
 </p>
 

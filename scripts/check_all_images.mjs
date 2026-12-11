@@ -24,7 +24,7 @@ async function checkAll() {
   console.log('Testing all 19 non-case images on live Vercel deployment:');
   for (const u of urls) {
     try {
-      const res = await fetch('https://joe-store-2026.vercel.app' + u, { method: 'HEAD' });
+      const res = await fetch('https://www.joestore-eg.com' + u, { method: 'HEAD' });
       console.log(`[${res.status}] ${u} (${res.headers.get('content-type')})`);
     } catch (e) {
       console.error(`[ERR] ${u}:`, e.message);

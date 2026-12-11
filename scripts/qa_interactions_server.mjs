@@ -17,7 +17,7 @@ http.createServer(async(req,res)=>{
    let raw='';for await(const chunk of req)raw+=chunk;
    const body=JSON.parse(raw||'{}');res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');
    if(url.pathname==='/api/store'&&body.method==='getProducts'){
-    const response=await fetch('https://joe-store-2026.vercel.app/api/store',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:'getProducts',args:[{...body.args?.[0],includeHidden:false}]})});res.writeHead(response.status);res.end(await response.text());return;
+    const response=await fetch('https://www.joestore-eg.com/api/store',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:'getProducts',args:[{...body.args?.[0],includeHidden:false}]})});res.writeHead(response.status);res.end(await response.text());return;
    }
    if(url.pathname==='/api/store'&&body.method==='trackOrder'){const o=orders.find(o=>o.order_number===body.args?.[0]&&body.args?.[1]==='01000000000');res.end(JSON.stringify({result:o||null}));return;}
    if(url.pathname==='/api/store'&&Object.hasOwn(safe,body.method)){res.end(JSON.stringify({result:safe[body.method]}));return;}

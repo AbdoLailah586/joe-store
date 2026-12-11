@@ -56,7 +56,7 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -n "$CRON_SECRET" ]; then
-            curl -fsSL -H "Authorization: Bearer $CRON_SECRET" "https://joe-store-2026.vercel.app/api/store?cron=jobs" || true
+            curl -fsSL -H "Authorization: Bearer $CRON_SECRET" "https://www.joestore-eg.com/api/store?cron=jobs" || true
           else
             echo "CRON_SECRET secret not set; skipping cron drain."
           fi
