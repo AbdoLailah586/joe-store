@@ -140,11 +140,12 @@ const placeholderModules = Object.fromEntries([
   '../../components/ExcelImportModal', '../../components/InvoiceModal', '../../utils/excelParser', '../../utils/whatsappService', '../../utils/invoiceGenerator', '../../services/neonDb',
   '../../utils/fileValidation', './InventoryTab', './ProductsCatalogManager', './CustomerCrmTab', './EmailTemplatesTab', './UsersTab', './GuestVisitorsTab', './AdminShell',
   './WhatsAppCrmAdminSection', './PaymentGatewaySettingsCard', './DepositSettingsCard', './MarketingAdToolsCard', './PolicyPagesEditorCard',
-  './CustomerServiceSettingsCard', './PrintSettingsCard',
+  './CustomerServiceSettingsCard', './PrintSettingsCard', './ThemeStudioCard', './CategoryManagerCard',
   './SecurityPanel', './FulfillmentPanel', './SupportPanel', './SupplierQuotesPanel', './OverviewPanel', './ReviewsModerationPanel', '../../utils/detailModels', '../../utils/imageUrl'
 ].map(id => [id, new Proxy({}, { get: () => noop })]));
 const { AdminDashboard, createEmptyProductForm, PRESET_PRODUCT_COLORS } = compile('src/pages/admin/AdminDashboard.tsx', {
   ...placeholderModules, 'lucide-react': icons,
+  '../../utils/categories': { STORE_CATEGORIES: [] },
   '../../data/governorates': { egyptianGovernorates: [] },
   '../../components/DetailsDialog': { useDetails: () => ({openDetails:noop,closeDetails:noop}) },
   '../../context/AuthContext': { useAuth: () => ({ user: null, isAdmin: false, canAccessAdmin:false, adminSections:[], sessionReady:true, openAuthModal: noop }) },

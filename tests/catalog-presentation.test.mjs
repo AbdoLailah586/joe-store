@@ -24,7 +24,7 @@ function source(relative) {
   const localRequire = id => {
     if (id === 'lucide-react') return new Proxy({}, { get: () => props => React.createElement('svg', { className: props.className }) });
     if (id === 'canvas-confetti') return noop;
-    if (id.endsWith('/context/StoreContext')) return { useStore: () => context };
+    if (id.endsWith('/context/StoreContext')) return { useStore: () => context, useOptionalStore: () => context };
     if (id.endsWith('/context/LanguageContext')) return { useLanguage: () => lang };
     if (id.endsWith('/DetailsDialog')) return { useDetails: () => ({ openDetails: noop, closeDetails: noop }), InfoButton: ({children, className}) => React.createElement('button', {type:'button', className}, children) };
     if (id.endsWith('/utils/whatsappService')) return { generateWhatsAppWebLink: () => 'https://wa.me/201234567890' };

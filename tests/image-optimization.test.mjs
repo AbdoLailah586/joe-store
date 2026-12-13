@@ -95,17 +95,19 @@ test('getImageFallbackUrl falls back to original URL first and then placeholder'
 test('ProductCard loads lightweight card thumb, defers secondary hover image, and honors priority loading', () => {
   const noop = () => {};
   const icons = new Proxy({}, { get: () => (props) => React.createElement('svg', { className: props.className }) });
+  const storeMock = {
+    addToCart: noop,
+    isInWishlist: () => false,
+    toggleWishlist: noop,
+    setQuickViewProduct: noop,
+    navigate: noop,
+    settings: {}
+  };
   const { ProductCard } = compile('src/components/ProductCard.tsx', {
     'lucide-react': icons,
     '../context/StoreContext': {
-      useStore: () => ({
-        addToCart: noop,
-        isInWishlist: () => false,
-        toggleWishlist: noop,
-        setQuickViewProduct: noop,
-        navigate: noop,
-        settings: {}
-      })
+      useStore: () => storeMock,
+      useOptionalStore: () => storeMock
     },
     '../context/LanguageContext': {
       useLanguage: () => ({

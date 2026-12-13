@@ -73,6 +73,7 @@ test('a failed order save keeps the cart and avoids success state changes', asyn
     '../utils/webVitals': { startWebVitalsObserver: () => () => {} },
     react, '../data/seedProducts': { initialProducts: [product] }, '../utils/browserStorage': storage,
     '../utils/whatsappService': whatsapp, '../services/neonDb': { neonDb: { createOrder: async () => { events.push('persist'); return false; }, getRecentlyViewedProductIds: async () => [] } },
+    '../utils/storeThemes': { DEFAULT_STORE_THEME: 'royal_gold', getStoreThemeMeta: () => ({ id: 'royal_gold', logoLight: '/logo-sm.webp?v=2', logoDark: '/logo-sm.webp?v=2', logoWatermark: '/logo-watermark-sm.webp?v=2', hasDarkFooter: false, swatches: [], metaThemeColorLight: '#f8fafc', metaThemeColorDark: '#0f172a' }), normalizeStoreTheme: x => x || 'royal_gold', resolveEffectiveStoreTheme: x => x || 'royal_gold' },
     './AuthContext': { useAuth: () => ({ user: null }) }
   });
   const context = StoreProvider({ children: null }).props.value;
@@ -95,6 +96,7 @@ test('offline checkout refuses before any order write, stock change or cart muta
     '../utils/webVitals': { startWebVitalsObserver: () => () => {} },
     '../utils/browserStorage':{readStorage:()=>null,readStoredArray:()=>[],readStoredSettings:()=>({}),writeStorage(){},writeStoredJson:()=>true},
     '../utils/whatsappService':{defaultSettings:{},getWhatsAppLogs:()=>[]},'./AuthContext':{useAuth:()=>({user:null})},
+    '../utils/storeThemes': { DEFAULT_STORE_THEME: 'royal_gold', getStoreThemeMeta: () => ({ id: 'royal_gold', logoLight: '/logo-sm.webp?v=2', logoDark: '/logo-sm.webp?v=2', logoWatermark: '/logo-watermark-sm.webp?v=2', hasDarkFooter: false, swatches: [], metaThemeColorLight: '#f8fafc', metaThemeColorDark: '#0f172a' }), normalizeStoreTheme: x => x || 'royal_gold', resolveEffectiveStoreTheme: x => x || 'royal_gold' },
     '../services/neonDb':{neonDb:{createOrder:async()=>{events.push('network');return true}, getRecentlyViewedProductIds: async () => []}}
   });
   const context=StoreProvider({children:null}).props.value;
