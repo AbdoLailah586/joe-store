@@ -1,0 +1,332 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { unzipSync, strFromU8 } from 'fflate';
+import * as access from '../lib/access.js';
+import * as totp from '../lib/totp.js';
+import * as mediaStorage from '../lib/mediaStorage.js';
+import { passwordHash, passwordMatches } from '../lib/session.js';
+
+const require = createRequire(import.meta.url);
+
+function compile(file, mocks = {}) {
+  const filename = fileURLToPath(new URL('../' + file, import.meta.url));
+  const source = fs.readFileSync(filename, 'utf8');
+  const code = ts.transpileModule(source, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2020,
+      module: ts.ModuleKind.CommonJS,
+      jsx: ts.JsxEmit.ReactJSX,
+      esModuleInterop: true
+    }
+  }).outputText;
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', code)(id => mocks[id] || require(id), module, module.exports);
+  return module.exports;
+}
+
+const categories = compile('src/utils/categories.ts');
+const imageUrl = compile('src/utils/imageUrl.ts');
+const amazonEnricher = compile('src/utils/amazonEnricher.ts');
+const exportZip = compile('src/utils/productExportZip.ts', {
+  './categories': categories,
+  './imageUrl': imageUrl,
+  './amazonEnricher': amazonEnricher
+});
+
+const TINY_JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+const TINY_PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+const TINY_PNG_BASE64 = Buffer.from(TINY_PNG_BYTES).toString('base64');
+
+const richProduct = {
+  id: 'prod-anker-737',
+  sku: 'ANK-737-EG',
+  asin: 'B09VPHVT2Z',
+  model_name: 'A1289',
+  catalog_status: 'estimated',
+  image_is_illustrative: true,
+  name_ar: 'باور بانك أنكر 737 قدرة 140 وات / شاشة ذكية',
+  name_en: 'Anker 737 Power Bank 24000mAh 140W',
+  brand: 'Anker',
+  category: 'powerbanks',
+  condition: 'brand_new',
+  price: 4950,
+  original_price: 5600,
+  discount_percentage: 12,
+  cost_price: 4100,
+  stock: 8,
+  in_stock: true,
+  warranty_months: 18,
+  storage: '',
+  color_ar: 'أسود',
+  color_en: 'Black',
+  color_hex: '#111827',
+  available_colors: [{ name_ar: 'أسود', name_en: 'Black', hex: '#111827' }],
+  images: [
+    '/product-images/anker-737-main.jpg',
+    `data:image/png;base64,${TINY_PNG_BASE64}`,
+    'https://cdn.example.net/anker-737-ports.jpg',
+    'https://blocked.example.net/unreachable.jpg',
+    '/product-placeholder.svg'
+  ],
+  recorded_images: ['/product-images/anker-737-main.jpg'],
+  description_ar: 'باور بانك فائق السرعة بقدرة 140 وات وشاشة رقمية لعرض الطاقة المتبقية.',
+  description_en: 'Ultra-fast 140W 2-way charging portable charger with smart digital display.',
+  about_item: [
+    'قدرة شحن ثنائية الاتجاه تصل إلى 140 وات PD 3.1',
+    'سعة 24,000 مللي أمبير تكفي لشحن اللابتوب والهاتف'
+  ],
+  specs: {
+    'السعة': '24000mAh',
+    'القدرة القصوى': '140W PD 3.1',
+    '__catalog_import': '{"secret":"internal_blob"}',
+    '__product_data': '{"internal":true}'
+  },
+  quick_specs: {
+    'المنافذ': '2x USB-C + 1x USB-A'
+  },
+  feature_banners: [
+    {
+      tag: 'GaN',
+      title: 'شحن ذكي',
+      description: 'حماية متكاملة ضد الحرارة',
+      image_url: 'https://cdn.example.net/anker-banner.png'
+    }
+  ],
+  data_sources: [{ url: 'https://www.anker.com/products/a1289', title: 'Anker Official' }],
+  social_links: { facebook: 'https://www.facebook.com/JOESTORE2022' },
+  created_at: '2026-10-12'
+};
+
+test('sanitizeExportFilename and buildProductZipFileName strip unsafe Windows chars and reserved names', () => {
+  assert.equal(exportZip.sanitizeExportFilename('CON'), 'product_CON');
+  assert.equal(exportZip.sanitizeExportFilename('a<b>c:d/e\\f|g?h*i'), 'a b c d e f g h i');
+  const zipName = exportZip.buildProductZipFileName(richProduct);
+  assert.ok(zipName.endsWith('.zip'));
+  assert.ok(!/[<>:"/\\|?*]/.test(zipName));
+  assert.match(zipName, /ANK-737-EG/);
+});
+
+test('collectProductExportImageUrls deduplicates images, drops placeholders, and separates banners', () => {
+  const { galleryUrls, bannerUrls } = exportZip.collectProductExportImageUrls(richProduct);
+  assert.deepEqual(galleryUrls, [
+    '/product-images/anker-737-main.jpg',
+    `data:image/png;base64,${TINY_PNG_BASE64}`,
+    'https://cdn.example.net/anker-737-ports.jpg',
+    'https://blocked.example.net/unreachable.jpg'
+  ]);
+  assert.deepEqual(bannerUrls, ['https://cdn.example.net/anker-banner.png']);
+});
+
+test('formatProductDetailsTxt includes all bilingual fields, Amazon warnings, specs, and skips __internal keys', () => {
+  const txt = exportZip.formatProductDetailsTxt(richProduct, {
+    storeOrigin: 'https://www.joestore-eg.com',
+    manifest: [
+      { filename: '01-main.jpg', source: '/product-images/anker-737-main.jpg', mimeType: 'image/jpeg', bytes: 12 }
+    ],
+    failedImages: [{ url: 'https://blocked.example.net/unreachable.jpg', reason: 'timeout' }]
+  });
+
+  assert.ok(txt.startsWith('\uFEFF'), 'UTF-8 BOM is present for Windows tools');
+  assert.ok(txt.includes('\r\n'), 'Uses CRLF line endings for Windows Notepad');
+  assert.match(txt, /حالة البيانات "تقديرية \(estimated\)"/);
+  assert.match(txt, /صورة توضيحية/);
+  assert.match(txt, /ANK-737-EG/);
+  assert.match(txt, /B09VPHVT2Z/);
+  assert.match(txt, /باور بانك أنكر 737/);
+  assert.match(txt, /Anker 737 Power Bank 24000mAh 140W/);
+  assert.match(txt, /4950 EGP/);
+  assert.match(txt, /140W PD 3\.1/);
+  assert.match(txt, /2x USB-C \+ 1x USB-A/);
+  assert.match(txt, /قدرة شحن ثنائية الاتجاه/);
+  assert.match(txt, /Ultra-fast 140W/);
+  assert.match(txt, /01-main\.jpg/);
+  assert.match(txt, /https:\/\/blocked\.example\.net\/unreachable\.jpg/);
+  assert.doesNotMatch(txt, /internal_blob/);
+  assert.doesNotMatch(txt, /__catalog_import/);
+});
+
+test('buildProductZipArchive creates a valid unpackable ZIP with images, banners, and product-details.txt', async () => {
+  const fetchImpl = async (url) => {
+    if (url === '/product-images/anker-737-main.jpg') {
+      return new Response(TINY_JPEG_BYTES, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    }
+    throw new Error('Blocked direct external fetch');
+  };
+
+  const fetchExternalImage = async (productId, url) => {
+    assert.equal(productId, 'prod-anker-737');
+    if (url === 'https://cdn.example.net/anker-737-ports.jpg') {
+      return { base64: Buffer.from(TINY_JPEG_BYTES).toString('base64'), contentType: 'image/jpeg' };
+    }
+    if (url === 'https://cdn.example.net/anker-banner.png') {
+      return { base64: TINY_PNG_BASE64, contentType: 'image/png' };
+    }
+    return null;
+  };
+
+  const archive = await exportZip.buildProductZipArchive(richProduct, {
+    storeOrigin: 'https://www.joestore-eg.com',
+    fetchImpl,
+    fetchExternalImage,
+    convertWebpToJpeg: false
+  });
+
+  assert.equal(archive.imageCount, 3);
+  assert.equal(archive.bannerCount, 1);
+  assert.equal(archive.failedImages.length, 1);
+  assert.equal(archive.failedImages[0].url, 'https://blocked.example.net/unreachable.jpg');
+
+  const unpacked = unzipSync(archive.zipBytes);
+  const entryNames = Object.keys(unpacked).sort();
+  assert.deepEqual(entryNames, [
+    '01-main.jpg',
+    '02.png',
+    '03.jpg',
+    'banners/banner-01.png',
+    'product-details.txt'
+  ]);
+  assert.deepEqual(Array.from(unpacked['01-main.jpg']), Array.from(TINY_JPEG_BYTES));
+  assert.deepEqual(Array.from(unpacked['02.png']), Array.from(TINY_PNG_BYTES));
+  const txt = strFromU8(unpacked['product-details.txt']);
+  assert.match(txt, /Anker 737 Power Bank 24000mAh 140W/);
+  assert.match(txt, /03\.jpg/);
+});
+
+test('api/store fetchProductImageForExport enforces auth, product-URL binding, SSRF IP blocks, and image MIME checks', async () => {
+  const address = compile('src/utils/deliveryAddress.ts');
+  const monMock = {
+    fetchWithTimeout: (url, init, _timeoutMs, fetchImpl = fetch) => fetchImpl(url, init),
+    logStructured() {},
+    recordOperationalAlert: async () => {}
+  };
+  const pricingMock = {
+    sanitizeUploadedImage: x => x,
+    calculateServerShippingFee: () => 0,
+    validateAndComputeCouponDiscount: () => ({ discount: 0 })
+  };
+  const rateMock = {
+    extractClientIp: () => '127.0.0.1',
+    checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }),
+    clearRateLimit: async () => {}
+  };
+  const gw = compile('server/paymentGateway.ts', {
+    './whatsappCrm.js': { buildServerOrderWhatsAppMessage: () => '', dispatchWhatsAppViaCrm: async () => ({}), resolveCrmConfig: () => ({ configured: false }) },
+    './monitoring.js': monMock,
+    './metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) }
+  });
+  const { execute } = compile('api/store.ts', {
+    '../server/store.js': { neonDb: {}, mapRowToOrder: r => r },
+    '../server/whatsappCrm.js': { buildServerOrderWhatsAppMessage: () => '', dispatchWhatsAppViaCrm: async () => ({}), resolveCrmConfig: () => ({ configured: false }) },
+    '../server/paymentGateway.js': gw,
+    '../server/monitoring.js': monMock,
+    '../server/pricing.js': pricingMock,
+    '../server/rateLimit.js': rateMock,
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../lib/mediaStorage.js': mediaStorage,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': {},
+    '../lib/totp.js': totp,
+    '../lib/session.js': {
+      database: () => { throw new Error('Unexpected live database'); },
+      currentUser: () => null,
+      passwordMatches,
+      passwordHash,
+      pendingSecondFactor: async () => null,
+      issueSession: async () => {},
+      endAllSessions: async () => {},
+      clearSessionCookie() {}
+    }
+  });
+
+  const res = { setHeader() {} };
+  const productStaff = { id: 'staff-1', role: 'customer', email: 's@example.invalid', admin_permissions: ['products'] };
+  const ordersOnlyStaff = { id: 'staff-2', role: 'customer', email: 'o@example.invalid', admin_permissions: ['orders'] };
+  const denySql = () => { throw new Error('Must reject before DB'); };
+
+  // 1. Auth checks
+  await assert.rejects(
+    execute({}, res, { method: 'fetchProductImageForExport', args: ['p1', 'https://cdn.example.com/a.jpg'] }, { user: null, sql: denySql }),
+    e => e.status === 403
+  );
+  await assert.rejects(
+    execute({}, res, { method: 'fetchProductImageForExport', args: ['p1', 'https://cdn.example.com/a.jpg'] }, { user: ordersOnlyStaff, sql: denySql }),
+    e => e.status === 403
+  );
+
+  // 2. Arbitrary URL not registered on the product in DB is rejected
+  const dbRow = {
+    id: 'p1',
+    images: [
+      'https://cdn.example.com/valid.jpg',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://rebind.example.com/secret.jpg',
+      'https://cdn.example.com/evil.svg',
+      'https://cdn.example.com/huge.jpg'
+    ],
+    specs: {}
+  };
+  const sql = async () => [dbRow];
+  const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
+
+  await assert.rejects(
+    execute({}, res, { method: 'fetchProductImageForExport', args: ['p1', 'https://evil.example.com/other.jpg'] }, {
+      user: productStaff, sql, lookup: publicLookup
+    }),
+    e => e.status === 403
+  );
+
+  // 3. Private / metadata IPs & DNS rebinding to private IPs are blocked
+  await assert.rejects(
+    execute({}, res, { method: 'fetchProductImageForExport', args: ['p1', 'https://169.254.169.254/latest/meta-data/'] }, {
+      user: productStaff, sql, lookup: publicLookup
+    }),
+    e => e.status === 403
+  );
+  await assert.rejects(
+    execute({}, res, { method: 'fetchProductImageForExport', args: ['p1', 'https://rebind.example.com/secret.jpg'] }, {
+      user: productStaff,
+      sql,
+      lookup: async () => [{ address: '192.168.1.10', family: 4 }]
+    }),
+    e => e.status === 403
+  );
+
+  // 4. Non-raster / SVG responses are rejected
+  await assert.rejects(
+    execute({}, res, { method: 'fetchProductImageForExport', args: ['p1', 'https://cdn.example.com/evil.svg'] }, {
+      user: productStaff,
+      sql,
+      lookup: publicLookup,
+      fetch: async () => new Response('<svg/>', { status: 200, headers: { 'content-type': 'image/svg+xml' } })
+    }),
+    e => e.status === 415
+  );
+
+  // 5. Oversized image payloads are rejected
+  await assert.rejects(
+    execute({}, res, { method: 'fetchProductImageForExport', args: ['p1', 'https://cdn.example.com/huge.jpg'] }, {
+      user: productStaff,
+      sql,
+      lookup: publicLookup,
+      fetch: async () => new Response(new Uint8Array(2_600_000), { status: 200, headers: { 'content-type': 'image/jpeg' } })
+    }),
+    e => e.status === 413
+  );
+
+  // 6. Valid registered external raster image returns base64 + contentType
+  const ok = await execute({}, res, { method: 'fetchProductImageForExport', args: ['p1', 'https://cdn.example.com/valid.jpg'] }, {
+    user: productStaff,
+    sql,
+    lookup: publicLookup,
+    fetch: async () => new Response(TINY_JPEG_BYTES, { status: 200, headers: { 'content-type': 'image/jpeg' } })
+  });
+  assert.equal(ok.contentType, 'image/jpeg');
+  assert.deepEqual(Array.from(Buffer.from(ok.base64, 'base64')), Array.from(TINY_JPEG_BYTES));
+});

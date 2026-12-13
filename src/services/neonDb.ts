@@ -741,6 +741,17 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     return await callStore('createImageUploadUrl', [params]);
   },
 
+  async fetchProductImageForExport(
+    productId: string,
+    imageUrl: string
+  ): Promise<{ base64: string; contentType: string } | null> {
+    try {
+      return await callStore('fetchProductImageForExport', [productId, imageUrl]);
+    } catch {
+      return null;
+    }
+  },
+
   async updateScrapedProductStatus(
     scrapedId: string,
     status: 'pending' | 'ignored' | 'already_in_store'

@@ -110,7 +110,7 @@ test('validateQuickSaveDraft and isDraftDirty enforce clean inline name/price/im
   });
 });
 
-test('ProductsCatalogManager renders focused inline table view (image, inline name, inline price, save, full edit)', () => {
+test('ProductsCatalogManager renders focused inline table view (image, inline name, inline price, save, full edit, zip export)', () => {
   const { ProductsCatalogManager } = loadManager();
   const html = renderToString(
     React.createElement(ProductsCatalogManager, {
@@ -123,7 +123,8 @@ test('ProductsCatalogManager renders focused inline table view (image, inline na
       onToggleFeatured: () => {},
       onDuplicate: () => {},
       onDelete: () => {},
-      onShowInfo: () => {}
+      onShowInfo: () => {},
+      onDownloadZip: () => {}
     })
   );
 
@@ -134,12 +135,14 @@ test('ProductsCatalogManager renders focused inline table view (image, inline na
   assert.match(html, /value="499"/);
   assert.match(html, /حفظ/);
   assert.match(html, /تعديل كامل/);
+  assert.match(html, /تنزيل ملف مضغوط للمنتج شاحن أنكر زولو 20 وات/);
+  assert.match(html, />ZIP</);
   // Table remains focused without heavy battery/condition spec columns
   assert.doesNotMatch(html, /<th>البطارية<\/th>/);
   assert.doesNotMatch(html, /<th>الحالة<\/th>/);
 });
 
-test('ProductsCatalogManager renders square card grid view with large image, inline name, inline price, save and details trigger', () => {
+test('ProductsCatalogManager renders square card grid view with large image, inline name, inline price, save, zip export and details trigger', () => {
   const { ProductsCatalogManager } = loadManager();
   const html = renderToString(
     React.createElement(ProductsCatalogManager, {
@@ -152,7 +155,8 @@ test('ProductsCatalogManager renders square card grid view with large image, inl
       onToggleFeatured: () => {},
       onDuplicate: () => {},
       onDelete: () => {},
-      onShowInfo: () => {}
+      onShowInfo: () => {},
+      onDownloadZip: () => {}
     })
   );
 
@@ -164,4 +168,6 @@ test('ProductsCatalogManager renders square card grid view with large image, inl
   assert.match(html, /value="2150"/);
   assert.match(html, /حفظ/);
   assert.match(html, /التفاصيل/);
+  assert.match(html, /تنزيل ملف مضغوط للمنتج سماعة سوند كور P30i/);
+  assert.match(html, />ZIP</);
 });

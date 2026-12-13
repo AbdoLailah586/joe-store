@@ -52,6 +52,7 @@ import {
   FolderPlus,
   Eye,
   EyeOff,
+  FileArchive,
   Printer
 } from 'lucide-react';
 
@@ -193,7 +194,22 @@ export const AdminDashboard: React.FC = () => {
 
   const { t, language, formatPrice } = useLanguage();
   const { openDetails } = useDetails();
-  const showProductInfo = (p: Product) => openDetails({ ...productDetail(p, language, formatPrice, canAccessSection('inventory') || canAccessSection('products')), actions: canAccessSection('products') ? [{ label: 'تعديل المنتج', run: () => handleOpenEditProduct(p) }] : [] });
+  const handleDownloadProductZip = async (product: Product) => {
+    const { downloadProductZip } = await import('../../utils/productExportZip');
+    return await downloadProductZip(product, {
+      fetchExternalImage: (productId, imageUrl) =>
+        neonDb.fetchProductImageForExport(productId, imageUrl)
+    });
+  };
+  const showProductInfo = (p: Product) => openDetails({
+    ...productDetail(p, language, formatPrice, canAccessSection('inventory') || canAccessSection('products')),
+    actions: canAccessSection('products')
+      ? [
+          { label: 'تعديل المنتج', run: () => handleOpenEditProduct(p) },
+          { label: 'تنزيل ملف ZIP (الصور + التفاصيل)', run: () => { void handleDownloadProductZip(p); } }
+        ]
+      : []
+  });
   const showOrderInfo = (o: Order) => openDetails(orderDetail(o, formatPrice, showProductInfo));
 
   const [activeTab, setSection] = useState<AdminSection>(initialAdminSection);
@@ -664,6 +680,7 @@ export const AdminDashboard: React.FC = () => {
   const [customColorName, setCustomColorName] = useState('');
   const [customColorHex, setCustomColorHex] = useState('#111827');
   const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [isDownloadingModalZip, setIsDownloadingModalZip] = useState(false);
   const [isUploadingProductImages, setIsUploadingProductImages] = useState(false);
 
   const handleOpenAddProduct = () => {
@@ -1159,6 +1176,7 @@ export const AdminDashboard: React.FC = () => {
               }
             }}
             onShowInfo={showProductInfo}
+            onDownloadZip={handleDownloadProductZip}
             onUploadImage={async (file) => {
               const res = await uploadOptimizedImage(
                 file,
@@ -3608,21 +3626,68 @@ export const AdminDashboard: React.FC = () => {
                 </span>
               </label>
               {productSaveError && <p role="alert" className="text-rose-700">{productSaveError}</p>}
-              <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddProductModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-600"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingProduct}
-                  className="px-6 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-black font-extrabold shadow-glow-gold"
-                >
-                  {isSavingProduct ? 'جاري الحفظ...' : 'حفظ المنتج'}
-                </button>
+              <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                {editingProduct ? (
+                  <button
+                    type="button"
+                    disabled={isDownloadingModalZip}
+                    onClick={async () => {
+                      if (isDownloadingModalZip) return;
+                      setIsDownloadingModalZip(true);
+                      try {
+                        let parsedSpecs = editingProduct.specs;
+                        try {
+                          const candidate = JSON.parse(specsInput);
+                          if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+                            parsedSpecs = candidate;
+                          }
+                        } catch {}
+                        const draftProduct: Product = {
+                          ...editingProduct,
+                          ...prodForm,
+                          id: editingProduct.id,
+                          name_ar: (prodForm.name_ar || editingProduct.name_ar || '').trim(),
+                          name_en: (prodForm.name_en || editingProduct.name_en || '').trim(),
+                          brand: (prodForm.brand || editingProduct.brand || '').trim(),
+                          price: prodForm.price ?? editingProduct.price,
+                          stock: prodForm.stock ?? editingProduct.stock,
+                          warranty_months: prodForm.warranty_months ?? editingProduct.warranty_months,
+                          images: normalizeProductImages(prodForm.images),
+                          about_item: Array.isArray(prodForm.about_item)
+                            ? prodForm.about_item.map(s => s.trim()).filter(Boolean)
+                            : editingProduct.about_item,
+                          specs: parsedSpecs,
+                          quick_specs: parsedSpecs
+                        };
+                        await handleDownloadProductZip(draftProduct);
+                      } catch (err: any) {
+                        setProductSaveError(err?.message || 'تعذر تنزيل الملف المضغوط للمنتج.');
+                      } finally {
+                        setIsDownloadingModalZip(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                  >
+                    <FileArchive className="w-4 h-4" />
+                    <span>{isDownloadingModalZip ? 'جاري تجهيز ZIP...' : 'تنزيل ZIP (صور + تفاصيل)'}</span>
+                  </button>
+                ) : <span />}
+                <div className="flex items-center gap-2 ms-auto">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddProductModalOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-slate-100 text-slate-600"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingProduct}
+                    className="px-6 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-black font-extrabold shadow-glow-gold"
+                  >
+                    {isSavingProduct ? 'جاري الحفظ...' : 'حفظ المنتج'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

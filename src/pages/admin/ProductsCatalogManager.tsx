@@ -5,9 +5,11 @@ import {
   Edit,
   Eye,
   EyeOff,
+  FileArchive,
   Image as ImageIcon,
   LayoutGrid,
   Link2,
+  Loader2,
   Save,
   Star,
   Table2,
@@ -39,6 +41,12 @@ export interface ProductInlineDraft {
   images: string[];
 }
 
+export interface ProductZipDownloadOutcome {
+  zipFileName?: string;
+  imageCount?: number;
+  failedImages?: { url: string; reason: string }[];
+}
+
 export interface ProductsCatalogManagerProps {
   products: Product[];
   homepageFeaturedIds: string[];
@@ -50,6 +58,7 @@ export interface ProductsCatalogManagerProps {
   onDelete: (product: Product) => void;
   onShowInfo: (product: Product) => void;
   onUploadImage?: (file: File) => Promise<string>;
+  onDownloadZip?: (product: Product) => Promise<ProductZipDownloadOutcome | void> | void;
   initialViewMode?: ProductsViewMode;
 }
 
@@ -119,6 +128,7 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
   onDelete,
   onShowInfo,
   onUploadImage,
+  onDownloadZip,
   initialViewMode = 'table'
 }) => {
   const [viewMode, setViewMode] = useState<ProductsViewMode>(() =>
@@ -128,6 +138,9 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
   const [drafts, setDrafts] = useState<Record<string, ProductInlineDraft>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
+  const [downloadingZipId, setDownloadingZipId] = useState<string | null>(null);
+  const [zipDoneIds, setZipDoneIds] = useState<Record<string, boolean>>({});
+  const [zipWarnings, setZipWarnings] = useState<Record<string, string>>({});
   const [urlEditorId, setUrlEditorId] = useState<string | null>(null);
   const [urlInputValue, setUrlInputValue] = useState<string>('');
 
@@ -259,6 +272,67 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
     setUrlEditorId(null);
   };
 
+  const resolveProductForZip = (p: Product): Product => {
+    const draft = drafts[p.id];
+    if (!draft || !isDraftDirty(p, draft)) return p;
+    const check = validateQuickSaveDraft(draft);
+    if (check.valid && check.payload) {
+      return {
+        ...p,
+        name_ar: check.payload.name_ar,
+        price: check.payload.price,
+        images: check.payload.images.length > 0 ? check.payload.images : p.images
+      };
+    }
+    return {
+      ...p,
+      name_ar: draft.name_ar.trim() || p.name_ar,
+      images: draft.images.length > 0 ? normalizeProductImages(draft.images) : p.images
+    };
+  };
+
+  const handleDownloadProductZip = async (p: Product) => {
+    if (!onDownloadZip || downloadingZipId === p.id) return;
+    setRowErrors(prev => {
+      if (!prev[p.id]) return prev;
+      const next = { ...prev };
+      delete next[p.id];
+      return next;
+    });
+    setZipWarnings(prev => {
+      if (!prev[p.id]) return prev;
+      const next = { ...prev };
+      delete next[p.id];
+      return next;
+    });
+    setDownloadingZipId(p.id);
+    try {
+      const result = await onDownloadZip(resolveProductForZip(p));
+      setZipDoneIds(prev => ({ ...prev, [p.id]: true }));
+      window.setTimeout(() => {
+        setZipDoneIds(prev => {
+          if (!prev[p.id]) return prev;
+          const next = { ...prev };
+          delete next[p.id];
+          return next;
+        });
+      }, 2400);
+      if (result && Array.isArray(result.failedImages) && result.failedImages.length > 0) {
+        setZipWarnings(prev => ({
+          ...prev,
+          [p.id]: `تم تنزيل الأرشيف، لكن تعذر تحميل ${result.failedImages!.length} صورة خارجية (الرابط محفوظ داخل الملف النصي).`
+        }));
+      }
+    } catch (err: any) {
+      setRowErrors(prev => ({
+        ...prev,
+        [p.id]: err?.message || 'تعذر تجهيز الملف المضغوط للمنتج.'
+      }));
+    } finally {
+      setDownloadingZipId(prev => (prev === p.id ? null : prev));
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* View Mode Switcher & Bulk Save Bar */}
@@ -330,7 +404,7 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
                   <th className="p-3.5 w-44">الصورة</th>
                   <th className="p-3.5 min-w-[260px]">اسم المنتج</th>
                   <th className="p-3.5 w-44">السعر (ج.م)</th>
-                  <th className="p-3.5 w-64 text-center">حفظ وتعديل</th>
+                  <th className="p-3.5 w-72 text-center">حفظ وتعديل</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-slate-800">
@@ -469,6 +543,11 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
                               {err}
                             </p>
                           )}
+                          {zipWarnings[p.id] && (
+                            <p role="status" className="text-[11px] font-bold text-amber-800">
+                              {zipWarnings[p.id]}
+                            </p>
+                          )}
                         </div>
                       </td>
 
@@ -527,6 +606,36 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
                             <Edit className="w-3.5 h-3.5" />
                             <span>تعديل كامل</span>
                           </button>
+
+                          {onDownloadZip && (
+                            <button
+                              type="button"
+                              onClick={() => { void handleDownloadProductZip(p); }}
+                              disabled={downloadingZipId === p.id}
+                              aria-label={`تنزيل ملف مضغوط للمنتج ${p.name_ar}`}
+                              className={`px-2.5 py-2 rounded-xl border text-xs font-extrabold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60 ${
+                                zipDoneIds[p.id]
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                  : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                              }`}
+                              title="تنزيل ملف مضغوط (ZIP) بكل الصور + ملف نصي بكل تفاصيل المنتج"
+                            >
+                              {downloadingZipId === p.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : zipDoneIds[p.id] ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <FileArchive className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {downloadingZipId === p.id
+                                  ? 'جاري...'
+                                  : zipDoneIds[p.id]
+                                    ? 'تم'
+                                    : 'ZIP'}
+                              </span>
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -770,15 +879,20 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
                         {err}
                       </p>
                     )}
+                    {zipWarnings[p.id] && (
+                      <p role="status" className="text-[11px] font-bold text-amber-800">
+                        {zipWarnings[p.id]}
+                      </p>
+                    )}
                   </div>
 
-                  {/* Card Footer: Save + Full Edit */}
-                  <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
+                  {/* Card Footer: Save + Full Edit + Download ZIP */}
+                  <div className="flex items-center flex-wrap gap-1.5 pt-1 border-t border-slate-100">
                     <button
                       type="button"
                       onClick={() => handleSaveOne(p)}
                       disabled={!dirty}
-                      className={`flex-1 py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                      className={`flex-1 min-w-[72px] py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
                         justSaved
                           ? 'bg-emerald-600 text-white'
                           : dirty
@@ -802,12 +916,42 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
                     <button
                       type="button"
                       onClick={() => onFullEdit(p)}
-                      className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      className="py-2 px-2.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                       title="فتح صفحة التعديل الكامل لباقي التفاصيل"
                     >
                       <Edit className="w-3.5 h-3.5" />
                       <span>التفاصيل</span>
                     </button>
+
+                    {onDownloadZip && (
+                      <button
+                        type="button"
+                        onClick={() => { void handleDownloadProductZip(p); }}
+                        disabled={downloadingZipId === p.id}
+                        aria-label={`تنزيل ملف مضغوط للمنتج ${p.name_ar}`}
+                        className={`py-2 px-2.5 rounded-xl border text-xs font-extrabold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60 ${
+                          zipDoneIds[p.id]
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                            : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                        }`}
+                        title="تنزيل ملف مضغوط (ZIP) بكل الصور + ملف نصي بكل تفاصيل المنتج"
+                      >
+                        {downloadingZipId === p.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : zipDoneIds[p.id] ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <FileArchive className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {downloadingZipId === p.id
+                            ? '...'
+                            : zipDoneIds[p.id]
+                              ? 'تم'
+                              : 'ZIP'}
+                        </span>
+                      </button>
+                    )}
 
                     <button
                       type="button"

@@ -4,6 +4,8 @@ import { sendTransactionalEmail } from '../lib/mailer.js';
 import { checkRateLimit, clearRateLimit, extractClientIp } from '../server/rateLimit.js';
 import { generateTotpSecret, totpAuthUrl, verifyTotpCode } from '../lib/totp.js';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { canAccessSection, isFullAdmin, normalizePermissions, publicUser, OWNER_EMAIL } from '../lib/access.js';
 import { normalizePhone } from '../src/utils/deliveryAddress.js';
 import { saveOrder, cancelOrder as cancelStoredOrder } from '../server/orderWrites.js';
@@ -15,7 +17,7 @@ import {
   resolveDepositSettings,
   calculateServerDepositAmount
 } from '../server/pricing.js';
-import { recordOperationalAlert } from '../server/monitoring.js';
+import { recordOperationalAlert, fetchWithTimeout } from '../server/monitoring.js';
 import { enqueueBackgroundJob, processPendingBackgroundJobs } from '../server/jobs.js';
 import { sendMetaConversionEvent } from '../server/metaCapi.js';
 import {
@@ -66,7 +68,8 @@ const policies: Record<string,string[]> = {
   getPrintAdminConfig:['orders','fulfillment','settings'],
   regeneratePrintStationToken:['orders','fulfillment','settings'],
   requeueOrderPrint:['orders','fulfillment','settings'],
-  createImageUploadUrl:['products','overview','settings']
+  createImageUploadUrl:['products','overview','settings'],
+  fetchProductImageForExport:['products']
 };
 function safeSettings(settings: any) {
   if (!settings || typeof settings !== 'object') return settings;
@@ -100,6 +103,100 @@ function safeProduct(product: any, privileged: boolean) {
   const p={...product};
   for (const key of ['cost_price','source_row','source_name','source_item_code','raw_source_stock']) delete p[key];
   return p;
+}
+
+const MAX_EXPORT_PROXY_IMAGE_BYTES = 2_500_000;
+const EXPORT_IMAGE_MIME_RE = /^image\/(jpeg|jpg|png|webp|gif|avif)(?:\s*;|$)/i;
+
+function isPrivateOrReservedIp(ipRaw: string): boolean {
+  const clean = String(ipRaw || '').split('%')[0].trim().toLowerCase();
+  if (!clean) return true;
+  if (clean.startsWith('::ffff:')) {
+    return isPrivateOrReservedIp(clean.slice('::ffff:'.length));
+  }
+  const ipVer = isIP(clean);
+  if (ipVer === 4) {
+    const parts = clean.split('.').map(Number);
+    if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b, c] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (ipVer === 6) {
+    if (clean === '::' || clean === '::1') return true;
+    const firstHextet = clean.split(':')[0] || '';
+    const val = Number.parseInt(firstHextet, 16);
+    if (Number.isNaN(val)) return true;
+    // fc00::/7 (unique local), fe80::/10 (link-local), ff00::/8 (multicast)
+    if ((val & 0xfe00) === 0xfc00) return true;
+    if ((val & 0xffc0) === 0xfe80) return true;
+    if ((val & 0xff00) === 0xff00) return true;
+    return false;
+  }
+  return true;
+}
+
+async function assertSafePublicImageUrl(rawUrl: string, lookupImpl: typeof lookup = lookup): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw fail(400, 'رابط الصورة غير صالح.');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw fail(400, 'يُسمح بروابط HTTP/HTTPS فقط.');
+  }
+  if (parsed.username || parsed.password) {
+    throw fail(400, 'رابط الصورة يحتوي على بيانات اعتماد غير مسموحة.');
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw fail(403, 'غير مسموح بالوصول إلى عناوين داخلية.');
+  }
+  if (isIP(host)) {
+    if (isPrivateOrReservedIp(host)) throw fail(403, 'غير مسموح بالوصول إلى عناوين الشبكة الداخلية.');
+    return parsed;
+  }
+  const records = await lookupImpl(host, { all: true }).catch(() => []);
+  if (!Array.isArray(records) || records.length === 0) {
+    throw fail(400, 'تعذر حل اسم النطاق للصورة.');
+  }
+  for (const rec of records) {
+    if (!rec?.address || isPrivateOrReservedIp(rec.address)) {
+      throw fail(403, 'تم رفض عنوان IP غير عام لحماية الخادم.');
+    }
+  }
+  return parsed;
+}
+
+function collectRowExportImageSet(row: any): Set<string> {
+  const out = new Set<string>();
+  const add = (val: unknown) => {
+    if (typeof val !== 'string') return;
+    const t = val.trim();
+    if (t) out.add(t);
+  };
+  if (Array.isArray(row?.images)) row.images.forEach(add);
+  let details: any = row?.specs?.__product_data;
+  if (typeof details === 'string') {
+    try { details = JSON.parse(details); } catch { details = null; }
+  }
+  if (details && typeof details === 'object') {
+    if (Array.isArray(details.images)) details.images.forEach(add);
+    if (Array.isArray(details.recorded_images)) details.recorded_images.forEach(add);
+    if (Array.isArray(details.feature_banners)) {
+      for (const b of details.feature_banners) add(b?.image_url);
+    }
+  }
+  return out;
 }
 function requestVisitorMeta(req: any): Record<string, string> {
   try {
@@ -308,6 +405,69 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const key = buildMediaObjectKey(folder, contentType);
     const presigned = presignMediaPutUrl(mediaCfg, { key, contentType });
     return { configured: true, ...presigned };
+  }
+  if(method==='fetchProductImageForExport') {
+    const productId = String(args[0] || '').trim();
+    const rawImageUrl = String(args[1] || '').trim();
+    if (!productId || !rawImageUrl) {
+      throw fail(400, 'معرّف المنتج ورابط الصورة مطلوبان.');
+    }
+    const mediaCfg = resolveMediaConfig();
+    const isStoreMediaUrl = Boolean(
+      mediaCfg.configured && (
+        (mediaCfg.cdnBaseUrl && rawImageUrl.startsWith(`${mediaCfg.cdnBaseUrl}/`)) ||
+        (mediaCfg.endpoint && rawImageUrl.startsWith(`${mediaCfg.endpoint}/${mediaCfg.bucket}/`))
+      )
+    );
+    const rows = await sql`SELECT id, images, specs FROM products WHERE id = ${productId} LIMIT 1`;
+    const row = rows?.[0];
+    if (!row && !isStoreMediaUrl) {
+      throw fail(404, 'المنتج غير موجود في قاعدة البيانات.');
+    }
+    if (!isStoreMediaUrl) {
+      const allowedUrls = collectRowExportImageSet(row);
+      if (!allowedUrls.has(rawImageUrl)) {
+        throw fail(403, 'رابط الصورة غير مسجل ضمن صور هذا المنتج.');
+      }
+    }
+    const fetchImpl: typeof fetch = deps?.fetch || fetch;
+    const lookupImpl: typeof lookup = deps?.lookup || lookup;
+    let currentUrl = await assertSafePublicImageUrl(rawImageUrl, lookupImpl);
+    let response: Response | null = null;
+    for (let hop = 0; hop < 3; hop++) {
+      response = await fetchWithTimeout(
+        currentUrl.toString(),
+        { method: 'GET', redirect: 'manual', headers: { Accept: 'image/jpeg,image/png,image/webp,image/gif,image/avif,*/*;q=0.5' } },
+        8000,
+        fetchImpl
+      );
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location) throw fail(502, 'إعادة توجيه غير صالحة للصورة.');
+        currentUrl = await assertSafePublicImageUrl(new URL(location, currentUrl).toString(), lookupImpl);
+        continue;
+      }
+      break;
+    }
+    if (!response || !response.ok) {
+      throw fail(502, 'تعذر تحميل الصورة من المصدر الخارجي.');
+    }
+    const contentType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!EXPORT_IMAGE_MIME_RE.test(contentType)) {
+      throw fail(415, 'الملف المسترجع ليس صورة صالحة.');
+    }
+    const declaredLen = Number(response.headers.get('content-length') || '0');
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_EXPORT_PROXY_IMAGE_BYTES) {
+      throw fail(413, 'حجم الصورة أكبر من الحد المسموح للتصدير.');
+    }
+    const arrayBuf = await response.arrayBuffer();
+    if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > MAX_EXPORT_PROXY_IMAGE_BYTES) {
+      throw fail(413, 'حجم الصورة غير صالح أو يتجاوز 2.5 ميجابايت.');
+    }
+    return {
+      base64: Buffer.from(arrayBuf).toString('base64'),
+      contentType: contentType === 'image/jpg' ? 'image/jpeg' : contentType
+    };
   }
   if(method==='getPrintAdminConfig') {
     const current = store.getStoreSettings ? (await store.getStoreSettings().catch(() => null)) || {} : {};
