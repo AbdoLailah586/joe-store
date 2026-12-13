@@ -73,6 +73,70 @@ function sanitizeAdminSocialLinks(input: any): Product['social_links'] | undefin
   }
   return Object.keys(out).length ? out : undefined;
 }
+
+export const PRESET_PRODUCT_COLORS: { name_ar: string; name_en: string; hex: string }[] = [
+  { name_ar: 'أسود', name_en: 'Black', hex: '#111827' },
+  { name_ar: 'أبيض', name_en: 'White', hex: '#F8FAFC' },
+  { name_ar: 'فضي', name_en: 'Silver', hex: '#CBD5E1' },
+  { name_ar: 'رمادي فلكي', name_en: 'Space Gray', hex: '#4B5563' },
+  { name_ar: 'تيتانيوم طبيعي', name_en: 'Natural Titanium', hex: '#9E9A90' },
+  { name_ar: 'تيتانيوم صحراوي', name_en: 'Desert Titanium', hex: '#C29B7B' },
+  { name_ar: 'أزرق', name_en: 'Blue', hex: '#2563EB' },
+  { name_ar: 'أزرق سماوي', name_en: 'Sky Blue', hex: '#38BDF8' },
+  { name_ar: 'كحلي', name_en: 'Midnight Navy', hex: '#1E293B' },
+  { name_ar: 'ذهبي', name_en: 'Gold', hex: '#D4AF37' },
+  { name_ar: 'أخضر', name_en: 'Green', hex: '#16A34A' },
+  { name_ar: 'بنفسجي', name_en: 'Purple', hex: '#9333EA' },
+  { name_ar: 'وردي', name_en: 'Pink', hex: '#EC4899' },
+  { name_ar: 'أحمر', name_en: 'Red', hex: '#DC2626' },
+  { name_ar: 'برتقالي', name_en: 'Orange', hex: '#EA580C' },
+  { name_ar: 'شفاف', name_en: 'Clear', hex: '#E2E8F0' }
+];
+
+export function createEmptyProductForm(): Partial<Product> {
+  return {
+    name_ar: '',
+    name_en: '',
+    brand: '',
+    category: '' as CategoryKey,
+    condition: '' as ProductCondition,
+    battery_health: null,
+    storage: '',
+    color_ar: '',
+    color_en: '',
+    color_hex: '',
+    available_colors: [],
+    price: undefined,
+    original_price: undefined,
+    stock: undefined,
+    warranty_months: undefined,
+    catalog_status: undefined,
+    image_is_illustrative: false,
+    is_featured: false,
+    is_active: true,
+    about_item: [],
+    social_links: { facebook: '', tiktok: '', instagram: '' },
+    images: [],
+    description_ar: '',
+    description_en: '',
+  };
+}
+
+function normalizeProductColorsInput(raw: any): { name_ar: string; name_en: string; hex: string }[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: { name_ar: string; name_en: string; hex: string }[] = [];
+  for (const item of raw) {
+    if (!item || typeof item.name_ar !== 'string') continue;
+    const nameAr = item.name_ar.trim();
+    if (!nameAr || seen.has(nameAr)) continue;
+    seen.add(nameAr);
+    const nameEn = typeof item.name_en === 'string' && item.name_en.trim() ? item.name_en.trim() : nameAr;
+    const hex = /^#[0-9a-f]{3,8}$/i.test(String(item.hex || '').trim()) ? String(item.hex).trim() : '#64748b';
+    out.push({ name_ar: nameAr, name_en: nameEn, hex });
+  }
+  return out;
+}
 import { useStore } from '../../context/StoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -583,58 +647,43 @@ export const AdminDashboard: React.FC = () => {
     });
   };
 
-  // New/Edit Product Form State
-  const [prodForm, setProdForm] = useState<Partial<Product>>({
-    name_ar: '',
-    name_en: '',
-    brand: 'Apple',
-    category: 'smartphones',
-    condition: 'mint',
-    battery_health: 94,
-    storage: '128GB',
-    color_ar: 'أبيض',
-    price: 19500,
-    original_price: 22000,
-    stock: 5,
-    warranty_months: 6,
-    is_featured: false,
-    is_active: true,
-    social_links: { facebook: '', tiktok: '', instagram: '' },
-    images: ['/product-placeholder.svg'],
-    description_ar: '',
-  });
+  // New/Edit Product Form State (no pre-filled defaults; admin enters/picks fields explicitly)
+  const [prodForm, setProdForm] = useState<Partial<Product>>(createEmptyProductForm);
+  const [customColorName, setCustomColorName] = useState('');
+  const [customColorHex, setCustomColorHex] = useState('#111827');
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
 
   const handleOpenAddProduct = () => {
     setEditingProduct(null);
     setSpecsInput('{}');
     setProductSaveError('');
-    setProdForm({
-      name_ar: '',
-      name_en: '',
-      brand: 'Apple',
-      category: 'smartphones',
-      condition: 'mint',
-      battery_health: 94,
-      storage: '128GB',
-      color_ar: 'أزرق',
-      price: 19500,
-      original_price: 22000,
-      stock: 5,
-      warranty_months: 6,
-      is_featured: false,
-      is_active: true,
-      social_links: { facebook: '', tiktok: '', instagram: '' },
-      images: ['/product-placeholder.svg'],
-      description_ar: 'جهاز كسر زيرو خالي من الخدوش مع ضمان معتمد من متجر جو ستور.',
-    });
+    setCustomColorName('');
+    setCustomColorHex('#111827');
+    setProdForm(createEmptyProductForm());
     setIsAddProductModalOpen(true);
   };
 
   const handleOpenEditProduct = (prod: Product) => {
     if (!canAccessSection('products')) return;
     setEditingProduct(prod);
+    const initialColors = normalizeProductColorsInput(
+      Array.isArray(prod.available_colors) && prod.available_colors.length > 0
+        ? prod.available_colors
+        : (prod.color_ar && prod.color_ar.trim()
+            ? [{ name_ar: prod.color_ar.trim(), name_en: (prod.color_en || prod.color_ar).trim(), hex: prod.color_hex || '#64748b' }]
+            : [])
+    );
     setProdForm({
       ...prod,
+      name_ar: prod.name_ar || '',
+      name_en: prod.name_en || '',
+      brand: prod.brand || '',
+      condition: (prod.condition ?? '') as ProductCondition,
+      battery_health: prod.battery_health ?? null,
+      available_colors: initialColors,
+      color_ar: initialColors[0]?.name_ar || '',
+      color_en: initialColors[0]?.name_en || '',
+      color_hex: initialColors[0]?.hex || '',
       is_featured: !!prod.is_featured,
       is_active: prod.is_active !== false,
       social_links: {
@@ -644,9 +693,46 @@ export const AdminDashboard: React.FC = () => {
       },
       images: normalizeProductImages(prod.images)
     });
+    setCustomColorName('');
+    setCustomColorHex('#111827');
     setSpecsInput(JSON.stringify(prod.specs || {}, null, 2));
     setProductSaveError('');
     setIsAddProductModalOpen(true);
+  };
+
+  const applyColorsToForm = (nextColors: { name_ar: string; name_en: string; hex: string }[]) => {
+    const cleaned = normalizeProductColorsInput(nextColors);
+    setProdForm(prev => ({
+      ...prev,
+      available_colors: cleaned,
+      color_ar: cleaned[0]?.name_ar || '',
+      color_en: cleaned[0]?.name_en || '',
+      color_hex: cleaned[0]?.hex || ''
+    }));
+  };
+
+  const handleTogglePresetColor = (preset: { name_ar: string; name_en: string; hex: string }) => {
+    const current = normalizeProductColorsInput(prodForm.available_colors);
+    const exists = current.some(c => c.name_ar === preset.name_ar);
+    applyColorsToForm(exists ? current.filter(c => c.name_ar !== preset.name_ar) : [...current, preset]);
+  };
+
+  const handleAddCustomColor = () => {
+    const nameAr = customColorName.trim();
+    if (!nameAr) return;
+    const hex = /^#[0-9a-f]{3,8}$/i.test(customColorHex) ? customColorHex : '#64748b';
+    const current = normalizeProductColorsInput(prodForm.available_colors);
+    applyColorsToForm([...current, { name_ar: nameAr, name_en: nameAr, hex }]);
+    setCustomColorName('');
+  };
+
+  const handleRemoveColor = (nameAr: string) => {
+    const current = normalizeProductColorsInput(prodForm.available_colors);
+    applyColorsToForm(current.filter(c => c.name_ar !== nameAr));
+  };
+
+  const handleClearColors = () => {
+    applyColorsToForm([]);
   };
 
   const handleProductImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -702,9 +788,22 @@ export const AdminDashboard: React.FC = () => {
     });
   };
 
-  const handleSaveProduct = (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prodForm.name_ar || prodForm.price === undefined || prodForm.price < 0) return;
+    if (isSavingProduct) return;
+    const nameAr = (prodForm.name_ar || '').trim();
+    if (!nameAr) {
+      setProductSaveError('اكتب اسم المنتج بالعربي.');
+      return;
+    }
+    if (!prodForm.category) {
+      setProductSaveError('اختر القسم المناسب للمنتج.');
+      return;
+    }
+    if (prodForm.price === undefined || !Number.isFinite(prodForm.price) || prodForm.price < 0) {
+      setProductSaveError('أدخل سعر بيع صحيحًا (0 فأكثر).');
+      return;
+    }
     let specs: Record<string, string>;
     try {
       specs = JSON.parse(specsInput);
@@ -716,24 +815,58 @@ export const AdminDashboard: React.FC = () => {
       setProductSaveError('اكتب المواصفات بصيغة JSON، باستخدام اسم المواصفة وقيمتها كنصوص.');
       return;
     }
+    setProductSaveError('');
     const cleanedImages = normalizeProductImages(prodForm.images);
     const cleanedSocial = sanitizeAdminSocialLinks(prodForm.social_links);
+    const cleanedColors = normalizeProductColorsInput(prodForm.available_colors);
     const isActive = prodForm.is_active !== false;
-    const saved = { ...prodForm,
+    const stockVal = Math.max(0, Math.floor(Number(prodForm.stock || 0) || 0));
+    const warrantyVal = Math.max(0, Math.floor(Number(prodForm.warranty_months || 0) || 0));
+    const batteryVal = prodForm.battery_health != null && Number.isFinite(Number(prodForm.battery_health)) && Number(prodForm.battery_health) > 0
+      ? Math.min(100, Math.round(Number(prodForm.battery_health)))
+      : null;
+    const saved: Partial<Product> = {
+      ...prodForm,
+      name_ar: nameAr,
+      name_en: (prodForm.name_en || '').trim(),
+      brand: (prodForm.brand || '').trim(),
+      condition: (prodForm.condition ?? '') as ProductCondition,
+      battery_health: batteryVal,
+      warranty_months: warrantyVal,
+      stock: stockVal,
+      recorded_stock: stockVal,
+      original_price: prodForm.original_price != null && Number(prodForm.original_price) > 0 ? Number(prodForm.original_price) : undefined,
+      catalog_status: prodForm.catalog_status || undefined,
+      available_colors: cleanedColors,
+      color_ar: cleanedColors[0]?.name_ar || '',
+      color_en: cleanedColors[0]?.name_en || '',
+      color_hex: cleanedColors[0]?.hex || '',
+      description_ar: (prodForm.description_ar || '').trim(),
+      description_en: (prodForm.description_en || '').trim(),
+      about_item: Array.isArray(prodForm.about_item) ? prodForm.about_item.map(item => item.trim()).filter(Boolean) : [],
       images: cleanedImages,
       recorded_images: cleanedImages,
-      specs, quick_specs: specs,
+      specs,
+      quick_specs: specs,
       social_links: cleanedSocial ?? {},
       is_active: isActive,
       is_featured: !!prodForm.is_featured,
-      in_stock: (prodForm.stock ?? 0) > 0 && (prodForm.price ?? 0) > 0 && isActive };
+      in_stock: stockVal > 0 && prodForm.price > 0 && isActive
+    };
 
-    if (editingProduct) {
-      updateProduct(editingProduct.id, saved);
-    } else {
-      addProduct(saved);
+    setIsSavingProduct(true);
+    try {
+      const ok = editingProduct
+        ? await updateProduct(editingProduct.id, saved)
+        : await addProduct(saved);
+      if (ok === false) {
+        setProductSaveError('تعذر حفظ المنتج في قاعدة البيانات. تأكد من الاتصال والصلاحيات وحاول مرة أخرى.');
+        return;
+      }
+      setIsAddProductModalOpen(false);
+    } finally {
+      setIsSavingProduct(false);
     }
-    setIsAddProductModalOpen(false);
   };
 
   // WhatsApp Trigger Handling
@@ -1987,7 +2120,7 @@ export const AdminDashboard: React.FC = () => {
                                       oldPrice: prod.original_price ? String(prod.original_price) : String(Math.round(prod.price * 1.2)),
                                       cat: prod.category || 'smartphones',
                                       badge: 'الأكثر طلباً ⚡',
-                                      subtitle_ar: prod.description_ar ? prod.description_ar.slice(0, 110) : `متوفر الآن بحالة ${prod.condition === 'mint' ? 'كسر زيرو ممتاز' : 'جديد'} مع ضمان جو ستور المعتمد`,
+                                      subtitle_ar: prod.description_ar ? prod.description_ar.slice(0, 110) : `متوفر الآن${prod.condition === 'mint' ? ' بحالة كسر زيرو ممتاز' : prod.condition === 'brand_new' ? ' بحالة جديد' : ''} في متجر جو ستور`,
                                       image: prod.images?.[0] || '/product-placeholder.svg',
                                       linked_product_id: prod.id,
                                       product_id: prod.id,
@@ -2941,9 +3074,9 @@ export const AdminDashboard: React.FC = () => {
                 <input
                   type="text"
                   required
-                  value={prodForm.name_ar}
+                  value={prodForm.name_ar || ''}
                   onChange={(e) => setProdForm({ ...prodForm, name_ar: e.target.value })}
-                  placeholder="مثال: آيفون 13 مساحة 128 كسر زيرو"
+                  placeholder="مثال: آيفون 13 مساحة 128"
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900 focus:outline-none focus:border-amber-400"
                 />
               </div>
@@ -2952,21 +3085,23 @@ export const AdminDashboard: React.FC = () => {
                 <label className="block text-slate-600 mb-1">اسم المنتج بالإنجليزي</label>
                 <input
                   type="text"
-                  value={prodForm.name_en}
+                  value={prodForm.name_en || ''}
                   onChange={(e) => setProdForm({ ...prodForm, name_en: e.target.value })}
-                  placeholder="e.g. Apple iPhone 13 128GB Mint"
+                  placeholder="اختياري — مثال: Apple iPhone 13 128GB"
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-outfit"
                 />
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-slate-600 mb-1">القسم</label>
+                  <label className="block text-slate-600 mb-1">القسم *</label>
                   <select
-                    value={prodForm.category}
+                    required
+                    value={prodForm.category || ''}
                     onChange={(e) => setProdForm({ ...prodForm, category: e.target.value as CategoryKey })}
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900"
                   >
+                    <option value="">-- اختر القسم --</option>
                     {currentCategories.map((cat) => (
                       <option key={cat.key} value={cat.key}>
                         {cat.name_ar} ({cat.key})
@@ -2978,31 +3113,36 @@ export const AdminDashboard: React.FC = () => {
                     {!currentCategories.some((c) => c.key === 'gaming') && (
                       <option value="gaming">أجهزة وإكسسوارات الألعاب (gaming)</option>
                     )}
-                    {!currentCategories.some((c) => c.key === prodForm.category) && prodForm.category && !['printers', 'gaming'].includes(prodForm.category) && (
+                    {!currentCategories.some((c) => c.key === 'accessories') && (
+                      <option value="accessories">إكسسوارات متنوعة (accessories)</option>
+                    )}
+                    {!currentCategories.some((c) => c.key === prodForm.category) && prodForm.category && !['printers', 'gaming', 'accessories'].includes(prodForm.category) && (
                       <option value={prodForm.category}>{prodForm.category}</option>
                     )}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-slate-600 mb-1">الماركة</label>
+                  <label className="block text-slate-600 mb-1">الماركة (البراند)</label>
                   <input
                     type="text"
-                    value={prodForm.brand}
+                    value={prodForm.brand || ''}
                     onChange={(e) => setProdForm({ ...prodForm, brand: e.target.value })}
+                    placeholder="اختياري (مثال: Apple, Anker)"
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-slate-600 mb-1">الحالة</label>
+                  <label className="block text-slate-600 mb-1">حالة المنتج</label>
                   <select
-                    value={prodForm.condition}
+                    value={prodForm.condition ?? ''}
                     onChange={(e) => setProdForm({ ...prodForm, condition: e.target.value as ProductCondition })}
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900"
                   >
-                    <option value="mint">كسر زيرو ممتاز</option>
+                    <option value="">-- بدون تحديد (اختياري) --</option>
                     <option value="brand_new">جديد متبرشم</option>
+                    <option value="mint">كسر زيرو ممتاز</option>
                     <option value="used_good">استعمال خفيف</option>
                     <option value="unknown">الحالة غير محددة</option>
                   </select>
@@ -3012,9 +3152,14 @@ export const AdminDashboard: React.FC = () => {
                   <label className="block text-slate-600 mb-1">نسبة البطارية %</label>
                   <input
                     type="number"
-                    value={prodForm.battery_health || ''}
-                    onChange={(e) => setProdForm({ ...prodForm, battery_health: Number(e.target.value) || null })}
-                    placeholder="94"
+                    min={1}
+                    max={100}
+                    value={prodForm.battery_health ?? ''}
+                    onChange={(e) => setProdForm({
+                      ...prodForm,
+                      battery_health: e.target.value === '' ? null : Math.min(100, Math.max(1, Number(e.target.value)))
+                    })}
+                    placeholder="اختياري"
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-outfit"
                   />
                 </div>
@@ -3026,8 +3171,10 @@ export const AdminDashboard: React.FC = () => {
                   <input
                     type="number"
                     required
+                    min={0}
                     value={prodForm.price ?? ''}
-                    onChange={(e) => setProdForm({ ...prodForm, price: Number(e.target.value) })}
+                    onChange={(e) => setProdForm({ ...prodForm, price: e.target.value === '' ? undefined : Number(e.target.value) })}
+                    placeholder="0"
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-outfit font-bold"
                   />
                 </div>
@@ -3036,8 +3183,10 @@ export const AdminDashboard: React.FC = () => {
                   <label className="block text-slate-600 mb-1">السعر قبل الخصم</label>
                   <input
                     type="number"
-                    value={prodForm.original_price || ''}
-                    onChange={(e) => setProdForm({ ...prodForm, original_price: Number(e.target.value) })}
+                    min={0}
+                    value={prodForm.original_price ?? ''}
+                    onChange={(e) => setProdForm({ ...prodForm, original_price: e.target.value === '' ? undefined : Number(e.target.value) })}
+                    placeholder="اختياري"
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-outfit"
                   />
                 </div>
@@ -3046,8 +3195,10 @@ export const AdminDashboard: React.FC = () => {
                   <label className="block text-slate-600 mb-1">المخزون (الكمية)</label>
                   <input
                     type="number"
-                    value={prodForm.stock ?? 0}
-                    onChange={(e) => setProdForm({ ...prodForm, stock: Number(e.target.value) })}
+                    min={0}
+                    value={prodForm.stock ?? ''}
+                    onChange={(e) => setProdForm({ ...prodForm, stock: e.target.value === '' ? undefined : Number(e.target.value) })}
+                    placeholder="0"
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-outfit"
                   />
                 </div>
@@ -3056,11 +3207,130 @@ export const AdminDashboard: React.FC = () => {
                   <label className="block text-slate-600 mb-1">شهور الضمان</label>
                   <input
                     type="number"
-                    value={prodForm.warranty_months ?? 0}
-                    onChange={(e) => setProdForm({ ...prodForm, warranty_months: Number(e.target.value) })}
+                    min={0}
+                    value={prodForm.warranty_months ?? ''}
+                    onChange={(e) => setProdForm({ ...prodForm, warranty_months: e.target.value === '' ? undefined : Number(e.target.value) })}
+                    placeholder="اختياري (0 = بدون)"
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-outfit"
                   />
                 </div>
+              </div>
+
+              {/* Product Colors Picker (Presets + Custom + Option for No Colors) */}
+              <div className="space-y-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Palette className="w-4 h-4 text-amber-600" />
+                    <span className="text-slate-800 font-bold text-xs">ألوان المنتج (اختياري)</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      (prodForm.available_colors?.length || 0) > 0
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-slate-200 text-slate-600'
+                    }`}>
+                      {(prodForm.available_colors?.length || 0) > 0
+                        ? `محدد ${prodForm.available_colors?.length} لون`
+                        : 'بدون ألوان'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleClearColors}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                      (prodForm.available_colors?.length || 0) === 0
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    بدون ألوان (عدم إضافة ألوان)
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-slate-500">
+                  اختر لوناً أو أكثر من الألوان الجاهزة أدناه، أو أضف لوناً مخصصاً، أو اتركه على «بدون ألوان».
+                </p>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {PRESET_PRODUCT_COLORS.map((preset) => {
+                    const selected = (prodForm.available_colors || []).some(c => c.name_ar === preset.name_ar);
+                    return (
+                      <button
+                        key={preset.name_ar}
+                        type="button"
+                        onClick={() => handleTogglePresetColor(preset)}
+                        aria-pressed={selected}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                          selected
+                            ? 'bg-amber-100 border-amber-500 text-slate-900 ring-1 ring-amber-400 shadow-xs'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span
+                          style={{ backgroundColor: preset.hex }}
+                          className="w-3.5 h-3.5 rounded-full border border-slate-300 flex-shrink-0"
+                        />
+                        <span>{preset.name_ar}</span>
+                        {selected && <Check className="w-3 h-3 text-amber-700" />}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <input
+                    type="color"
+                    aria-label="اختيار درجة اللون المخصص"
+                    value={customColorHex}
+                    onChange={(e) => setCustomColorHex(e.target.value)}
+                    className="w-9 h-9 p-0.5 rounded-xl border border-slate-300 bg-white cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={customColorName}
+                    onChange={(e) => setCustomColorName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomColor();
+                      }
+                    }}
+                    placeholder="أو اكتب اسماً للون مخصص (مثال: برونزي)"
+                    className="flex-1 min-w-[180px] bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomColor}
+                    disabled={!customColorName.trim()}
+                    className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black text-xs font-extrabold transition-colors cursor-pointer"
+                  >
+                    إضافة لون
+                  </button>
+                </div>
+
+                {prodForm.available_colors && prodForm.available_colors.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-200">
+                    {prodForm.available_colors.map((c) => (
+                      <span
+                        key={c.name_ar}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-300 text-[11px] font-bold text-slate-800"
+                      >
+                        <span
+                          style={{ backgroundColor: c.hex }}
+                          className="w-3 h-3 rounded-full border border-slate-300"
+                        />
+                        <span>{c.name_ar}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveColor(c.name_ar)}
+                          aria-label={`حذف لون ${c.name_ar}`}
+                          className="text-slate-400 hover:text-rose-600 transition-colors"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
@@ -3188,11 +3458,12 @@ export const AdminDashboard: React.FC = () => {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <label className="text-slate-600">حالة التفاصيل
-                  <select value={prodForm.catalog_status || 'estimated'}
-                    onChange={e => setProdForm({ ...prodForm, catalog_status: e.target.value as Product['catalog_status'] })}
+                  <select value={prodForm.catalog_status || ''}
+                    onChange={e => setProdForm({ ...prodForm, catalog_status: (e.target.value || undefined) as Product['catalog_status'] })}
                     className="w-full mt-1 bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900">
-                    <option value="estimated">تقديرية / تحتاج مراجعة</option>
+                    <option value="">-- بدون تحديد (عادي) --</option>
                     <option value="verified">مؤكدة بعد المراجعة</option>
+                    <option value="estimated">تقديرية / تحتاج مراجعة</option>
                   </select>
                 </label>
                 <label className="text-slate-600 flex items-center gap-2">
@@ -3318,9 +3589,10 @@ export const AdminDashboard: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold shadow-glow-gold"
+                  disabled={isSavingProduct}
+                  className="px-6 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-black font-extrabold shadow-glow-gold"
                 >
-                  حفظ المنتج
+                  {isSavingProduct ? 'جاري الحفظ...' : 'حفظ المنتج'}
                 </button>
               </div>
             </form>

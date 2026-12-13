@@ -454,8 +454,8 @@ function mapRowToProduct(row: any): Product {
         name_en: row.name_en,
         category: row.category as CategoryKey,
         brand: row.brand,
-        condition: details.condition || (isPreowned ? 'mint' : imported ? 'unknown' : 'brand_new'),
-        battery_health: row.battery_health ? parseInt(String(row.battery_health).replace('%', '')) : undefined,
+        condition: details.condition !== undefined ? details.condition : (isPreowned ? 'mint' : imported ? 'unknown' : 'brand_new'),
+        battery_health: details.battery_health !== undefined ? details.battery_health : (row.battery_health ? parseInt(String(row.battery_health).replace('%', '')) : undefined),
         storage: details.storage || (Array.isArray(row.storage_options) && row.storage_options.length > 0 ? row.storage_options[0] : undefined),
         available_storages: details.available_storages || (Array.isArray(row.storage_options) ? row.storage_options : []),
         color_ar: details.color_ar || (Array.isArray(row.colors) && row.colors.length > 0 ? row.colors[0]?.name_ar : undefined),
@@ -475,8 +475,8 @@ function mapRowToProduct(row: any): Product {
         in_stock: (row.stock_quantity ?? 0) > 0 && Number(row.price) > 0 && (row.is_active ?? true),
         is_active: row.is_active ?? true,
         images: Array.isArray(row.images) && row.images.length > 0 ? row.images : ['/product-placeholder.svg'],
-        description_ar: details.description_ar || row.specs?.description_ar || row.name_ar,
-        description_en: details.description_en || row.specs?.description_en || row.name_en,
+        description_ar: details.description_ar !== undefined ? details.description_ar : (row.specs?.description_ar || row.name_ar),
+        description_en: details.description_en !== undefined ? details.description_en : (row.specs?.description_en || row.name_en),
         specs: publicSpecs as Record<string, string>,
         warranty_months: details.warranty_months ?? (Number.parseInt(row.warranty, 10) || 0),
         rating: details.rating ?? 0,
@@ -741,6 +741,23 @@ export const neonDb = {
             params.push(product[key]);
           }
         }
+        if (product.battery_health !== undefined) {
+          setParts.push(`battery_health = $${pIdx++}`);
+          params.push(product.battery_health != null && Number(product.battery_health) > 0 ? `${Math.round(Number(product.battery_health))}%` : null);
+        }
+        if (product.warranty_months !== undefined) {
+          const wMonths = Math.max(0, Math.floor(Number(product.warranty_months) || 0));
+          setParts.push(`warranty = $${pIdx++}`);
+          params.push(wMonths > 0 ? `${wMonths} شهور` : null);
+        }
+        if (product.condition !== undefined) {
+          setParts.push(`is_preowned = $${pIdx++}`);
+          params.push(product.condition === 'mint' || product.condition === 'used_good');
+        }
+        if (Array.isArray(product.available_colors)) {
+          setParts.push(`colors = $${pIdx++}::jsonb`);
+          params.push(JSON.stringify(product.available_colors));
+        }
         if (product.images) {
           const sanitizedImages = (Array.isArray(product.images) ? product.images : [])
             .filter((url: any) => typeof url === 'string' && url.trim())
@@ -755,7 +772,7 @@ export const neonDb = {
           params.push(JSON.stringify(sanitizedImages));
         }
         const details = Object.fromEntries(Object.entries(product).filter(([key]) =>
-          !['id', 'price', 'stock', 'specs', 'images'].includes(key)));
+          !['id', 'price', 'stock', 'specs', 'images', 'recorded_images'].includes(key)));
         const existingSpecs = product.specs === undefined ? "COALESCE(specs, '{}'::jsonb)"
           : "COALESCE((SELECT jsonb_object_agg(key,value) FROM jsonb_each(COALESCE(specs, '{}'::jsonb)) WHERE left(key,2) = '__'), '{}'::jsonb)";
         setParts.push(`specs = jsonb_set(${existingSpecs} || $${pIdx + 1}::jsonb,
@@ -800,7 +817,7 @@ export const neonDb = {
                     name_ar: p.name_ar,
                     name_en: p.name_en || p.name_ar,
                     category: p.category,
-                    brand: p.brand || 'Apple',
+                    brand: p.brand || '',
                     price: Number(p.price || 0),
                     old_price: p.original_price || null,
                     cost_price: p.cost_price ?? 0,
@@ -813,7 +830,7 @@ export const neonDb = {
                     colors: p.available_colors || [],
                     storage_options: p.available_storages || [],
                     images: p.images || [],
-                    specs: { ...p.specs, __product_data: { ...p, cost_price: undefined, specs: undefined, images: undefined } }
+                    specs: { ...p.specs, __product_data: { ...p, cost_price: undefined, specs: undefined, images: undefined, recorded_images: undefined } }
                 };
             });
             try {
@@ -837,10 +854,16 @@ export const neonDb = {
                     ON CONFLICT (id) DO UPDATE SET
                       name_ar = EXCLUDED.name_ar,
                       name_en = EXCLUDED.name_en,
+                      category = EXCLUDED.category,
+                      brand = EXCLUDED.brand,
                       price = EXCLUDED.price,
                       old_price = EXCLUDED.old_price,
                       stock_quantity = EXCLUDED.stock_quantity,
                       is_active = EXCLUDED.is_active,
+                      is_featured = EXCLUDED.is_featured,
+                      is_preowned = EXCLUDED.is_preowned,
+                      battery_health = EXCLUDED.battery_health,
+                      warranty = EXCLUDED.warranty,
                       colors = EXCLUDED.colors,
                       storage_options = EXCLUDED.storage_options,
                       images = EXCLUDED.images,

@@ -250,7 +250,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                         </div>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px]">
-                          {p.condition === 'unknown' ? 'غير محددة' : 'جديد متبرشم'}
+                          {p.condition === 'brand_new' ? 'جديد متبرشم' : 'غير محددة'}
                         </span>
                       )}
                     </td>

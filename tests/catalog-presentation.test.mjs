@@ -152,3 +152,40 @@ test('product social links sanitize unsafe URLs and render safe Facebook/TikTok/
     assert.doesNotMatch(html, /javascript:alert/);
   }
 });
+
+test('manual product without optional brand, condition, warranty, battery, review warning or colors renders cleanly without fabricated badges', () => {
+  const cleanManual = {
+    id: 'manual-clean-1', name_ar: 'جراب شفاف أيفون', name_en: '', brand: '',
+    category: 'cases_protection', condition: '', price: 150, stock: 5, in_stock: true, is_active: true,
+    images: [], description_ar: '', description_en: '', specs: {}, warranty_months: 0,
+    rating: 0, reviews_count: 0, available_colors: []
+  };
+  setContext({ products: [cleanManual], selectedProductId: cleanManual.id, quickViewProduct: cleanManual });
+  const cardHtml = renderToString(React.createElement(ProductCard, { product: cleanManual }));
+  const quickHtml = renderToString(React.createElement(QuickViewModal));
+  const detailsHtml = renderToString(React.createElement(ProductDetails));
+
+  for (const html of [cardHtml, quickHtml, detailsHtml]) {
+    assert.doesNotMatch(html, /Apple|تحتاج تأكيد|تحتاج مراجعة|مواصفات تقديرية|ضمان 6|94%/);
+    assert.doesNotMatch(html, /joe-product-colors/);
+  }
+  assert.doesNotMatch(cardHtml, /JOE STORE/);
+  assert.match(quickHtml, /\/product-placeholder\.svg/);
+  assert.match(detailsHtml, /\/product-placeholder\.svg/);
+
+  const withColors = {
+    ...cleanManual,
+    id: 'manual-color-1',
+    available_colors: [
+      { name_ar: 'أسود', name_en: 'Black', hex: '#111827' },
+      { name_ar: 'أزرق سماوي', name_en: 'Sky Blue', hex: '#38BDF8' }
+    ]
+  };
+  setContext({ products: [withColors], selectedProductId: withColors.id, quickViewProduct: withColors });
+  const colorCard = renderToString(React.createElement(ProductCard, { product: withColors }));
+  const colorDetails = renderToString(React.createElement(ProductDetails));
+  assert.match(colorCard, /#111827/);
+  assert.match(colorCard, /#38BDF8/);
+  assert.match(colorDetails, /أسود/);
+  assert.match(colorDetails, /أزرق سماوي/);
+});

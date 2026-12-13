@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import {
   Product,
+  ProductCondition,
   CartItem,
   Order,
   OrderStatus,
@@ -103,9 +104,9 @@ interface StoreContextType {
   isOfflineCatalog: boolean;
   catalogSavedAt?: number;
   refreshCatalog: () => void;
-  addProduct: (product: Partial<Product>) => void;
+  addProduct: (product: Partial<Product>) => Promise<boolean>;
   bulkAddProducts: (newProducts: Partial<Product>[]) => void;
-  updateProduct: (id: string, updated: Partial<Product>) => void;
+  updateProduct: (id: string, updated: Partial<Product>) => Promise<boolean>;
   deleteProduct: (id: string) => Promise<boolean>;
   duplicateProduct: (id: string) => void;
   toggleProductVisibility: (id: string, isActive: boolean) => Promise<boolean>;
@@ -778,38 +779,57 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // Product Operations
-  const addProduct = (newProd: Partial<Product>) => {
-    if (!accountSections.includes('products')) return;
+  const persistSyncedProductEdit = (id: string) => {
+    locallyEditedIds.current.delete(id);
+    if (locallyEditedIds.current.size === 0) {
+      removeStorage('joe_store_products');
+    } else {
+      writeStoredJson('joe_store_products', products.filter(p => locallyEditedIds.current.has(p.id)));
+    }
+  };
+
+  const addProduct = async (newProd: Partial<Product>): Promise<boolean> => {
+    if (!accountSections.includes('products')) return false;
     const isActive = newProd.is_active !== false;
-    const stockQty = newProd.stock ?? 1;
-    const priceVal = newProd.price ?? 0;
+    const stockQty = Math.max(0, Number(newProd.stock ?? 0) || 0);
+    const priceVal = Number(newProd.price ?? 0) || 0;
+    const cleanedImages = normalizeProductImages(newProd.images);
+    const cleanedColors = Array.isArray(newProd.available_colors) ? newProd.available_colors : [];
     const socialLinks = sanitizeProductSocialLinks(newProd.social_links);
     const fullProd: Product = {
       id: newProd.id || `prod-${Date.now()}`,
       sku: newProd.sku || `JOE-${Math.floor(1000 + Math.random() * 9000)}`,
-      name_ar: newProd.name_ar || 'منتج جديد',
-      name_en: newProd.name_en || 'New Product',
-      brand: newProd.brand || 'Apple',
-      category: newProd.category || 'accessories',
-      condition: newProd.condition || 'brand_new',
+      name_ar: (newProd.name_ar || '').trim() || 'منتج جديد',
+      name_en: (newProd.name_en || '').trim(),
+      brand: (newProd.brand || '').trim(),
+      category: (newProd.category || 'accessories') as CategoryKey,
+      condition: (newProd.condition ?? '') as ProductCondition,
       battery_health: newProd.battery_health ?? null,
       storage: newProd.storage || '',
-      color_ar: newProd.color_ar || '',
-      color_en: newProd.color_en || '',
+      color_ar: newProd.color_ar ?? cleanedColors[0]?.name_ar ?? '',
+      color_en: newProd.color_en ?? cleanedColors[0]?.name_en ?? '',
+      color_hex: newProd.color_hex ?? cleanedColors[0]?.hex ?? '',
+      available_colors: cleanedColors,
       price: priceVal,
       original_price: newProd.original_price,
       discount_percentage: newProd.discount_percentage,
       stock: stockQty,
+      recorded_stock: stockQty,
+      recorded_images: cleanedImages,
       in_stock: isActive && stockQty > 0 && priceVal > 0,
       is_active: isActive,
-      images: newProd.images && newProd.images.length > 0 ? newProd.images : ['/product-placeholder.svg'],
-      description_ar: newProd.description_ar || '',
-      description_en: newProd.description_en || '',
+      images: cleanedImages,
+      description_ar: newProd.description_ar ?? '',
+      description_en: newProd.description_en ?? '',
       specs: newProd.specs || {},
+      ...(newProd.quick_specs ? { quick_specs: newProd.quick_specs } : {}),
+      ...(Array.isArray(newProd.about_item) && newProd.about_item.length > 0 ? { about_item: newProd.about_item } : {}),
+      ...(newProd.catalog_status !== undefined ? { catalog_status: newProd.catalog_status } : {}),
+      ...(newProd.image_is_illustrative !== undefined ? { image_is_illustrative: newProd.image_is_illustrative } : {}),
       ...(socialLinks ? { social_links: socialLinks } : {}),
-      warranty_months: newProd.warranty_months || 6,
-      rating: 5.0,
-      reviews_count: 1,
+      warranty_months: Math.max(0, Number(newProd.warranty_months ?? 0) || 0),
+      rating: newProd.rating ?? 0,
+      reviews_count: newProd.reviews_count ?? 0,
       is_featured: !!newProd.is_featured,
       is_flash_sale: !!newProd.is_flash_sale,
       is_best_seller: !!newProd.is_best_seller,
@@ -820,38 +840,60 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     locallyEditedIds.current.add(fullProd.id);
     locallyDeletedIds.current.delete(fullProd.id);
     setProducts(prev => [fullProd, ...prev]);
-    neonDb.bulkInsertProducts([fullProd]).catch(console.warn);
+    try {
+      const res = await neonDb.bulkInsertProducts([fullProd]);
+      if (res && res.inserted > 0 && res.errors === 0) {
+        persistSyncedProductEdit(fullProd.id);
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.warn(err);
+      return false;
+    }
   };
 
   const bulkAddProducts = (newProducts: Partial<Product>[]) => {
     if (!accountSections.includes('products')) return;
-    const fullProducts: Product[] = newProducts.map((p, idx) => ({
-      id: p.id || `prod-bulk-${Date.now()}-${idx}`,
-      sku: p.sku || `JOE-BULK-${Math.floor(1000 + Math.random() * 9000)}`,
-      name_ar: p.name_ar || 'منتج غير مسمى',
-      name_en: p.name_en || 'Product',
-      brand: p.brand || 'Generic',
-      category: p.category || 'accessories',
-      condition: p.condition || 'brand_new',
-      battery_health: p.battery_health ?? null,
-      storage: p.storage || '',
-      color_ar: p.color_ar || '',
-      color_en: p.color_en || '',
-      price: p.price || 0,
-      original_price: p.original_price,
-      discount_percentage: p.discount_percentage,
-      stock: p.stock ?? 5,
-      in_stock: (p.stock ?? 5) > 0,
-      is_active: true,
-      images: p.images && p.images.length > 0 ? p.images : ['/product-placeholder.svg'],
-      description_ar: p.description_ar || '',
-      description_en: p.description_en || '',
-      specs: p.specs || {},
-      warranty_months: p.warranty_months || 6,
-      rating: 5.0,
-      reviews_count: 1,
-      created_at: new Date().toISOString().split('T')[0]
-    }));
+    const fullProducts: Product[] = newProducts.map((p, idx) => {
+      const cleanedImages = normalizeProductImages(p.images);
+      const cleanedColors = Array.isArray(p.available_colors) ? p.available_colors : [];
+      const stockQty = Math.max(0, Number(p.stock ?? 0) || 0);
+      const priceVal = Number(p.price ?? 0) || 0;
+      const isActive = p.is_active !== false;
+      return {
+        id: p.id || `prod-bulk-${Date.now()}-${idx}`,
+        sku: p.sku || `JOE-BULK-${Math.floor(1000 + Math.random() * 9000)}`,
+        name_ar: p.name_ar || 'منتج غير مسمى',
+        name_en: p.name_en || '',
+        brand: (p.brand || '').trim(),
+        category: (p.category || 'accessories') as CategoryKey,
+        condition: (p.condition ?? '') as ProductCondition,
+        battery_health: p.battery_health ?? null,
+        storage: p.storage || '',
+        color_ar: p.color_ar ?? cleanedColors[0]?.name_ar ?? '',
+        color_en: p.color_en ?? cleanedColors[0]?.name_en ?? '',
+        color_hex: p.color_hex ?? cleanedColors[0]?.hex ?? '',
+        available_colors: cleanedColors,
+        price: priceVal,
+        original_price: p.original_price,
+        discount_percentage: p.discount_percentage,
+        stock: stockQty,
+        recorded_stock: stockQty,
+        recorded_images: cleanedImages,
+        in_stock: isActive && stockQty > 0 && priceVal > 0,
+        is_active: isActive,
+        images: cleanedImages,
+        description_ar: p.description_ar || '',
+        description_en: p.description_en || '',
+        specs: p.specs || {},
+        ...(p.catalog_status !== undefined ? { catalog_status: p.catalog_status } : {}),
+        warranty_months: Math.max(0, Number(p.warranty_months ?? 0) || 0),
+        rating: p.rating ?? 0,
+        reviews_count: p.reviews_count ?? 0,
+        created_at: new Date().toISOString().split('T')[0]
+      };
+    });
 
     productCacheDirty.current = true;
     fullProducts.forEach(product => {
@@ -859,11 +901,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       locallyDeletedIds.current.delete(product.id);
     });
     setProducts(prev => [...fullProducts, ...prev]);
-    neonDb.bulkInsertProducts(fullProducts).catch(console.warn);
+    neonDb.bulkInsertProducts(fullProducts).then(res => {
+      if (res && res.errors === 0) {
+        fullProducts.forEach(product => locallyEditedIds.current.delete(product.id));
+        if (locallyEditedIds.current.size === 0) removeStorage('joe_store_products');
+      }
+    }).catch(console.warn);
   };
 
-  const updateProduct = (id: string, updated: Partial<Product>) => {
-    if (!accountSections.includes('products')) return;
+  const updateProduct = async (id: string, updated: Partial<Product>): Promise<boolean> => {
+    if (!accountSections.includes('products')) return false;
     const sanitizedImages = Array.isArray(updated.images) ? normalizeProductImages(updated.images) : undefined;
     const changes = { ...updated,
       ...(sanitizedImages ? { images: sanitizedImages } : {}),
@@ -872,14 +919,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     productCacheDirty.current = true;
     locallyEditedIds.current.add(id);
     setProducts(prev => prev.map(p => p.id === id ? { ...p, ...changes } : p));
-    neonDb.updateProduct(id, {
-      price: updated.price,
-      old_price: updated.original_price,
-      stock_quantity: updated.stock,
-      is_active: updated.is_active,
-      is_featured: updated.is_featured,
-      product: changes
-    }).catch(console.warn);
+    try {
+      const ok = await neonDb.updateProduct(id, {
+        price: updated.price,
+        old_price: updated.original_price,
+        stock_quantity: updated.stock,
+        is_active: updated.is_active,
+        is_featured: updated.is_featured,
+        product: changes
+      });
+      if (ok) persistSyncedProductEdit(id);
+      return ok;
+    } catch (err) {
+      console.warn(err);
+      return false;
+    }
   };
 
   const toggleProductVisibility = async (id: string, isActive: boolean): Promise<boolean> => {

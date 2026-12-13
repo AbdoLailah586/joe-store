@@ -54,7 +54,7 @@ export interface DiscountCoupon {
   created_at: string;
 }
 
-export type ProductCondition = 'brand_new' | 'mint' | 'used_good' | 'unknown';
+export type ProductCondition = 'brand_new' | 'mint' | 'used_good' | 'unknown' | '';
 
 export interface ProductFeatureBanner {
   title: string;

@@ -171,7 +171,11 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean }> = R
       </div>
       <div className="joe-product-content">
         <div className="joe-product-meta">
-          <button type="button" onClick={() => navigate("catalog", undefined, { category: "all", search: product.brand || "" })}>{product.brand || "JOE STORE"}</button>
+          {product.brand ? (
+            <button type="button" onClick={() => navigate("catalog", undefined, { category: "all", search: product.brand || "" })}>{product.brand}</button>
+          ) : (
+            <span />
+          )}
           {product.reviews_count > 0 && product.rating > 0 && (
             <button type="button" onClick={showReviews} className="joe-product-rating" aria-label={ar ? "عرض التقييمات" : "View reviews"}>
               <Star size={12} fill="currentColor" />

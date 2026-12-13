@@ -1250,7 +1250,7 @@ export const Checkout: React.FC = () => {
                   <div className="flex-1 min-w-0 text-xs font-cairo">
                     <h4 className="font-bold text-slate-900 truncate"><InfoButton details={productDetail(item.product, language, formatPrice)}>{language === 'ar' ? item.product.name_ar : item.product.name_en}</InfoButton></h4>
                     <p className="text-[10px] text-slate-600">
-                      {item.selected_storage || item.product.storage} • {language === 'ar' ? (item.selected_color || item.product.color_ar) : (item.selected_color || item.product.color_en)} × {item.quantity}
+                      {[item.selected_storage || item.product.storage, language === 'ar' ? (item.selected_color || item.product.color_ar) : (item.selected_color || item.product.color_en)].filter(Boolean).join(' • ')}{([item.selected_storage || item.product.storage, item.selected_color || item.product.color_ar || item.product.color_en].some(Boolean)) ? ` × ${item.quantity}` : `${language === 'ar' ? 'الكمية:' : 'Qty:'} ${item.quantity}`}
                     </p>
                     <span className="text-amber-700 font-outfit font-bold">
                       {formatPrice(item.product.price * item.quantity)}

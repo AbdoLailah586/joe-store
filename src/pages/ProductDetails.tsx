@@ -500,6 +500,8 @@ export const ProductDetails: React.FC = () => {
     }
   };
 
+  const galleryImages = product.images && product.images.length > 0 ? product.images : ['/product-placeholder.svg'];
+
   return (
     <div ref={detailRoot} className="joe-product-page w-full bg-slate-50 text-slate-900 font-cairo">
       <AnimateStorefront root={detailRoot} motionKey={`${product.id}-${language}`} />
@@ -512,8 +514,12 @@ export const ProductDetails: React.FC = () => {
             <span className="text-slate-600">/</span>
             <button onClick={() => navigate('catalog')} className="hover:text-amber-700 transition-colors">الهواتف والإكسسوارات</button>
             <span className="text-slate-600">/</span>
-            <button type="button" className="text-amber-700 hover:text-amber-800 font-semibold hover:underline cursor-pointer" onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand, search: '' })}>{product.brand}</button>
-            <span className="text-slate-600">/</span>
+            {product.brand && (
+              <>
+                <button type="button" className="text-amber-700 hover:text-amber-800 font-semibold hover:underline cursor-pointer" onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand, search: '' })}>{product.brand}</button>
+                <span className="text-slate-600">/</span>
+              </>
+            )}
             <span className="text-slate-800 truncate max-w-xs">{product.name_ar}</span>
           </nav>
 
@@ -557,33 +563,35 @@ export const ProductDetails: React.FC = () => {
             {/* Gallery Wrapper (Thumbnails + Main Image with Mobile Touch Swipe) */}
             <div className="w-full flex flex-col md:flex-row gap-4 items-start">
               {/* Vertical Thumbnails (Desktop/Tablet) */}
-              <div className="flex md:flex-col gap-2.5 overflow-x-auto md:overflow-y-auto max-h-[480px] scrollbar-none order-2 md:order-1 flex-shrink-0">
-                {product.images.map((img, idx) => (
-                  <button
-                    key={idx}
-                    onMouseEnter={() => setSelectedImage(idx)}
-                    onClick={() => setSelectedImage(idx)}
-                    className={`w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-2 bg-slate-100 transition-all flex-shrink-0 relative ${
-                      selectedImage === idx
-                        ? 'border-amber-400 shadow-glow-gold scale-105'
-                        : 'border-slate-200 opacity-70 hover:opacity-100 hover:border-slate-500'
-                    }`}
-                  >
-                    <img
-                      src={getOptimizedImageUrl(img, 'thumb')}
-                      onError={e => {
-                        const next = getImageFallbackUrl(e.currentTarget.src, img);
-                        if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
-                        e.currentTarget.src = next;
-                      }}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ))}
-              </div>
+              {galleryImages.length > 1 && (
+                <div className="flex md:flex-col gap-2.5 overflow-x-auto md:overflow-y-auto max-h-[480px] scrollbar-none order-2 md:order-1 flex-shrink-0">
+                  {galleryImages.map((img, idx) => (
+                    <button
+                      key={idx}
+                      onMouseEnter={() => setSelectedImage(idx)}
+                      onClick={() => setSelectedImage(idx)}
+                      className={`w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-2 bg-slate-100 transition-all flex-shrink-0 relative ${
+                        selectedImage === idx
+                          ? 'border-amber-400 shadow-glow-gold scale-105'
+                          : 'border-slate-200 opacity-70 hover:opacity-100 hover:border-slate-500'
+                      }`}
+                    >
+                      <img
+                        src={getOptimizedImageUrl(img, 'thumb')}
+                        onError={e => {
+                          const next = getImageFallbackUrl(e.currentTarget.src, img);
+                          if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
+                          e.currentTarget.src = next;
+                        }}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Main Image with Zoom Magnifier & Mobile Swipe */}
               <div className="flex-1 w-full order-1 md:order-2 space-y-3">
@@ -598,8 +606,8 @@ export const ProductDetails: React.FC = () => {
                   onClick={() => setLightboxOpen(true)}
                   className="joe-detail-gallery aspect-square w-full rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 relative cursor-crosshair group select-none shadow-xl touch-pan-y"
                 >
-                  {product.images.map((img, idx) => {
-                    const n = product.images.length;
+                  {galleryImages.map((img, idx) => {
+                    const n = galleryImages.length;
                     const shouldRenderImg = idx === selectedImage || idx === (selectedImage + 1) % n || idx === (selectedImage - 1 + n) % n;
                     return (
                     <div
@@ -657,20 +665,20 @@ export const ProductDetails: React.FC = () => {
                   </div>
 
                   {/* Image counter indicator (Mobile like Dubai Phone) */}
-                  {product.images.length > 1 && (
+                  {galleryImages.length > 1 && (
                     <div className="md:hidden absolute top-3 left-3 bg-black/60 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full backdrop-blur-md z-10 pointer-events-none font-outfit">
-                      {selectedImage + 1} / {product.images.length}
+                      {selectedImage + 1} / {galleryImages.length}
                     </div>
                   )}
 
                   {/* Gallery Navigation Arrows (Mobile always visible + Desktop gentle reveal on hover) */}
-                  {product.images.length > 1 && (
+                  {galleryImages.length > 1 && (
                     <>
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSelectedImage((prev) => (prev - 1 + product.images.length) % product.images.length);
+                          setSelectedImage((prev) => (prev - 1 + galleryImages.length) % galleryImages.length);
                         }}
                         aria-label="الصورة السابقة"
                         className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 md:w-9 md:h-9 rounded-full bg-white/90 hover:bg-white text-slate-800 shadow-md flex items-center justify-center z-10 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300 active:scale-90"
@@ -681,7 +689,7 @@ export const ProductDetails: React.FC = () => {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSelectedImage((prev) => (prev + 1) % product.images.length);
+                          setSelectedImage((prev) => (prev + 1) % galleryImages.length);
                         }}
                         aria-label="الصورة التالية"
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 md:w-9 md:h-9 rounded-full bg-white/90 hover:bg-white text-slate-800 shadow-md flex items-center justify-center z-10 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300 active:scale-90"
@@ -692,9 +700,9 @@ export const ProductDetails: React.FC = () => {
                   )}
 
                   {/* Mobile Pagination Dots Indicator */}
-                  {product.images.length > 1 && (
+                  {galleryImages.length > 1 && (
                     <div className="md:hidden absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10 bg-black/50 backdrop-blur-sm px-2.5 py-1 rounded-full pointer-events-none">
-                      {product.images.map((_, i) => (
+                      {galleryImages.map((_, i) => (
                         <span
                           key={i}
                           className={`h-1.5 rounded-full transition-all duration-300 ${
@@ -747,15 +755,19 @@ export const ProductDetails: React.FC = () => {
             {/* MOBILE ONLY: Brand Link, Title, Rating, Social Proof (Now placed directly under Gallery) */}
             <div className="lg:hidden space-y-2 mb-1 w-full">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand || enriched.brand_store_name, search: '' })}
-                  className="text-xs font-bold text-amber-700 hover:text-amber-800 hover:underline cursor-pointer flex items-center gap-1 transition-colors"
-                  title={`عرض جميع منتجات ماركة ${product.brand || enriched.brand_store_name}`}
-                >
-                  <Award className="w-3.5 h-3.5 text-amber-700" />
-                  <span>{product.brand || enriched.brand_store_name}</span>
-                </button>
+                {product.brand ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand, search: '' })}
+                    className="text-xs font-bold text-amber-700 hover:text-amber-800 hover:underline cursor-pointer flex items-center gap-1 transition-colors"
+                    title={`عرض جميع منتجات ماركة ${product.brand}`}
+                  >
+                    <Award className="w-3.5 h-3.5 text-amber-700" />
+                    <span>{product.brand}</span>
+                  </button>
+                ) : (
+                  <span />
+                )}
 
                 {product.reviews_count > 0 && product.rating > 0 ? (
                   <a href="#customer-reviews" className="flex items-center gap-1 text-amber-700 hover:underline">
@@ -933,17 +945,19 @@ export const ProductDetails: React.FC = () => {
             <div className="hidden lg:block space-y-5">
               {/* Brand Store Link */}
               <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <button
-                    type="button"
-                    onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand || enriched.brand_store_name, search: '' })}
-                    className="text-xs font-bold text-amber-700 hover:text-amber-600 hover:underline cursor-pointer flex items-center gap-1 transition-colors"
-                    title={`عرض جميع منتجات ماركة ${product.brand || enriched.brand_store_name}`}
-                  >
-                    <Award className="w-3.5 h-3.5 text-amber-700" />
-                    <span>{product.brand || enriched.brand_store_name}</span>
-                  </button>
-                </div>
+                {product.brand && (
+                  <div className="flex items-center gap-2 mb-1">
+                    <button
+                      type="button"
+                      onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand, search: '' })}
+                      className="text-xs font-bold text-amber-700 hover:text-amber-600 hover:underline cursor-pointer flex items-center gap-1 transition-colors"
+                      title={`عرض جميع منتجات ماركة ${product.brand}`}
+                    >
+                      <Award className="w-3.5 h-3.5 text-amber-700" />
+                      <span>{product.brand}</span>
+                    </button>
+                  </div>
+                )}
 
                 {/* Amazon Detailed Title */}
                 <h1 key={`${product.id}-${language}`} data-split-title className="text-lg sm:text-2xl font-black text-slate-900 font-cairo leading-relaxed">
@@ -1513,7 +1527,7 @@ export const ProductDetails: React.FC = () => {
                     <th className="p-4 text-center min-w-[180px] bg-amber-500/10 border-x border-amber-500/20">
                       <div className="space-y-2">
                         <div className="w-16 h-16 mx-auto rounded-lg overflow-hidden bg-slate-100 p-1">
-                          <img src={getOptimizedImageUrl(product.images[0], 'thumb')} loading="lazy" decoding="async" alt="" className="w-full h-full object-contain" />
+                          <img src={getOptimizedImageUrl(galleryImages[0], 'thumb')} loading="lazy" decoding="async" alt="" className="w-full h-full object-contain" />
                         </div>
                         <span className="text-amber-700 font-bold block truncate max-w-[160px]">{product.name_ar}</span>
                         <span className="px-2 py-0.5 rounded-full bg-amber-500 text-black font-extrabold text-[10px]">المنتج الحالي</span>
@@ -1920,8 +1934,8 @@ export const ProductDetails: React.FC = () => {
 
           {/* Main big image with smooth transitions */}
           <div className="flex-1 flex items-center justify-center p-4 overflow-hidden relative group">
-            {product.images.map((img, idx) => {
-              const n = product.images.length;
+            {galleryImages.map((img, idx) => {
+              const n = galleryImages.length;
               const shouldRenderImg = idx === selectedImage || idx === (selectedImage + 1) % n || idx === (selectedImage - 1 + n) % n;
               return (
               <div
@@ -1951,11 +1965,11 @@ export const ProductDetails: React.FC = () => {
               </div>
             );})}
             <ProductWatermark size="lg" className="bottom-6 end-6" />
-            {product.images.length > 1 && (
+            {galleryImages.length > 1 && (
               <>
                 <button
                   type="button"
-                  onClick={() => setSelectedImage((prev) => (prev - 1 + product.images.length) % product.images.length)}
+                  onClick={() => setSelectedImage((prev) => (prev - 1 + galleryImages.length) % galleryImages.length)}
                   aria-label="الصورة السابقة"
                   className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center z-10 transition-transform active:scale-90"
                 >
@@ -1963,7 +1977,7 @@ export const ProductDetails: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedImage((prev) => (prev + 1) % product.images.length)}
+                  onClick={() => setSelectedImage((prev) => (prev + 1) % galleryImages.length)}
                   aria-label="الصورة التالية"
                   className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center z-10 transition-transform active:scale-90"
                 >
@@ -1974,8 +1988,9 @@ export const ProductDetails: React.FC = () => {
           </div>
 
           {/* Bottom Thumbnails */}
-          <div className="flex items-center justify-center gap-3 overflow-x-auto pt-4 border-t border-slate-200">
-            {product.images.map((img, idx) => (
+          {galleryImages.length > 1 && (
+            <div className="flex items-center justify-center gap-3 overflow-x-auto pt-4 border-t border-slate-200">
+              {galleryImages.map((img, idx) => (
               <button
                 key={idx}
                 onClick={() => setSelectedImage(idx)}
@@ -1985,8 +2000,9 @@ export const ProductDetails: React.FC = () => {
               >
                 <img src={getOptimizedImageUrl(img, 'thumb')} loading="lazy" decoding="async" alt="" className="w-full h-full object-cover" />
               </button>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

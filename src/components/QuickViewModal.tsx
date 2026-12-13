@@ -57,6 +57,7 @@ export const QuickViewModal: React.FC = () => {
 
   if (!quickViewProduct || quickViewProduct.is_active === false) return null;
   const product = quickViewProduct;
+  const galleryImages = product.images && product.images.length > 0 ? product.images : ['/product-placeholder.svg'];
   const isLiked = isInWishlist(product.id);
   const canPurchase = canPurchaseProduct(product);
   const notice = productNotice(product, language);
@@ -94,8 +95,8 @@ export const QuickViewModal: React.FC = () => {
         {/* Product Images Side */}
         <div className="md:w-1/2 p-6 bg-slate-100/60 flex flex-col items-center justify-between border-b md:border-b-0 md:border-l border-slate-200">
           <div className="w-full aspect-square rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 mb-4 relative group">
-            {product.images.map((img, idx) => {
-              const n = product.images.length;
+            {galleryImages.map((img, idx) => {
+              const n = galleryImages.length;
               const shouldRenderImg = idx === selectedImage || idx === (selectedImage + 1) % n || idx === (selectedImage - 1 + n) % n;
               return (
               <div
@@ -126,11 +127,11 @@ export const QuickViewModal: React.FC = () => {
               </div>
             );})}
             <ProductWatermark size="md" />
-            {product.images.length > 1 && (
+            {galleryImages.length > 1 && (
               <>
                 <button
                   type="button"
-                  onClick={() => setSelectedImage(prev => (prev - 1 + product.images.length) % product.images.length)}
+                  onClick={() => setSelectedImage(prev => (prev - 1 + galleryImages.length) % galleryImages.length)}
                   aria-label="الصورة السابقة"
                   className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/90 text-slate-900 shadow-md flex items-center justify-center z-10 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300"
                 >
@@ -138,7 +139,7 @@ export const QuickViewModal: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedImage(prev => (prev + 1) % product.images.length)}
+                  onClick={() => setSelectedImage(prev => (prev + 1) % galleryImages.length)}
                   aria-label="الصورة التالية"
                   className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/90 text-slate-900 shadow-md flex items-center justify-center z-10 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300"
                 >
@@ -155,9 +156,9 @@ export const QuickViewModal: React.FC = () => {
           </div>
 
           {/* Thumbnails */}
-          {product.images.length > 1 && (
+          {galleryImages.length > 1 && (
             <div className="flex gap-2 overflow-x-auto w-full justify-center">
-              {product.images.map((img, i) => (
+              {galleryImages.map((img, i) => (
                 <button
                   key={i}
                   onClick={() => setSelectedImage(i)}
@@ -176,7 +177,11 @@ export const QuickViewModal: React.FC = () => {
         <div className="md:w-1/2 p-6 overflow-y-auto space-y-4">
           <div>
             <div className="flex items-center justify-between text-xs text-slate-600 mb-1">
-              <span className="font-bold text-amber-700 uppercase tracking-wider font-outfit">{product.brand}</span>
+              {product.brand ? (
+                <span className="font-bold text-amber-700 uppercase tracking-wider font-outfit">{product.brand}</span>
+              ) : (
+                <span />
+              )}
               {product.reviews_count > 0 && product.rating > 0 && <div className="flex items-center gap-1 text-amber-700">
                 <Star className="w-4 h-4 fill-amber-400" />
                 <span className="font-bold text-xs text-slate-900">{product.rating}</span>
@@ -210,17 +215,19 @@ export const QuickViewModal: React.FC = () => {
           </div>
 
           {/* Condition and Warranty */}
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
-              <span className="text-slate-600 block text-[10px]">{language === 'ar' ? 'حالة الجهاز' : 'Condition'}</span>
-              <button type="button" onClick={showProductInfo} className="detail-info-button text-start text-slate-900 mt-0.5 block font-bold">
-                {product.condition === 'mint'
-                  ? (language === 'ar' ? 'كسر زيرو ممتاز' : 'Mint Like-New')
-                  : product.condition === 'brand_new'
-                  ? (language === 'ar' ? 'جديد متبرشم' : 'Brand New Sealed')
-                  : product.condition === 'used_good' ? (language === 'ar' ? 'استعمال خفيف' : 'Light Use') : (language === 'ar' ? 'تحتاج تأكيد' : 'Confirm condition')}
-              </button>
-            </div>
+          <div className={`grid ${product.condition ? 'grid-cols-2' : 'grid-cols-1'} gap-2 text-xs`}>
+            {product.condition && (
+              <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
+                <span className="text-slate-600 block text-[10px]">{language === 'ar' ? 'حالة الجهاز' : 'Condition'}</span>
+                <button type="button" onClick={showProductInfo} className="detail-info-button text-start text-slate-900 mt-0.5 block font-bold">
+                  {product.condition === 'mint'
+                    ? (language === 'ar' ? 'كسر زيرو ممتاز' : 'Mint Like-New')
+                    : product.condition === 'brand_new'
+                    ? (language === 'ar' ? 'جديد متبرشم' : 'Brand New Sealed')
+                    : product.condition === 'used_good' ? (language === 'ar' ? 'استعمال خفيف' : 'Light Use') : (language === 'ar' ? 'تحتاج تأكيد' : 'Confirm condition')}
+                </button>
+              </div>
+            )}
             <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
               <span className="text-slate-600 block text-[10px]">{language === 'ar' ? 'الضمان المعتمد' : 'Certified Warranty'}</span>
               <button type="button" onClick={showWarranty} className="detail-info-button text-start text-emerald-700 mt-0.5 block font-bold">

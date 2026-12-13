@@ -143,7 +143,7 @@ const placeholderModules = Object.fromEntries([
   './CustomerServiceSettingsCard', './PrintSettingsCard',
   './SecurityPanel', './FulfillmentPanel', './SupportPanel', './SupplierQuotesPanel', './OverviewPanel', './ReviewsModerationPanel', '../../utils/detailModels', '../../utils/imageUrl'
 ].map(id => [id, new Proxy({}, { get: () => noop })]));
-const { AdminDashboard } = compile('src/pages/admin/AdminDashboard.tsx', {
+const { AdminDashboard, createEmptyProductForm, PRESET_PRODUCT_COLORS } = compile('src/pages/admin/AdminDashboard.tsx', {
   ...placeholderModules, 'lucide-react': icons,
   '../../data/governorates': { egyptianGovernorates: [] },
   '../../components/DetailsDialog': { useDetails: () => ({openDetails:noop,closeDetails:noop}) },
@@ -194,4 +194,71 @@ test('opening order tracking does not reveal the first database order before a s
   const html = renderToString(React.createElement(OrderTracking));
   assert.doesNotMatch(html, /PRIVATE-42|Private Customer/);
   assert.match(html, /رقم الطلب ورقم الهاتف/);
+});
+
+test('createEmptyProductForm has zero hardcoded defaults and PRESET_PRODUCT_COLORS includes ready swatches', () => {
+  const blank = createEmptyProductForm();
+  assert.equal(blank.brand, '');
+  assert.equal(blank.category, '');
+  assert.equal(blank.condition, '');
+  assert.equal(blank.battery_health, null);
+  assert.equal(blank.warranty_months, undefined);
+  assert.equal(blank.catalog_status, undefined);
+  assert.equal(blank.price, undefined);
+  assert.equal(blank.original_price, undefined);
+  assert.equal(blank.stock, undefined);
+  assert.equal(blank.description_ar, '');
+  assert.deepEqual(blank.available_colors, []);
+  assert.deepEqual(blank.images, []);
+
+  assert.ok(Array.isArray(PRESET_PRODUCT_COLORS) && PRESET_PRODUCT_COLORS.length >= 10);
+  for (const preset of PRESET_PRODUCT_COLORS) {
+    assert.ok(preset.name_ar && preset.name_en);
+    assert.match(preset.hex, /^#[0-9a-f]{6}$/i);
+  }
+});
+
+test('bulkInsertProducts avoids Apple fallback and retains explicit empty condition and colors across reload', async () => {
+  let capturedSql = '';
+  let capturedPayload = [];
+  queryHandler = async (query, params) => {
+    if (query.includes('INSERT INTO products')) {
+      capturedSql = query;
+      capturedPayload = JSON.parse(params[0]);
+      return [];
+    }
+    if (query.includes('COUNT(*)')) return [{ total: 1 }];
+    return [{
+      id: 'prod-manual-1', name_ar: 'شاحن خاص', name_en: '', category: 'accessories',
+      brand: '', price: '250', old_price: null, cost_price: '0', stock_quantity: 10,
+      is_active: true, is_featured: false, is_preowned: false, battery_health: null,
+      warranty: null, colors: [], storage_options: [], images: ['/product-images/c.webp'],
+      created_at: '2026-12-13T00:00:00Z',
+      specs: { __product_data: { condition: '', description_ar: '', description_en: '', warranty_months: 0, available_colors: [] } }
+    }];
+  };
+
+  const res = await neonDb.bulkInsertProducts([{
+    id: 'prod-manual-1', sku: 'JOE-1', name_ar: 'شاحن خاص', name_en: '', brand: '',
+    category: 'accessories', condition: '', battery_health: null, price: 250, stock: 10,
+    in_stock: true, is_active: true, warranty_months: 0, rating: 0, reviews_count: 0,
+    available_colors: [], images: ['/product-images/c.webp'], recorded_images: ['/product-images/c.webp'],
+    description_ar: '', description_en: '', specs: {}
+  }]);
+  assert.deepEqual(res, { inserted: 1, errors: 0 });
+  assert.equal(capturedPayload[0].brand, '');
+  assert.equal(capturedPayload[0].warranty, null);
+  assert.equal(capturedPayload[0].battery_health, null);
+  assert.deepEqual(capturedPayload[0].colors, []);
+  assert.equal(capturedPayload[0].specs.__product_data.recorded_images, undefined);
+  assert.match(capturedSql, /brand = EXCLUDED\.brand/);
+  assert.match(capturedSql, /warranty = EXCLUDED\.warranty/);
+
+  const { products } = await neonDb.getProducts();
+  assert.equal(products[0].brand, '');
+  assert.equal(products[0].condition, '');
+  assert.equal(products[0].warranty_months, 0);
+  assert.equal(products[0].battery_health, undefined);
+  assert.equal(products[0].description_ar, '');
+  assert.deepEqual(products[0].available_colors, []);
 });
