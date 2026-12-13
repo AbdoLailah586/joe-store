@@ -37,7 +37,7 @@ export function AdminShell({ active, onChange, onVisit, name, children, allowed 
   // untouched. Icons/photos are counter-inverted so they still read naturally.
   return <div className="min-h-screen bg-slate-50 text-slate-900">
     <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-3"><JoeStoreLogo size="sm" showSubtitle={false} /><span className="text-xs sm:text-sm text-slate-500 border-s border-slate-200 ps-3">مساحة إدارة المحل</span></div>
+      <div className="flex items-center gap-3"><JoeStoreLogo size="sm" showSubtitle={false} forceSurface="light" /><span className="text-xs sm:text-sm text-slate-500 border-s border-slate-200 ps-3">مساحة إدارة المحل</span></div>
       <div className="flex items-center gap-4 text-sm">
         <span className="hidden sm:inline text-slate-600">أهلًا، {name}</span>
         <button onClick={toggleDark} title="وضع العين المريحة للورديات الطويلة" className="flex items-center gap-2 border border-slate-200 bg-white rounded-xl px-3 py-2 font-bold hover:bg-slate-50">

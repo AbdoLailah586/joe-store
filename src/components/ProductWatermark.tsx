@@ -1,4 +1,6 @@
 import React from 'react';
+import { useOptionalStore } from '../context/StoreContext';
+import { getStoreThemeMeta, resolveEffectiveStoreTheme } from '../utils/storeThemes';
 
 interface ProductWatermarkProps {
   size?: 'xs' | 'sm' | 'md' | 'lg';
@@ -13,13 +15,16 @@ const SIZE_CLASSES: Record<NonNullable<ProductWatermarkProps['size']>, string> =
 };
 
 /**
- * Displays the official golden JOE STORE PSD emblem as a non-intrusive
+ * Displays the theme-matched JOE STORE emblem as a non-intrusive
  * copyright watermark on storefront product imagery.
  */
 export const ProductWatermark: React.FC<ProductWatermarkProps> = ({
   size = 'sm',
   className = '',
 }) => {
+  const store = useOptionalStore();
+  const meta = getStoreThemeMeta(resolveEffectiveStoreTheme(store?.settings?.active_theme));
+
   return (
     <span
       aria-hidden="true"
@@ -27,7 +32,7 @@ export const ProductWatermark: React.FC<ProductWatermarkProps> = ({
       className={`pointer-events-none select-none absolute z-[3] flex items-center justify-center rounded-lg bg-white/55 backdrop-blur-[1px] p-0.5 shadow-xs ${SIZE_CLASSES[size]} ${className}`}
     >
       <img
-        src="/logo-watermark-sm.webp?v=2"
+        src={meta.logoWatermark}
         onError={(e) => {
           e.currentTarget.onerror = null;
           e.currentTarget.src = '/logo-watermark.png?v=2';

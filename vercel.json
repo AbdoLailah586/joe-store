@@ -68,7 +68,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|product-images/|screen-finder-images/|cover-images/|pwa/|sw\\.js$|manifest\\.webmanifest$|offline\\.html$|robots\\.txt$|sitemap\\.xml$|meta-feed\\.csv$|meta-feed\\.xml$).*)",
+      "source": "/((?!api/|assets/|logos/|product-images/|screen-finder-images/|cover-images/|pwa/|sw\\.js$|manifest\\.webmanifest$|offline\\.html$|robots\\.txt$|sitemap\\.xml$|meta-feed\\.csv$|meta-feed\\.xml$).*)",
       "destination": "/index.html"
     },
     {

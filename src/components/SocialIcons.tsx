@@ -71,7 +71,7 @@ export const SocialIconLinks: React.FC = () => {
           rel="noopener noreferrer"
           aria-label={label}
           title={label}
-          className="w-9 h-9 rounded-full bg-slate-900 hover:bg-amber-600 text-white flex items-center justify-center transition-all hover:scale-110"
+          className="joe-social-circle w-9 h-9 rounded-full bg-slate-900 hover:bg-amber-600 text-white flex items-center justify-center transition-all hover:scale-110"
         >
           <BrandGlyph kind={key} className="w-4 h-4" />
         </a>

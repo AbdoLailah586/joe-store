@@ -404,7 +404,7 @@ export interface StoreSettings {
   tiktok_url?: string;
   instagram_url?: string;
   facebook_url?: string;
-  active_theme?: 'royal_gold' | 'titanium_blue' | 'emerald_tech';
+  active_theme?: import('../utils/storeThemes').StoreThemeId;
   theme_mode?: 'dark' | 'light';
   hero_slides?: HeroSlide[];
   custom_categories?: CustomCategory[];

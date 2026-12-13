@@ -83,6 +83,26 @@
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Michroma&family=Outfit:wght@500;700;800&display=swap" rel="stylesheet">
 
     <title>JOE STORE | جو ستور - الهواتف والإكسسوارات الأصلية</title>
+    <script>
+      (function () {
+        try {
+          var valid = { monochrome_noir: 1, vanilla_espresso: 1, vanilla_espresso_gold: 1, royal_gold: 1 };
+          var params = new URLSearchParams(window.location.search);
+          var preview = params.get('theme');
+          var rawSettings = localStorage.getItem('joe_store_settings');
+          var parsed = rawSettings ? JSON.parse(rawSettings) : null;
+          var theme = preview && valid[preview]
+            ? preview
+            : (parsed && typeof parsed.active_theme === 'string' && valid[parsed.active_theme] ? parsed.active_theme : 'royal_gold');
+          var mode = localStorage.getItem('joe_theme_mode') === 'dark' ? 'dark' : 'light';
+          var isAdmin = window.location.pathname.indexOf('/admin') === 0 || window.location.search.indexOf('tab=admin') !== -1;
+          document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.setAttribute('data-storefront-active', isAdmin ? 'false' : 'true');
+          document.documentElement.classList.toggle('dark', mode === 'dark');
+          document.documentElement.style.colorScheme = mode;
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-amber-500 selection:text-black">
     <div id="root">

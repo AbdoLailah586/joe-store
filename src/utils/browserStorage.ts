@@ -1,4 +1,5 @@
 import type { CartItem, Order, Product, StoreSettings, WhatsAppNotification } from '../types';
+import { normalizeStoreTheme } from './storeThemes';
 
 // Browser storage can be unavailable, full, or contain data from an older build.
 // Persistence is optional; a failed read or write must never prevent rendering.
@@ -129,6 +130,8 @@ export const readStoredSettings = (defaults: StoreSettings): StoreSettings => {
       if (Array.isArray(value) && value.every(c => typeof c === 'string')) {
         merged.disabled_cities = value;
       }
+    } else if (key === 'active_theme') {
+      merged.active_theme = normalizeStoreTheme(value);
     } else if (key in defaults ? typeof value === typeof defaults[key] : typeof value === 'string') {
       // Match known default types; optional settings (theme/email fields) are strings.
       (merged as any)[key] = value;

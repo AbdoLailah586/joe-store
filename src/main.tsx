@@ -10,6 +10,7 @@ import './storefront.css';
 import { initPwa } from './services/pwa';
 import { DetailsProvider } from './components/DetailsDialog';
 import './details.css';
+import './themes.css';
 
 // Disable offline worker caching and unregister all legacy service workers & caches
 initPwa(false);

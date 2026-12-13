@@ -145,7 +145,7 @@ export const Navbar: React.FC = () => {
               {settings.store_phone && (
                 <a
                   href={`tel:${settings.store_phone}`}
-                  className="hidden sm:inline-flex items-center gap-1 hover:text-amber-800 font-outfit font-semibold"
+                  className="hidden sm:inline-flex items-center gap-1 transition-colors font-outfit font-semibold"
                   dir="ltr"
                 >
                   <Phone size={12} />

@@ -31,6 +31,7 @@ import {
 } from '../utils/browserStorage';
 import { normalizeProductImages } from '../utils/imageUrl';
 import { getOrCaptureVisitorAttribution } from '../utils/visitorAttribution';
+import { getStoreThemeMeta, normalizeStoreTheme, resolveEffectiveStoreTheme } from '../utils/storeThemes';
 
 function sanitizeProductSocialLinks(input: any): Product['social_links'] {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
@@ -463,7 +464,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     neonDb.getStoreSettings().then(remoteSettings => {
       if (!active || !remoteSettings || typeof remoteSettings !== 'object') return;
       setSettings(prev => {
-        const merged = { ...defaultSettings, ...prev, ...remoteSettings, theme_mode: themeMode };
+        const merged = {
+          ...defaultSettings,
+          ...prev,
+          ...remoteSettings,
+          active_theme: normalizeStoreTheme(remoteSettings.active_theme ?? prev.active_theme),
+          theme_mode: themeMode,
+        };
         settingsRef.current = merged;
         writeStoredJson('joe_store_settings', merged);
         return merged;
@@ -481,7 +488,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const nextMode = newSettings.theme_mode === 'dark' || newSettings.theme_mode === 'light'
       ? newSettings.theme_mode
       : current.theme_mode || themeMode;
-    const nextUpdated: StoreSettings = { ...current, ...newSettings, theme_mode: nextMode };
+    const nextUpdated: StoreSettings = {
+      ...current,
+      ...newSettings,
+      active_theme: normalizeStoreTheme(newSettings.active_theme ?? current.active_theme),
+      theme_mode: nextMode,
+    };
     settingsRef.current = nextUpdated;
     setSettings(nextUpdated);
     writeStoredJson('joe_store_settings', nextUpdated);
@@ -513,11 +525,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', settings.active_theme || 'royal_gold');
-    document.documentElement.classList.toggle('dark', themeMode === 'dark');
-    document.documentElement.style.colorScheme = themeMode === 'dark' ? 'dark' : 'light';
-  }, [settings.active_theme, themeMode]);
+  // Theme synchronization effect moved below currentTab initialization.
 
   // WhatsApp Logs
   const [whatsappLogs, setWhatsappLogs] = useState<WhatsAppNotification[]>(getWhatsAppLogs);
@@ -528,6 +536,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Navigation State with URL Deep Linking
   const initialRoute = parseRouteFromLocation();
   const [currentTab, setCurrentTab] = useState<AppTab>(initialRoute.tab);
+
+  useEffect(() => {
+    const resolvedTheme = resolveEffectiveStoreTheme(settings.active_theme);
+    const meta = getStoreThemeMeta(resolvedTheme);
+    const isStorefront = currentTab !== 'admin';
+    document.documentElement.setAttribute('data-theme', resolvedTheme);
+    document.documentElement.setAttribute('data-storefront-active', isStorefront ? 'true' : 'false');
+    document.documentElement.classList.toggle('dark', themeMode === 'dark');
+    document.documentElement.style.colorScheme = themeMode === 'dark' ? 'dark' : 'light';
+    const metaThemeEl = document.querySelector('meta[name="theme-color"]');
+    if (metaThemeEl) {
+      metaThemeEl.setAttribute(
+        'content',
+        isStorefront
+          ? (themeMode === 'dark' ? meta.metaThemeColorDark : meta.metaThemeColorLight)
+          : '#f8fafc'
+      );
+    }
+  }, [settings.active_theme, themeMode, currentTab]);
   const [selectedProductId, setSelectedProductId] = useState<string | null>(initialRoute.productId || null);
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(initialRoute.tab === 'cart');
@@ -1381,6 +1408,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     </StoreContext.Provider>
   );
 };
+
+export const useOptionalStore = () => useContext(StoreContext);
 
 export const useStore = () => {
   const context = useContext(StoreContext);

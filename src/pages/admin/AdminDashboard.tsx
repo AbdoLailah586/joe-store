@@ -8,6 +8,7 @@ const ScreenFinder = lazy(() => import('./ScreenFinder').then(m => ({ default: m
 const CoverFinder = lazy(() => import('./CoverFinder').then(m => ({ default: m.CoverFinder })));
 const ReviewsModerationPanel = lazy(() => import('./ReviewsModerationPanel').then(m => ({ default: m.ReviewsModerationPanel })));
 const ScrapedCatalogPanel = lazy(() => import('./ScrapedCatalogPanel').then(m => ({ default: m.ScrapedCatalogPanel })));
+import { ThemeStudioCard } from './ThemeStudioCard';
 import {
   LayoutDashboard,
   Package,
@@ -1736,74 +1737,8 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Section 3: Theme Customizer (Templates) */}
-          <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-4">
-            <h3 className="font-bold text-base text-slate-900 border-b border-slate-200 pb-3 flex items-center gap-2">
-              <Palette className="w-5 h-5 text-amber-700" />
-              <span>{language === 'ar' ? 'مظهر وقالب المتجر (Theme Presets)' : 'Store Theme Presets'}</span>
-            </h3>
-            <p className="text-xs text-slate-600">
-              {language === 'ar'
-                ? 'اختر القالب اللوني الذي تريده لواجهة المتجر، وسيقوم النظام بتطبيقه فوراً على كافة الصفحات:'
-                : 'Select the color palette for your store; changes apply instantly across the whole app:'}
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-              {/* Royal Gold */}
-              <div
-                onClick={() => updateSettings({ active_theme: 'royal_gold' })}
-                className={`p-4 rounded-2xl border-2 cursor-pointer transition-all ${
-                  settings.active_theme === 'royal_gold' || !settings.active_theme
-                    ? 'border-amber-400 bg-amber-500/10 shadow-glow-gold'
-                    : 'border-slate-200 bg-slate-100 hover:border-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="w-4 h-4 rounded-full bg-gradient-to-r from-amber-400 to-amber-600 shadow-sm" />
-                  <strong className="text-slate-900 text-xs font-bold">{language === 'ar' ? 'الذهبي الملكي (الافتراضي)' : 'Royal Gold (Default)'}</strong>
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  {language === 'ar' ? 'طابع الفخامة لمتجر جو ستور الرسمي مع تدرجات الذهب.' : 'Luxury obsidian & gold signature styling.'}
-                </p>
-              </div>
-
-              {/* Titanium Blue */}
-              <div
-                onClick={() => updateSettings({ active_theme: 'titanium_blue' })}
-                className={`p-4 rounded-2xl border-2 cursor-pointer transition-all ${
-                  settings.active_theme === 'titanium_blue'
-                    ? 'border-sky-400 bg-sky-500/10 shadow-lg'
-                    : 'border-slate-200 bg-slate-100 hover:border-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="w-4 h-4 rounded-full bg-gradient-to-r from-sky-400 to-blue-600 shadow-sm" />
-                  <strong className="text-slate-900 text-xs font-bold">{language === 'ar' ? 'التيتانيوم الفضائي' : 'Titanium Blue'}</strong>
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  {language === 'ar' ? 'مظهر تيتانيوم أزرق عصري مستوحى من أحدث أجهزة أبل.' : 'Aerospace titanium blue aesthetic.'}
-                </p>
-              </div>
-
-              {/* Emerald Tech */}
-              <div
-                onClick={() => updateSettings({ active_theme: 'emerald_tech' })}
-                className={`p-4 rounded-2xl border-2 cursor-pointer transition-all ${
-                  settings.active_theme === 'emerald_tech'
-                    ? 'border-emerald-400 bg-emerald-500/10 shadow-lg'
-                    : 'border-slate-200 bg-slate-100 hover:border-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="w-4 h-4 rounded-full bg-gradient-to-r from-emerald-400 to-teal-600 shadow-sm" />
-                  <strong className="text-slate-900 text-xs font-bold">{language === 'ar' ? 'الزمرد السيبراني' : 'Emerald Tech'}</strong>
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  {language === 'ar' ? 'لمسة تكنولوجية متقدمة بتدرجات الزمرد والأخضر المتألق.' : 'Cyber emerald high-tech matrix styling.'}
-                </p>
-              </div>
-            </div>
-          </div>
+          {/* Section 3: Theme Customizer (4 Official Brand Themes) */}
+          <ThemeStudioCard />
 
           {/* Section 4: Hero Banners & Slider Manager */}
           <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-6">

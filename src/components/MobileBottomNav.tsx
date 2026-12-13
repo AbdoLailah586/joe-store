@@ -53,7 +53,7 @@ export const MobileBottomNav: React.FC = () => {
             aria-label={t('cart')}
             className="relative -mt-4 mx-0.5 flex flex-col items-center justify-center shrink-0 active:scale-95 transition-transform duration-200"
           >
-            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 text-slate-950 shadow-[0_10px_24px_-4px_rgba(245,158,11,0.55),inset_0_1.5px_1px_rgba(255,255,255,0.75)] flex items-center justify-center relative border-2 border-white/95">
+            <div className="joe-dock-cart-orb w-12 h-12 rounded-full bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 text-slate-950 shadow-[0_10px_24px_-4px_rgba(245,158,11,0.55),inset_0_1.5px_1px_rgba(255,255,255,0.75)] flex items-center justify-center relative border-2 border-white/95">
               <ShoppingBag className="w-5 h-5" />
               {cartCount > 0 && (
                 <span className="absolute -top-1 -left-1 min-w-[20px] h-[20px] px-1 rounded-full bg-slate-900 text-white text-[10px] font-extrabold font-outfit flex items-center justify-center border border-white shadow-sm">
@@ -61,7 +61,7 @@ export const MobileBottomNav: React.FC = () => {
                 </span>
               )}
             </div>
-            <span className="text-[10px] font-extrabold font-cairo text-slate-900 mt-0.5 drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)]">
+            <span className="text-[10px] font-extrabold font-cairo text-slate-900 mt-0.5">
               {t('cart')}
             </span>
           </button>

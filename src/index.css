@@ -37,10 +37,6 @@
 .scrollbar-none::-webkit-scrollbar { display: none; }
 .scrollbar-none { -ms-overflow-style: none; scrollbar-width: none; }
 
-/* The administrator can select an accent; all three use light surfaces. */
-[data-theme="titanium_blue"] .text-amber-700 { color: #0369a1; }
-[data-theme="emerald_tech"] .text-amber-700 { color: #047857; }
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .01ms !important;

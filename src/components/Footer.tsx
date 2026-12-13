@@ -14,11 +14,13 @@ import { PolicyModal, PolicyType } from "./PolicyModal";
 import { SocialIconLinks } from "./SocialIcons";
 import { InstallAppButton } from "./PwaControls";
 import { CategoryKey } from "../types";
+import { getStoreThemeMeta, resolveEffectiveStoreTheme } from "../utils/storeThemes";
 
 export const Footer: React.FC = () => {
   const { navigate, settings } = useStore();
   const { language } = useLanguage();
   const ar = language === "ar";
+  const themeMeta = getStoreThemeMeta(resolveEffectiveStoreTheme(settings.active_theme));
   const [policy, setPolicy] = useState<PolicyType>(null);
   const branchMapsUrl =
     settings.store_maps_url || "https://maps.app.goo.gl/3zBufAuroNUgESUF8";
@@ -58,7 +60,11 @@ export const Footer: React.FC = () => {
         </div>
         <div className="joe-container joe-footer-main">
           <div className="joe-footer-about">
-            <JoeStoreLogo size="lg" showSubtitle={false} tone="on-yellow" />
+            <JoeStoreLogo
+              size="lg"
+              showSubtitle={false}
+              tone={themeMeta.hasDarkFooter ? "on-dark" : "on-yellow"}
+            />
             <p>
               {ar
                 ? "تفاصيل صغيرة بتعمل فرق كبير في يومك. موبايلات، صوتيات، وإكسسوارات… اختار اللي يناسبك من جو ستور."
