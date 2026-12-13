@@ -726,6 +726,21 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     }
   },
 
+  async createImageUploadUrl(params: {
+    folder?: string;
+    contentType?: string;
+  }): Promise<{
+    configured: boolean;
+    uploadUrl?: string;
+    publicUrl?: string;
+    key?: string;
+    method?: 'PUT';
+    headers?: Record<string, string>;
+    expiresInSeconds?: number;
+  }> {
+    return await callStore('createImageUploadUrl', [params]);
+  },
+
   async updateScrapedProductStatus(
     scrapedId: string,
     status: 'pending' | 'ignored' | 'already_in_store'

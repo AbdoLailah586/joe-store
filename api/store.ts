@@ -31,6 +31,12 @@ import {
   buildBotChallengeJson,
   classifyIncomingBot
 } from '../lib/botShield.js';
+import {
+  buildMediaObjectKey,
+  normalizeMediaContentType,
+  presignMediaPutUrl,
+  resolveMediaConfig
+} from '../lib/mediaStorage.js';
 
 const fail = (status: number, message: string, code?: string) => Object.assign(new Error(message), {status, code});
 const forbidden = () => fail(403,'هذا الإجراء غير متاح ضمن صلاحيات حسابك.');
@@ -59,7 +65,8 @@ const policies: Record<string,string[]> = {
   testPaymentGatewayConfig:['settings','overview'],
   getPrintAdminConfig:['orders','fulfillment','settings'],
   regeneratePrintStationToken:['orders','fulfillment','settings'],
-  requeueOrderPrint:['orders','fulfillment','settings']
+  requeueOrderPrint:['orders','fulfillment','settings'],
+  createImageUploadUrl:['products','overview','settings']
 };
 function safeSettings(settings: any) {
   if (!settings || typeof settings !== 'object') return settings;
@@ -289,6 +296,19 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     return store.markOrderPrinted(String(args[0] || ''), status);
   }
   if(policies[method]&&!hasAny(user,policies[method])) throw forbidden();
+  if(method==='createImageUploadUrl') {
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    const folder = String(input.folder || 'products').trim();
+    const contentType = normalizeMediaContentType(input.contentType || 'image/webp');
+    if (!contentType) throw fail(400, 'نوع الصورة غير مدعوم للرفع السحابي.');
+    const mediaCfg = resolveMediaConfig();
+    if (!mediaCfg.configured) {
+      return { configured: false };
+    }
+    const key = buildMediaObjectKey(folder, contentType);
+    const presigned = presignMediaPutUrl(mediaCfg, { key, contentType });
+    return { configured: true, ...presigned };
+  }
   if(method==='getPrintAdminConfig') {
     const current = store.getStoreSettings ? (await store.getStoreSettings().catch(() => null)) || {} : {};
     const ps = { ...(current.print_settings || {}) };

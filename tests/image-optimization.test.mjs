@@ -167,4 +167,97 @@ test('vercel.json caches thumbs and opt subdirectories immutably and middleware 
   const matcherRe = new RegExp('^' + config.matcher[0] + '$');
   assert.equal(matcherRe.test('/product-images/thumbs/sample.jpg.webp'), false);
   assert.equal(matcherRe.test('/product-images/opt/sample.jpg.webp'), false);
+  const cspHeader = vercel.headers.find((h) => h.source === '/(.*)')?.headers.find((h) => h.key === 'Content-Security-Policy')?.value || '';
+  assert.match(cspHeader, /https:\/\/\*\.aws\.neon\.tech/);
+});
+
+test('lib/mediaStorage.js builds safe S3 object keys, SigV4 presigned PUT URLs, and rejects unsafe MIME types', async () => {
+  const media = await import('../lib/mediaStorage.js');
+  assert.equal(media.normalizeMediaContentType('image/svg+xml'), null);
+  assert.equal(media.normalizeMediaContentType('image/webp; charset=utf-8'), 'image/webp');
+  assert.throws(() => media.buildMediaObjectKey('products', 'image/svg+xml'), /نوع الصورة غير مدعوم/);
+
+  const key = media.buildMediaObjectKey('../bad-folder', 'image/webp');
+  assert.match(key, /^products\/\d{4}\/\d{2}\/[a-z0-9]+-[a-f0-9]+\.webp$/);
+
+  const cfg = media.resolveMediaConfig({
+    AWS_ENDPOINT_URL_S3: 'https://br-test.storage.c-5.eu-central-1.aws.neon.tech/',
+    AWS_REGION: 'eu-central-1',
+    AWS_ACCESS_KEY_ID: 'nak_test_123',
+    AWS_SECRET_ACCESS_KEY: 'nsk_secret_456',
+    MEDIA_BUCKET: 'joe-store-media',
+    MEDIA_CDN_URL: 'https://joe-store-media.abdolailah586.workers.dev/'
+  });
+  assert.equal(cfg.configured, true);
+  const signed = media.presignMediaPutUrl(cfg, {
+    key,
+    contentType: 'image/webp',
+    now: new Date('2026-12-13T12:00:00Z')
+  });
+  assert.equal(signed.method, 'PUT');
+  assert.equal(signed.headers['Content-Type'], 'image/webp');
+  assert.equal(signed.headers['Cache-Control'], 'public, max-age=31536000, immutable');
+  assert.equal(signed.publicUrl, `https://joe-store-media.abdolailah586.workers.dev/${key}`);
+  assert.match(signed.uploadUrl, /^https:\/\/br-test\.storage\.c-5\.eu-central-1\.aws\.neon\.tech\/joe-store-media\/products\//);
+  assert.match(signed.uploadUrl, /X-Amz-Algorithm=AWS4-HMAC-SHA256/);
+  assert.match(signed.uploadUrl, /X-Amz-SignedHeaders=cache-control%3Bcontent-type%3Bhost/);
+  assert.match(signed.uploadUrl, /X-Amz-Signature=[a-f0-9]{64}$/);
+});
+
+test('uploadOptimizedImage puts compressed bytes directly to presigned URL when configured and falls back inline when unconfigured', async () => {
+  const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const prevFileReader = Object.getOwnPropertyDescriptor(globalThis, 'FileReader');
+  const prevFetch = globalThis.fetch;
+
+  try {
+    Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: {} });
+    Object.defineProperty(globalThis, 'FileReader', {
+      configurable: true,
+      writable: true,
+      value: class FakeReader {
+        readAsDataURL() {
+          setImmediate(() => {
+            this.result = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+            this.onload?.({ target: { result: this.result } });
+          });
+        }
+      }
+    });
+
+    const sampleFile = new Blob(['fake-image-bytes'], { type: 'image/webp' });
+    const putCalls = [];
+    globalThis.fetch = async (url, init) => {
+      putCalls.push({ url, init });
+      return { ok: true, status: 200 };
+    };
+
+    const cloudRes = await imageUrl.uploadOptimizedImage(
+      sampleFile,
+      async () => ({
+        configured: true,
+        uploadUrl: 'https://neon.example/bucket/products/p1.webp?sig=1',
+        publicUrl: 'https://cdn.example/products/p1.webp',
+        headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=31536000, immutable' }
+      }),
+      { folder: 'products' }
+    );
+    assert.equal(cloudRes.source, 'cloud');
+    assert.equal(cloudRes.url, 'https://cdn.example/products/p1.webp');
+    assert.equal(putCalls.length, 1);
+    assert.equal(putCalls[0].init.method, 'PUT');
+
+    const inlineRes = await imageUrl.uploadOptimizedImage(
+      sampleFile,
+      async () => ({ configured: false }),
+      { folder: 'products' }
+    );
+    assert.equal(inlineRes.source, 'inline');
+    assert.match(inlineRes.url, /^data:image\/webp;base64,/);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
+    else delete globalThis.window;
+    if (prevFileReader) Object.defineProperty(globalThis, 'FileReader', prevFileReader);
+    else delete globalThis.FileReader;
+  }
 });

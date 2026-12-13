@@ -1,5 +1,5 @@
 import { formatDeliveryAddress } from '../../utils/deliveryAddress';
-import { normalizeProductImage, normalizeProductImages, compressImageFile } from '../../utils/imageUrl';
+import { normalizeProductImage, normalizeProductImages, compressImageFile, uploadOptimizedImage } from '../../utils/imageUrl';
 import { validateImageFile } from '../../utils/fileValidation';
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { AdminShell, AdminSection, initialAdminSection } from './AdminShell';
@@ -496,8 +496,12 @@ export const AdminDashboard: React.FC = () => {
     updateSettings({ disabled_cities: updated });
   };
 
-  // Helper for reading files directly from laptop to Base64 Data URL with type & size guards
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, callback: (base64Url: string) => void) => {
+  // Helper for uploading optimized files (Neon Object Storage + extreme WebP compression, fallback to compact Data URL)
+  const handleFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    callback: (imageUrl: string) => void,
+    folder: 'banners' | 'categories' | 'misc' = 'banners'
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const check = validateImageFile(file);
@@ -507,10 +511,18 @@ export const AdminDashboard: React.FC = () => {
       return;
     }
     try {
-      const compressed = await compressImageFile(file, 1000, 0.8);
-      callback(compressed);
-    } catch {
-      alert('تعذر قراءة أو ضغط ملف الصورة.');
+      const uploaded = await uploadOptimizedImage(
+        file,
+        (params) => neonDb.createImageUploadUrl(params),
+        {
+          folder,
+          maxDimension: folder === 'banners' ? 1200 : 760,
+          targetMaxBytes: folder === 'banners' ? 75 * 1024 : 35 * 1024
+        }
+      );
+      callback(uploaded.url);
+    } catch (err: any) {
+      alert(err?.message || 'تعذر قراءة أو رفع ملف الصورة.');
     } finally {
       e.target.value = '';
     }
@@ -652,6 +664,7 @@ export const AdminDashboard: React.FC = () => {
   const [customColorName, setCustomColorName] = useState('');
   const [customColorHex, setCustomColorHex] = useState('#111827');
   const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [isUploadingProductImages, setIsUploadingProductImages] = useState(false);
 
   const handleOpenAddProduct = () => {
     setEditingProduct(null);
@@ -738,6 +751,8 @@ export const AdminDashboard: React.FC = () => {
   const handleProductImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
+    setIsUploadingProductImages(true);
+    setProductSaveError('');
     try {
       const newImages: string[] = [];
       for (let i = 0; i < files.length; i++) {
@@ -747,9 +762,13 @@ export const AdminDashboard: React.FC = () => {
           setProductSaveError(check.error || 'ملف صورة غير مدعوم.');
           continue;
         }
-        const compressed = await compressImageFile(file, 1000, 0.8);
-        if (compressed) {
-          newImages.push(compressed);
+        const uploaded = await uploadOptimizedImage(
+          file,
+          (params) => neonDb.createImageUploadUrl(params),
+          { folder: 'products', maxDimension: 760, targetMaxBytes: 35 * 1024 }
+        );
+        if (uploaded.url) {
+          newImages.push(uploaded.url);
         }
       }
       if (newImages.length > 0) {
@@ -759,8 +778,9 @@ export const AdminDashboard: React.FC = () => {
         }));
       }
     } catch (err: any) {
-      setProductSaveError(err.message || 'حدث خطأ أثناء قراءة الصور من الجهاز');
+      setProductSaveError(err.message || 'حدث خطأ أثناء ضغط أو رفع الصور');
     } finally {
+      setIsUploadingProductImages(false);
       e.target.value = '';
     }
   };
@@ -1139,6 +1159,14 @@ export const AdminDashboard: React.FC = () => {
               }
             }}
             onShowInfo={showProductInfo}
+            onUploadImage={async (file) => {
+              const res = await uploadOptimizedImage(
+                file,
+                (params) => neonDb.createImageUploadUrl(params),
+                { folder: 'products', maxDimension: 760, targetMaxBytes: 35 * 1024 }
+              );
+              return res.url;
+            }}
           />
             </>
           )}
@@ -2480,7 +2508,7 @@ export const AdminDashboard: React.FC = () => {
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={(e) => handleFileUpload(e, (url) => setNewCatImage(url))}
+                        onChange={(e) => handleFileUpload(e, (url) => setNewCatImage(url), 'categories')}
                       />
                     </label>
                   </div>
@@ -2557,7 +2585,7 @@ export const AdminDashboard: React.FC = () => {
                           type="file"
                           accept="image/*"
                           className="hidden"
-                          onChange={(e) => handleFileUpload(e, (url) => setEditingCatImage(url))}
+                          onChange={(e) => handleFileUpload(e, (url) => setEditingCatImage(url), 'categories')}
                         />
                       </label>
                       {editingCatImage && (
@@ -3343,13 +3371,14 @@ export const AdminDashboard: React.FC = () => {
                       يمكنك رفع صورة أو أكثر مباشرة من اللابتوب أو تعديل الروابط. الصورة الأولى هي الصورة الرئيسية.
                     </p>
                   </div>
-                  <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs shadow-sm transition-all hover:scale-105 active:scale-95">
+                  <label className={`cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs shadow-sm transition-all ${isUploadingProductImages ? 'opacity-60 pointer-events-none' : 'hover:scale-105 active:scale-95'}`}>
                     <Upload className="w-4 h-4" />
-                    <span>رفع صورة من اللابتوب</span>
+                    <span>{isUploadingProductImages ? 'جاري ضغط ورفع الصور...' : 'رفع صورة من اللابتوب'}</span>
                     <input
                       type="file"
                       accept="image/*"
                       multiple
+                      disabled={isUploadingProductImages}
                       className="hidden"
                       onChange={handleProductImageUpload}
                     />

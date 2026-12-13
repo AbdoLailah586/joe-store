@@ -49,6 +49,7 @@ export interface ProductsCatalogManagerProps {
   onDuplicate: (id: string) => void;
   onDelete: (product: Product) => void;
   onShowInfo: (product: Product) => void;
+  onUploadImage?: (file: File) => Promise<string>;
   initialViewMode?: ProductsViewMode;
 }
 
@@ -117,6 +118,7 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
   onDuplicate,
   onDelete,
   onShowInfo,
+  onUploadImage,
   initialViewMode = 'table'
 }) => {
   const [viewMode, setViewMode] = useState<ProductsViewMode>(() =>
@@ -218,15 +220,17 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
       return;
     }
     try {
-      const compressed = await compressImageFile(file, 1000, 0.82);
-      if (compressed) {
+      const uploadedUrl = onUploadImage
+        ? await onUploadImage(file)
+        : await compressImageFile(file, 760, 0.78);
+      if (uploadedUrl) {
         patchDraft(p, prev => ({
           ...prev,
-          images: [compressed, ...prev.images.filter(img => img !== compressed)]
+          images: [uploadedUrl, ...prev.images.filter(img => img !== uploadedUrl)]
         }));
       }
-    } catch {
-      setRowErrors(prev => ({ ...prev, [p.id]: 'تعذر قراءة أو ضغط ملف الصورة.' }));
+    } catch (err: any) {
+      setRowErrors(prev => ({ ...prev, [p.id]: err?.message || 'تعذر قراءة أو رفع ملف الصورة.' }));
     } finally {
       e.target.value = '';
     }

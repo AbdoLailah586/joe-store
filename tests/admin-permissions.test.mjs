@@ -48,7 +48,7 @@ test('guests section permission controls guest visitor insights and protects del
  await assert.rejects(execute({},res,{method:'getGuestVisitors',args:[]},{user:null,sql:denySql,store}),e=>e.status===403);
 });
 test('limited accounts and unauthenticated callers cannot run unrelated management operations',async()=>{
- for(const user of [null,limited])for(const method of ['getAllUsers','getActiveCarts','updateProduct','toggleProductVisibility','bulkInsertProducts','getScrapedProducts','approveScrapedProduct','syncScrapedToExistingProduct','updateScrapedProductStatus','refreshScrapedStoreMatches','updateOrderState','updateUserAccess','getPickingList','getDeliveryBoard','confirmPacking','updateOrderStatus','recordDeliveryRefusal','getRefusalHistory','getAllRefusals','getAuditLog','getSupplierQuotes','addSupplierQuote','listSupportTickets','closeSupportTicket','escalateSupportTicket']){
+ for(const user of [null,limited])for(const method of ['getAllUsers','getActiveCarts','updateProduct','toggleProductVisibility','bulkInsertProducts','createImageUploadUrl','getScrapedProducts','approveScrapedProduct','syncScrapedToExistingProduct','updateScrapedProductStatus','refreshScrapedStoreMatches','updateOrderState','updateUserAccess','getPickingList','getDeliveryBoard','confirmPacking','updateOrderStatus','recordDeliveryRefusal','getRefusalHistory','getAllRefusals','getAuditLog','getSupplierQuotes','addSupplierQuote','listSupportTickets','closeSupportTicket','escalateSupportTicket']){
   await assert.rejects(execute({},res,{method,args:['target',{}]},{user,sql:denySql,store:{}}),e=>e.status===403);
  }
 });
@@ -136,10 +136,34 @@ test('password login requires a stored password and migrates to salted hashes',(
  const auth=fs.readFileSync(new URL('../src/context/AuthContext.tsx',import.meta.url),'utf8');assert.doesNotMatch(auth,/usr-admin-owner|found\.password|Check if admin master/);
  const client=fs.readFileSync(new URL('../src/services/neonDb.ts',import.meta.url),'utf8');assert.doesNotMatch(client,/VITE_DATABASE_URL|DATABASE_URL|const sql|neon\(/);
 });
-test('all 113 source photos have a catalog record, with uncertainty retained and no invented price or quantity',()=>{
- const data=JSON.parse(fs.readFileSync(new URL('../src/data/coverCatalog.json',import.meta.url),'utf8'));
- assert.equal(data.entries.length,113);assert.equal(new Set(data.entries.map(e=>e.filename)).size,113);assert.equal(new Set(data.entries.map(e=>e.id)).size,113);
- for(const entry of data.entries){assert.ok(fs.existsSync(new URL('../public/cover-images/'+entry.filename,import.meta.url)));assert.ok(entry.model&&entry.brand&&entry.label);assert.ok(entry.source_filename.endsWith(".jpg"));assert.ok(fs.existsSync(new URL("../public/cover-images/"+entry.thumbnail,import.meta.url)));assert.equal(entry.price,undefined);assert.equal(entry.quantity,undefined)}
- assert.equal(data.entries.filter(e=>e.needs_review).length,4);
- const config=JSON.parse(fs.readFileSync(new URL('../vercel.json',import.meta.url),'utf8'));assert.match(config.rewrites[0].source,/cover-images/);
-});
+ test('all 113 source photos have a catalog record, with uncertainty retained and no invented price or quantity',()=>{
+  const data=JSON.parse(fs.readFileSync(new URL('../src/data/coverCatalog.json',import.meta.url),'utf8'));
+  assert.equal(data.entries.length,113);assert.equal(new Set(data.entries.map(e=>e.filename)).size,113);assert.equal(new Set(data.entries.map(e=>e.id)).size,113);
+  for(const entry of data.entries){assert.ok(fs.existsSync(new URL('../public/cover-images/'+entry.filename,import.meta.url)));assert.ok(entry.model&&entry.brand&&entry.label);assert.ok(entry.source_filename.endsWith(".jpg"));assert.ok(fs.existsSync(new URL("../public/cover-images/"+entry.thumbnail,import.meta.url)));assert.equal(entry.price,undefined);assert.equal(entry.quantity,undefined)}
+  assert.equal(data.entries.filter(e=>e.needs_review).length,4);
+  const config=JSON.parse(fs.readFileSync(new URL('../vercel.json',import.meta.url),'utf8'));assert.match(config.rewrites[0].source,/cover-images/);
+ });
+ test('createImageUploadUrl validates MIME, generates presigned PUT URL for authorized product staff, and handles unconfigured storage',async()=>{
+  const prev={ep:process.env.AWS_ENDPOINT_URL_S3,reg:process.env.AWS_REGION,ak:process.env.AWS_ACCESS_KEY_ID,sk:process.env.AWS_SECRET_ACCESS_KEY,b:process.env.MEDIA_BUCKET,cdn:process.env.MEDIA_CDN_URL};
+  const productsStaff={...limited,admin_permissions:['products']};
+  try{
+   delete process.env.AWS_ENDPOINT_URL_S3;delete process.env.AWS_ACCESS_KEY_ID;delete process.env.AWS_SECRET_ACCESS_KEY;
+   const uncfg=await execute({},res,{method:'createImageUploadUrl',args:[{folder:'products',contentType:'image/webp'}]},{user:productsStaff,sql:denySql,store:{}});
+   assert.deepEqual(uncfg,{configured:false});
+
+   process.env.AWS_ENDPOINT_URL_S3='https://br-unit.storage.c-5.eu-central-1.aws.neon.tech';
+   process.env.AWS_REGION='eu-central-1';process.env.AWS_ACCESS_KEY_ID='nak_unit';process.env.AWS_SECRET_ACCESS_KEY='nsk_unit';
+   process.env.MEDIA_BUCKET='joe-store-media';process.env.MEDIA_CDN_URL='https://joe-store-media.abdolailah586.workers.dev';
+   await assert.rejects(execute({},res,{method:'createImageUploadUrl',args:[{folder:'products',contentType:'image/svg+xml'}]},{user:productsStaff,sql:denySql,store:{}}),e=>e.status===400);
+
+   const ticket=await execute({},res,{method:'createImageUploadUrl',args:[{folder:'products',contentType:'image/webp'}]},{user:productsStaff,sql:denySql,store:{}});
+   assert.equal(ticket.configured,true);
+   assert.equal(ticket.method,'PUT');
+   assert.match(ticket.publicUrl,/^https:\/\/joe-store-media\.abdolailah586\.workers\.dev\/products\//);
+   assert.match(ticket.uploadUrl,/X-Amz-Signature=[a-f0-9]{64}$/);
+  }finally{
+   for(const [k,v] of [['AWS_ENDPOINT_URL_S3',prev.ep],['AWS_REGION',prev.reg],['AWS_ACCESS_KEY_ID',prev.ak],['AWS_SECRET_ACCESS_KEY',prev.sk],['MEDIA_BUCKET',prev.b],['MEDIA_CDN_URL',prev.cdn]]){
+    if(v===undefined)delete process.env[k];else process.env[k]=v;
+   }
+  }
+ });
