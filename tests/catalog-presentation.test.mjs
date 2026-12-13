@@ -39,6 +39,7 @@ function source(relative) {
 }
 
 const presentation = source('src/utils/amazonEnricher.ts');
+const { formatProductWarranty } = source('src/utils/detailModels.ts');
 const adLinks = source('src/utils/adLinks.ts');
 const { ProductCard } = source('src/components/ProductCard.tsx');
 const { ProductDetails } = source('src/pages/ProductDetails.tsx');
@@ -74,6 +75,25 @@ test('purchase requires active product, a positive recorded price, available sto
     assert.equal(presentation.canPurchaseProduct({ ...available, ...changes }), false);
   }
   assert.equal(presentation.priceLabel(product, 'ar', lang.formatPrice), 'اسأل عن السعر');
+});
+
+test('explicit no-warranty products render بدون ضمان without changing default zero-warranty fallback', () => {
+  assert.equal(
+    formatProductWarranty({ warranty_months: 0, specs: {} }, true, 'اسأل المحل عن الضمان', 'Ask about warranty'),
+    'اسأل المحل عن الضمان'
+  );
+  assert.equal(
+    formatProductWarranty({ warranty_months: 0, specs: { 'الضمان': 'بدون ضمان' } }, true, 'اسأل المحل عن الضمان', 'Ask about warranty'),
+    'بدون ضمان'
+  );
+  assert.equal(
+    formatProductWarranty({ warranty_months: 0, specs: { 'الضمان': 'بدون ضمان' } }, false, 'اسأل المحل عن الضمان', 'Ask about warranty'),
+    'No warranty'
+  );
+  assert.equal(
+    formatProductWarranty({ warranty_months: 12, specs: { 'الضمان': 'بدون ضمان' } }, true, 'اسأل المحل عن الضمان', 'Ask about warranty', 'شهور', 'months'),
+    '12 شهور'
+  );
 });
 
 test('comparison excludes hidden entries and bundles require explicit saved suggestions', () => {
@@ -188,4 +208,17 @@ test('manual product without optional brand, condition, warranty, battery, revie
   assert.match(colorCard, /#38BDF8/);
   assert.match(colorDetails, /أسود/);
   assert.match(colorDetails, /أزرق سماوي/);
+
+  const noWarranty = {
+    ...cleanManual,
+    id: 'manual-no-warranty-1',
+    specs: { 'الضمان': 'بدون ضمان' },
+    warranty_months: 0,
+  };
+  setContext({ products: [noWarranty], selectedProductId: noWarranty.id, quickViewProduct: noWarranty });
+  const noWarrantyDetails = renderToString(React.createElement(ProductDetails));
+  const noWarrantyQuick = renderToString(React.createElement(QuickViewModal));
+  assert.match(noWarrantyDetails, /بدون ضمان/);
+  assert.match(noWarrantyQuick, /بدون ضمان/);
+  assert.doesNotMatch(noWarrantyDetails, /اسأل المحل عن الضمان/);
 });

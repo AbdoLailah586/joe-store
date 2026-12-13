@@ -51,18 +51,66 @@ export const STORE_CATEGORIES: CustomCategory[] = [
     name_en: 'Wireless Chargers',
     image: '/product-images/cat-wireless-charger.jpg',
   },
-  // السماعات والصوتيات (منفصلة لهيدسيت وهيدفون)
+  // السماعات والصوتيات (منفصلة لبلوتوث/إيربودز، هيدفون، وسلكية)
   {
     key: 'headsets',
-    name_ar: 'سماعات هيدسيت وإيربودز',
-    name_en: 'Headsets & Earbuds',
+    name_ar: 'سماعات بلوتوث وإيربودز',
+    name_en: 'Bluetooth Earbuds & Headsets',
     image: '/product-images/3c06d2c8e8216b7d3f06254a.webp',
   },
   {
     key: 'headphones',
-    name_ar: 'سماعات هيدفون',
-    name_en: 'Headphones',
+    name_ar: 'سماعات هيدفون فوق الأذن',
+    name_en: 'Over-Ear Headphones',
     image: '/product-images/f6427a20c128ea77c56bc426.webp',
+  },
+  {
+    key: 'wired_earphones',
+    name_ar: 'سماعات سلكية وهاند فري',
+    name_en: 'Wired Earphones',
+    image: '/product-images/cat-wired-earphones.webp',
+  },
+  {
+    key: 'retro_radios',
+    name_ar: 'أجهزة راديو كلاسيك',
+    name_en: 'Retro & Classic Radios',
+    image: '/product-images/cat-retro-radios.webp',
+  },
+  {
+    key: 'smart_cameras',
+    name_ar: 'كاميرات مراقبة ذكية',
+    name_en: 'Smart Security Cameras',
+    image: '/product-images/cat-smart-cameras.webp',
+  },
+  {
+    key: 'memory_storage',
+    name_ar: 'كروت ميموري وفلاشات',
+    name_en: 'Memory Cards & Flash Drives',
+    image: '/product-images/cat-memory-storage.webp',
+  },
+  {
+    key: 'stylus_pens',
+    name_ar: 'أقلام تابلت ولمس ذكية',
+    name_en: 'Stylus & Touch Pens',
+    image: '/product-images/cat-stylus-pens.webp',
+  },
+  {
+    key: 'incense_burners',
+    name_ar: 'مباخر ذكية وإلكترونية',
+    name_en: 'Smart Incense Burners',
+    image: '/product-images/cat-incense-burners.webp',
+  },
+  {
+    key: 'fans_lighting',
+    name_ar: 'مراوح محمولة وإضاءة ليلية',
+    name_en: 'Mini Fans & Night Lights',
+    image: '/product-images/cat-fans-lighting.webp',
+  },
+  {
+    key: 'accessories',
+    name_ar: 'إكسسوارات متنوعة',
+    name_en: 'Accessories',
+    image: '/product-images/cat-accessories.webp',
   },
   // الساعات الذكية والباور بانك والجرابات
   {
@@ -299,9 +347,9 @@ const CHARGING_CATEGORY_KEYS = new Set<string>([
 export const isChargingCategory = (category: string): boolean => CHARGING_CATEGORY_KEYS.has(category);
 
 const GROUP_CHILDREN: Record<string, string[]> = {
-  chargers_cables: ['chargers_cables', 'chargers', 'cables', 'car_chargers', 'wireless_chargers', 'desktop_chargers'],
+  chargers_cables: ['chargers_cables', 'chargers', 'cables', 'car_chargers', 'wireless_chargers', 'desktop_chargers', 'adapters'],
   smartphones: ['smartphones', 'iphones', 'feature_phones'],
-  audio: ['audio', 'headsets', 'headphones', 'photography_mics', 'speakers'],
+  audio: ['audio', 'headsets', 'headphones', 'wired_earphones', 'photography_mics', 'speakers', 'retro_radios'],
   accessories: [
     'accessories',
     'screen_protectors',

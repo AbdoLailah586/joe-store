@@ -2,7 +2,7 @@ import { useDetails } from "./DetailsDialog";
 import { useLanguage } from "../context/LanguageContext";
 import { useStore } from "../context/StoreContext";
 import type { Product } from "../types";
-import { productDetail } from "../utils/detailModels";
+import { formatProductWarranty, productDetail } from "../utils/detailModels";
 
 export function useProductInfo(product: Product) {
   const { openDetails } = useDetails();
@@ -85,12 +85,12 @@ export function useProductInfo(product: Product) {
         },
         {
           label: ar ? "المدة المسجلة" : "Recorded duration",
-          value:
-            product.warranty_months > 0
-              ? `${product.warranty_months} ${ar ? "شهر" : "months"}`
-              : ar
-                ? "غير محددة"
-                : "Not specified",
+          value: formatProductWarranty(
+            product,
+            ar,
+            "غير محددة",
+            "Not specified"
+          ),
         },
       ],
     });

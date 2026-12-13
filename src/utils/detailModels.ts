@@ -186,12 +186,12 @@ export function productDetail(
       },
       {
         label: ar ? "الضمان المسجل" : "Recorded warranty",
-        value:
-          product.warranty_months > 0
-            ? `${product.warranty_months} ${ar ? "شهر" : "months"}`
-            : ar
-              ? "غير محدد؛ اسأل المحل"
-              : "Not specified; ask the store",
+        value: formatProductWarranty(
+          product,
+          ar,
+          "غير محدد؛ اسأل المحل",
+          "Not specified; ask the store"
+        ),
       },
       { label: "SKU", value: product.sku || product.id },
       ...(admin
@@ -244,4 +244,22 @@ export function productRows(
       : {}),
     onOpen: () => onProduct(product),
   }));
+}
+
+export function formatProductWarranty(
+  product: Pick<Product, "warranty_months" | "specs">,
+  ar: boolean,
+  fallbackAr: string,
+  fallbackEn: string,
+  unitAr = "شهر",
+  unitEn = "months"
+): string {
+  if (product.warranty_months > 0) {
+    return `${product.warranty_months} ${ar ? unitAr : unitEn}`;
+  }
+  const explicit = product.specs?.["الضمان"]?.trim();
+  if (explicit && /بدون\s*ضمان|لا\s*يوجد\s*ضمان|no\s*warranty/i.test(explicit)) {
+    return ar ? "بدون ضمان" : "No warranty";
+  }
+  return ar ? fallbackAr : fallbackEn;
 }

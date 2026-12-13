@@ -160,6 +160,8 @@ import { MarketingAdToolsCard } from './MarketingAdToolsCard';
 import { PolicyPagesEditorCard } from './PolicyPagesEditorCard';
 import { CustomerServiceSettingsCard } from './CustomerServiceSettingsCard';
 import { PrintSettingsCard } from './PrintSettingsCard';
+import { CategoryManagerCard } from './CategoryManagerCard';
+import { STORE_CATEGORIES } from '../../utils/categories';
 import { InvoiceModal } from '../../components/InvoiceModal';
 import { printOrderDocument } from '../../utils/invoiceGenerator';
 import { neonDb } from '../../services/neonDb';
@@ -223,7 +225,7 @@ export const AdminDashboard: React.FC = () => {
   useEffect(() => { const restore = () => setSection(initialAdminSection()); window.addEventListener('popstate', restore); return () => window.removeEventListener('popstate', restore); }, []);
   useEffect(() => { if (sessionReady && canAccessAdmin && !new URLSearchParams(window.location.search).has('section') && !canAccessSection(activeTab)) setSection(allowedSections[0] as AdminSection); }, [sessionReady, canAccessAdmin, allowedSections.join(',')]);
 
-  const [productsSubTab, setProductsSubTab] = useState<'catalog' | 'reviews'>('catalog');
+  const [productsSubTab, setProductsSubTab] = useState<'catalog' | 'categories' | 'reviews'>('catalog');
   const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
   const reviewsFetchedRef = useRef(false);
   const [settingsDraft, setSettingsDraft] = useState<Partial<typeof settings>>({});
@@ -545,91 +547,9 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
-  // Category Manager States
-  const [showAddCatForm, setShowAddCatForm] = useState(false);
-  const [newCatNameAr, setNewCatNameAr] = useState('');
-  const [newCatNameEn, setNewCatNameEn] = useState('');
-  const [newCatKey, setNewCatKey] = useState('');
-  const [newCatImage, setNewCatImage] = useState('');
-  const [editingCatKey, setEditingCatKey] = useState<string | null>(null);
-  const [editingCatImage, setEditingCatImage] = useState('');
-  const [editingCatNameAr, setEditingCatNameAr] = useState('');
-  const [editingCatNameEn, setEditingCatNameEn] = useState('');
-
-  const defaultCategoriesList: CustomCategory[] = [
-    { key: 'iphones', name_ar: 'هواتف آيفون', name_en: 'iPhones', image: '/product-images/cat-iphone-16pm.jpg' },
-    { key: 'feature_phones', name_ar: 'هواتف زراير', name_en: 'Feature Phones', image: '/product-images/cat-feature-phone-nokia.jpg' },
-    { key: 'chargers', name_ar: 'شواحن جدارية وسريعة', name_en: 'Fast Wall Chargers', image: '/product-images/onmust-zolo-30w-studio.jpg' },
-    { key: 'cables', name_ar: 'كابلات الشحن والداتا', name_en: 'Charging Cables', image: '/product-images/4eb8c59128f84c84a66cd390.webp' },
-    { key: 'car_chargers', name_ar: 'شواحن سيارات', name_en: 'Car Chargers', image: '/product-images/b5e6d3bea2ecc40b6fd50a29.webp' },
-    { key: 'wireless_chargers', name_ar: 'شواحن لاسلكية MagSafe', name_en: 'Wireless Chargers', image: '/product-images/cat-wireless-charger.jpg' },
-    { key: 'headsets', name_ar: 'سماعات هيدسيت وإيربودز', name_en: 'Headsets & Earbuds', image: '/product-images/3c06d2c8e8216b7d3f06254a.webp' },
-    { key: 'headphones', name_ar: 'سماعات هيدفون', name_en: 'Headphones', image: '/product-images/f6427a20c128ea77c56bc426.webp' },
-    { key: 'smartwatches', name_ar: 'ساعات ذكية', name_en: 'Smartwatches', image: '/product-images/cat-apple-watch-ultra.jpg' },
-    { key: 'powerbanks', name_ar: 'باور بانك', name_en: 'Power Banks', image: '/product-images/15c3630cb4bb430b367edd7f.webp' },
-    { key: 'cases_protection', name_ar: 'كفرات وحماية', name_en: 'Cases & Covers', image: '/product-images/case-xinreeu-frosted-orange-ip17promax.jpg' },
-    { key: 'screen_protectors', name_ar: 'اسكرينات وحماية العدسات', name_en: 'Screen & Lens Guards', image: '/product-images/a792cefeb7c50327e00a5792.png' },
-    { key: 'smart_rings', name_ar: 'خواتم التسبيح الذكية', name_en: 'Smart Tasbih Rings', image: '/product-images/tasbih-beiqi-s7pro-studio.png' },
-    { key: 'holders_stands', name_ar: 'حوامل وترايبود', name_en: 'Holders & Stands', image: '/product-images/1eb83468cd59fda0e5a9ca9a.webp' },
-    { key: 'straps_bands', name_ar: 'أساور وحماية الساعات', name_en: 'Watch Straps & Bumpers', image: '/product-images/strap-alpine-loop-titanium-ghook-4colors.jpg' },
-    { key: 'photography_mics', name_ar: 'مايكات ومعدات تصوير', name_en: 'Mics & Gimbals', image: '/product-images/m1-gimbal-stabilizer-studio.png' },
-    { key: 'trackers', name_ar: 'أجهزة تتبع ذكية', name_en: 'Smart Trackers', image: '/product-images/world-tag-apple-findmy-studio.jpg' },
-    { key: 'car_accessories', name_ar: 'مستلزمات وطوارئ السيارات', name_en: 'Car Accessories', image: '/product-images/earldom-js02-studio.png' },
-    { key: 'speakers', name_ar: 'مكبرات صوت سبيكر', name_en: 'Bluetooth Speakers', image: '/product-images/3af3d5bd2ec35679a678251e.webp' },
-    { key: 'adapters', name_ar: 'محولات ووصلات OTG', name_en: 'Adapters & Hubs', image: '/product-images/4312cb7f98e9ef14a712461d.webp' },
-    { key: 'printers', name_ar: 'طابعات محمولة', name_en: 'Portable Printers', image: '/product-images/fb-mini-thermal-printer-1.jpg' },
-    { key: 'gaming', name_ar: 'أجهزة وأكسسوارات الألعاب', name_en: 'Gaming Consoles & Gear', image: '/product-images/fb-r36s-retro-console-1.jpg' },
-  ];
-
   const currentCategories: CustomCategory[] = (settings.custom_categories && settings.custom_categories.length > 0)
     ? settings.custom_categories
-    : defaultCategoriesList;
-
-  const handleSaveNewCategory = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCatNameAr.trim()) return;
-    const key = newCatKey.trim() || newCatNameEn.trim().toLowerCase().replace(/\s+/g, '_') || `cat_${Date.now()}`;
-    const newCat: CustomCategory = {
-      key,
-      name_ar: newCatNameAr.trim(),
-      name_en: newCatNameEn.trim() || newCatNameAr.trim(),
-      image: newCatImage.trim() || '/product-placeholder.svg',
-    };
-    updateSettings({ custom_categories: [...currentCategories.filter(c => c.key !== key), newCat] });
-    setShowAddCatForm(false);
-    setNewCatNameAr('');
-    setNewCatNameEn('');
-    setNewCatKey('');
-    setNewCatImage('');
-  };
-
-  const handleStartEditCategory = (cat: CustomCategory) => {
-    setEditingCatKey(cat.key);
-    setEditingCatNameAr(cat.name_ar);
-    setEditingCatNameEn(cat.name_en);
-    setEditingCatImage(cat.image);
-  };
-
-  const handleSaveCategoryEdit = (key: string) => {
-    const updated = currentCategories.map(c => {
-      if (c.key === key) {
-        return {
-          ...c,
-          name_ar: editingCatNameAr.trim() || c.name_ar,
-          name_en: editingCatNameEn.trim() || c.name_en,
-          image: editingCatImage.trim() || c.image,
-        };
-      }
-      return c;
-    });
-    updateSettings({ custom_categories: updated });
-    setEditingCatKey(null);
-  };
-
-  const handleDeleteCategory = (key: string) => {
-    const updated = currentCategories.filter(c => c.key !== key);
-    updateSettings({ custom_categories: updated });
-  };
+    : STORE_CATEGORIES;
 
   // Coupon Manager States
   const [showAddCouponForm, setShowAddCouponForm] = useState(false);
@@ -1055,6 +975,22 @@ export const AdminDashboard: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => setProductsSubTab('categories')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                productsSubTab === 'categories'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Layers className="w-4 h-4 text-amber-600" />
+              <span>إدارة الأقسام والصور</span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-200 text-slate-700 font-outfit">
+                {currentCategories.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setProductsSubTab('reviews')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                 productsSubTab === 'reviews'
@@ -1072,7 +1008,19 @@ export const AdminDashboard: React.FC = () => {
             </button>
           </div>
 
-          {productsSubTab === 'reviews' ? (
+          {productsSubTab === 'categories' ? (
+            <CategoryManagerCard
+              categories={currentCategories}
+              products={products}
+              language={language}
+              onSaveCategories={(nextCategories) => updateSettings({ custom_categories: nextCategories })}
+              onUploadImage={(e, cb) => handleFileUpload(e, cb, 'categories')}
+              onFilterProductsByCategory={(catKey) => {
+                setProductCatFilter(catKey);
+                setProductsSubTab('catalog');
+              }}
+            />
+          ) : productsSubTab === 'reviews' ? (
             <Suspense fallback={<div className="p-12 text-center text-xs text-slate-500 font-bold">جاري تحميل لوحة التقييمات...</div>}>
               <ReviewsModerationPanel
                 onNavigateToProduct={(prodId) => {
@@ -1102,13 +1050,20 @@ export const AdminDashboard: React.FC = () => {
                 className="bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-600 focus:outline-none"
               >
                 <option value="all">كل الأقسام</option>
-                {defaultCategoriesList.map((c) => (
+                {currentCategories.map((c) => (
                   <option key={c.key} value={c.key}>{c.name_ar}</option>
                 ))}
-                <option value="printers">طابعات محمولة وملحقاتها</option>
-                <option value="gaming">أجهزة وإكسسوارات الألعاب</option>
-                <option value="accessories">إكسسوارات متنوعة</option>
               </select>
+
+              <button
+                type="button"
+                onClick={() => setProductsSubTab('categories')}
+                className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                title="تعديل أسماء وصور وترتيب الأقسام"
+              >
+                <Layers className="w-3.5 h-3.5 text-amber-600" />
+                <span>تعديل الأقسام</span>
+              </button>
             </div>
 
             {/* Action Buttons: Add Manual, Excel Bulk Upload, Download Template, Export */}
@@ -2377,219 +2332,13 @@ export const AdminDashboard: React.FC = () => {
           </div>
 
           {/* Section 4: Category Manager & Custom Images */}
-          <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-6">
-            <div className="flex items-center justify-between flex-wrap gap-4 border-b border-slate-200 pb-4">
-              <div>
-                <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                  <Layers className="w-5 h-5 text-amber-700" />
-                  <span>{language === 'ar' ? 'إدارة الفئات (الأقسام) وصور العرض' : 'Category & Images Management'}</span>
-                </h3>
-                <p className="text-slate-600 text-xs mt-1">
-                  {language === 'ar'
-                    ? 'أضف فئات جديدة أو عدل صور الفئات المعروضة في الصفحة الرئيسية، مع خيار رفع أي صورة مباشرة من جهازك.'
-                    : 'Add new categories or edit existing category photos with direct file upload from your device.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddCatForm(!showAddCatForm)}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-2 shadow-md transition-all cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{language === 'ar' ? 'إضافة فئة جديدة' : 'Add Category'}</span>
-              </button>
-            </div>
-
-            {/* Add New Category Form */}
-            {showAddCatForm && (
-              <form onSubmit={handleSaveNewCategory} className="p-5 rounded-2xl bg-slate-50 border border-amber-500/30 space-y-4 text-xs font-cairo">
-                <h4 className="font-bold text-sm text-slate-900">
-                  {language === 'ar' ? 'إضافة فئة منتجات جديدة' : 'Add New Category'}
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-slate-700 mb-1 font-semibold">اسم الفئة بالعربية *</label>
-                    <input
-                      type="text"
-                      required
-                      value={newCatNameAr}
-                      onChange={(e) => {
-                        setNewCatNameAr(e.target.value);
-                        if (!newCatKey) setNewCatKey(e.target.value.trim().toLowerCase().replace(/\s+/g, '_'));
-                      }}
-                      placeholder="مثال: إكسسوارات سيارات"
-                      className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-slate-900"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 mb-1 font-semibold">الاسم بالإنجليزية</label>
-                    <input
-                      type="text"
-                      value={newCatNameEn}
-                      onChange={(e) => setNewCatNameEn(e.target.value)}
-                      placeholder="e.g. Car Accessories"
-                      className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-slate-900 font-outfit"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-700 mb-1 font-semibold">المعرف البرمجي (Key)</label>
-                    <input
-                      type="text"
-                      value={newCatKey}
-                      onChange={(e) => setNewCatKey(e.target.value)}
-                      placeholder="car_accessories"
-                      className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-slate-900 font-outfit"
-                    />
-                  </div>
-                </div>
-
-                {/* Image Options: URL or Direct Laptop Upload */}
-                <div className="space-y-2">
-                  <label className="block text-slate-700 font-semibold">صورة الفئة (رابط أو رفع من اللاب توب)</label>
-                  <div className="flex flex-col sm:flex-row gap-3 items-center">
-                    <input
-                      type="text"
-                      value={newCatImage}
-                      onChange={(e) => setNewCatImage(e.target.value)}
-                      placeholder="الصق رابط صورة أو ارفع صورة من جهازك"
-                      className="flex-1 bg-white border border-slate-300 rounded-xl p-2.5 text-slate-900"
-                    />
-                    <label className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-sm transition-all whitespace-nowrap">
-                      <Upload className="w-4 h-4 text-amber-400" />
-                      <span>رفع صورة من الجهاز</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => handleFileUpload(e, (url) => setNewCatImage(url), 'categories')}
-                      />
-                    </label>
-                  </div>
-                  {newCatImage && (
-                    <div className="flex items-center gap-3 p-2 bg-white rounded-xl border border-slate-200 w-fit">
-                      <img src={newCatImage} alt="" className="w-12 h-12 object-contain rounded-lg bg-slate-50 border" />
-                      <span className="text-[11px] text-emerald-700 font-bold">تم اختيار ومعاينة الصورة بنجاح ✓</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddCatForm(false)}
-                    className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold"
-                  >
-                    إلغاء
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold shadow-md"
-                  >
-                    حفظ الفئة الجديدة
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* Existing Categories Grid & Image Customization */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 text-xs font-cairo">
-              {currentCategories.map((cat) => (
-                <div key={cat.key} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3 relative group">
-                  <div className="flex items-center gap-3">
-                    <div className="w-16 h-16 rounded-full bg-white border-2 border-slate-200 overflow-hidden flex items-center justify-center p-2 flex-shrink-0 shadow-sm">
-                      <img
-                        src={cat.image || '/product-placeholder.svg'}
-                        alt={cat.name_ar}
-                        onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = '/product-placeholder.svg'; }}
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <strong className="text-slate-900 font-bold text-sm block truncate">{cat.name_ar}</strong>
-                      <span className="text-slate-500 text-[11px] font-outfit block truncate">{cat.name_en}</span>
-                      <span className="text-[10px] text-amber-700 font-outfit bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 inline-block mt-0.5">
-                        {cat.key}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Inline Edit Form for this Category */}
-                  {editingCatKey === cat.key ? (
-                    <div className="p-3 rounded-xl bg-white border border-amber-400 space-y-2 mt-2">
-                      <label className="block text-[11px] font-bold text-slate-800">تعديل الاسم والصورة:</label>
-                      <input
-                        type="text"
-                        value={editingCatNameAr}
-                        onChange={(e) => setEditingCatNameAr(e.target.value)}
-                        placeholder="الاسم بالعربي"
-                        className="w-full bg-slate-50 border border-slate-300 rounded-lg p-1.5 text-xs text-slate-900"
-                      />
-                      <input
-                        type="text"
-                        value={editingCatImage}
-                        onChange={(e) => setEditingCatImage(e.target.value)}
-                        placeholder="رابط الصورة"
-                        className="w-full bg-slate-50 border border-slate-300 rounded-lg p-1.5 text-xs text-slate-900"
-                      />
-                      <label className="w-full py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer">
-                        <Upload className="w-3.5 h-3.5 text-amber-400" />
-                        <span>رفع صورة جديدة من اللاب توب</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => handleFileUpload(e, (url) => setEditingCatImage(url), 'categories')}
-                        />
-                      </label>
-                      {editingCatImage && (
-                        <div className="flex items-center gap-2 p-1.5 bg-slate-50 rounded-lg border">
-                          <img src={editingCatImage} alt="" className="w-8 h-8 object-contain rounded" />
-                          <span className="text-[10px] text-emerald-700 font-bold">معاينة الصورة المحدثة</span>
-                        </div>
-                      )}
-                      <div className="flex justify-end gap-1.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setEditingCatKey(null)}
-                          className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 text-[11px] font-bold"
-                        >
-                          إلغاء
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSaveCategoryEdit(cat.key)}
-                          className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-bold"
-                        >
-                          حفظ
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/80">
-                      <button
-                        type="button"
-                        onClick={() => handleStartEditCategory(cat)}
-                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                      >
-                        <Edit className="w-3 h-3 text-amber-600" />
-                        <span>تعديل الصورة</span>
-                      </button>
-                      {!['iphones', 'feature_phones', 'chargers', 'cables', 'car_chargers', 'wireless_chargers', 'headsets', 'headphones', 'smartwatches', 'powerbanks', 'cases_protection', 'accessories'].includes(cat.key) && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCategory(cat.key)}
-                          className="p-1.5 rounded-xl text-rose-600 hover:bg-rose-50 transition-colors"
-                          title="حذف الفئة"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
+          <CategoryManagerCard
+            categories={currentCategories}
+            products={products}
+            language={language}
+            onSaveCategories={(nextCategories) => updateSettings({ custom_categories: nextCategories })}
+            onUploadImage={(e, cb) => handleFileUpload(e, cb, 'categories')}
+          />
 
           {/* Section 5: Discount Coupons Management */}
           <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-6">

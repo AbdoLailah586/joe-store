@@ -44,6 +44,7 @@ import { ProductCard } from '../components/ProductCard';
 import { enrichProductData, canPurchaseProduct, productNotice, priceLabel, publicSpecs, getCategoryComparisonRows } from '../utils/amazonEnricher';
 import { sortCatalogProducts } from '../utils/productSorting';
 import { neonDb } from '../services/neonDb';
+import { formatProductWarranty } from '../utils/detailModels';
 import { Product } from '../types';
 import { ProductSocialPostButtons } from '../components/SocialIcons';
 import { ProductWatermark } from '../components/ProductWatermark';
@@ -1659,7 +1660,7 @@ export const ProductDetails: React.FC = () => {
               </div>
               <div className="flex justify-between items-center p-3 rounded-xl bg-slate-100 border border-slate-200">
                 <span className="text-slate-600 font-medium">الضمان المعتمد</span>
-                <span className="text-emerald-700 font-bold">{product.warranty_months > 0 ? `${product.warranty_months} ${language === 'ar' ? 'شهور' : 'months'}` : (language === 'ar' ? 'اسأل المحل عن الضمان' : 'Ask about warranty')}</span>
+                <span className="text-emerald-700 font-bold">{formatProductWarranty(product, language === 'ar', 'اسأل المحل عن الضمان', 'Ask about warranty', 'شهور', 'months')}</span>
               </div>
             </div>
           </div>

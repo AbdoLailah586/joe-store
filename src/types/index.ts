@@ -7,6 +7,8 @@ export type CategoryKey =
   | 'audio'
   | 'headsets'
   | 'headphones'
+  | 'wired_earphones'
+  | 'retro_radios'
   | 'chargers_cables'
   | 'chargers'
   | 'cables'
@@ -26,6 +28,11 @@ export type CategoryKey =
   | 'adapters'
   | 'printers'
   | 'gaming'
+  | 'smart_cameras'
+  | 'memory_storage'
+  | 'stylus_pens'
+  | 'incense_burners'
+  | 'fans_lighting'
   | 'accessories'
   | (string & {});
 

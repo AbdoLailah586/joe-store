@@ -117,6 +117,13 @@ export const CATEGORY_SPEC_FIELDS: Record<CategoryKey, ComparisonFieldConfig[]> 
   adapters: ACCESSORY_FIELDS,
   printers: ACCESSORY_FIELDS,
   gaming: ACCESSORY_FIELDS,
+  wired_earphones: AUDIO_FIELDS,
+  retro_radios: AUDIO_FIELDS,
+  smart_cameras: ACCESSORY_FIELDS,
+  memory_storage: ACCESSORY_FIELDS,
+  stylus_pens: ACCESSORY_FIELDS,
+  incense_burners: ACCESSORY_FIELDS,
+  fans_lighting: ACCESSORY_FIELDS,
   accessories: ACCESSORY_FIELDS,
   all: []
 };

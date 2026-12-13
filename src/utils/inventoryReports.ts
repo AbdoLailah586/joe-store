@@ -3,7 +3,7 @@ import type { Product } from '../types';
 export const categoryLabels: Record<string, string> = {
   smartphones: 'الهواتف الذكية', iphones: 'هواتف آيفون', feature_phones: 'هواتف زراير',
   smartwatches: 'ساعات ذكية', audio: 'سماعات وصوتيات',
-  headsets: 'سماعات هيدسيت وإيربودز', headphones: 'سماعات هيدفون',
+  headsets: 'سماعات بلوتوث وإيربودز', headphones: 'سماعات هيدفون فوق الأذن', wired_earphones: 'سماعات سلكية وهاند فري', retro_radios: 'أجهزة راديو كلاسيك',
   chargers_cables: 'شواحن وكابلات', chargers: 'شواحن جدارية وسريعة', cables: 'كابلات الشحن والداتا',
   car_chargers: 'شواحن سيارات', wireless_chargers: 'شواحن لاسلكية MagSafe',
   desktop_chargers: 'محطات شحن مكتبية', powerbanks: 'باور بانك',
@@ -13,6 +13,9 @@ export const categoryLabels: Record<string, string> = {
   photography_mics: 'مايكات ومعدات تصوير', car_accessories: 'مستلزمات وطوارئ السيارات',
   speakers: 'مكبرات صوت سبيكر', adapters: 'محولات ووصلات OTG',
   printers: 'طابعات محمولة وملحقاتها', gaming: 'أجهزة وإكسسوارات الألعاب',
+  smart_cameras: 'كاميرات مراقبة ذكية', memory_storage: 'كروت ميموري وفلاشات',
+  stylus_pens: 'أقلام تابلت ولمس ذكية', incense_burners: 'مباخر ذكية وإلكترونية',
+  fans_lighting: 'مراوح محمولة وإضاءة ليلية',
   accessories: 'إكسسوارات متنوعة',
 };
 export const reportOptions = {

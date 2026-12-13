@@ -4,6 +4,7 @@ import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { canPurchaseProduct, productNotice, priceLabel } from '../utils/amazonEnricher';
 import { useProductInfo } from './useProductInfo';
+import { formatProductWarranty } from '../utils/detailModels';
 import { ProductSocialPostButtons } from './SocialIcons';
 import { normalizeProductImage, getOptimizedImageUrl, getImageFallbackUrl } from '../utils/imageUrl';
 import { ProductWatermark } from './ProductWatermark';
@@ -231,7 +232,7 @@ export const QuickViewModal: React.FC = () => {
             <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
               <span className="text-slate-600 block text-[10px]">{language === 'ar' ? 'الضمان المعتمد' : 'Certified Warranty'}</span>
               <button type="button" onClick={showWarranty} className="detail-info-button text-start text-emerald-700 mt-0.5 block font-bold">
-                {product.warranty_months > 0 ? `${product.warranty_months} ${language === 'ar' ? 'شهور جو ستور' : 'Mo JOE STORE'}` : (language === 'ar' ? 'اسأل عن الضمان' : 'Ask about warranty')}
+                {formatProductWarranty(quickViewProduct!, language === 'ar', 'اسأل عن الضمان', 'Ask about warranty', 'شهور جو ستور', 'Mo JOE STORE')}
               </button>
             </div>
           </div>
