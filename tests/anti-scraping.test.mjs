@@ -241,3 +241,252 @@ test('index.html, robots.txt, and vercel.json include anti-AI annotations while 
   assert.equal(rootHeaders.find(h => h.key === 'X-Robots-Tag')?.value, 'noai, noimageai');
   assert.equal(rootHeaders.find(h => h.key === 'TDM-Reservation')?.value, '1');
 });
+
+test('api/health.js blocks bots and cross-origin POSTs, skips user SQL without cookie, and caches anonymous GETs', async () => {
+  const prevDbUrl = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = 'postgres://test:test@localhost:5432/joe_store';
+
+  let currentUserCalls = 0;
+  let dbQueryCount = 0;
+
+  const botShieldMock = {
+    BOT_SHIELD_HEADERS: {
+      'X-Robots-Tag': 'noai, noimageai',
+      'TDM-Reservation': '1'
+    },
+    classifyIncomingBot: (ua) => {
+      if (/python-requests|curl/i.test(String(ua || ''))) {
+        return { blocked: true, score: 100, reason: 'Automation user-agent' };
+      }
+      return { blocked: false, score: 0, reason: '' };
+    },
+    buildBotChallengeJson: (reason, status = 403) => ({
+      status,
+      body: { code: 'BOT_CHECK_DETECTED', reason }
+    })
+  };
+
+  const { default: healthHandler } = compile('api/health.js', {
+    '@neondatabase/serverless': {
+      neon: () => async () => {
+        dbQueryCount += 1;
+        return [{ ok: 1 }];
+      }
+    },
+    nodemailer: {
+      default: { createTransport: () => ({ verify: async () => true }) }
+    },
+    '../lib/access.js': {
+      isFullAdmin: (u) => u?.role === 'admin'
+    },
+    '../lib/botShield.js': botShieldMock,
+    '../lib/session.js': {
+      applyCors: () => {},
+      sameOrigin: (req) => req?.headers?.origin !== 'https://evil.example',
+      sessionToken: (req) => {
+        const match = String(req?.headers?.cookie || '').match(/(?:^|;\s*)joe_session=([^;]+)/);
+        return match ? match[1] : '';
+      },
+      currentUser: async () => {
+        currentUserCalls += 1;
+        return { id: 'u-1', email: 'user@example.com', role: 'customer' };
+      }
+    }
+  });
+
+  const makeRes = () => {
+    const headers = {};
+    let statusCode = 200;
+    let body = null;
+    let ended = false;
+    return {
+      headers,
+      get statusCode() { return statusCode; },
+      get body() { return body; },
+      get ended() { return ended; },
+      setHeader(k, v) { headers[k.toLowerCase()] = v; },
+      status(code) { statusCode = code; return this; },
+      json(data) { body = data; ended = true; return this; },
+      send(data) { body = data; ended = true; return this; },
+      end(data = null) { if (data !== null) body = data; ended = true; return this; }
+    };
+  };
+
+  try {
+    // 1. Blocked automation user-agent -> 403
+    const botRes = makeRes();
+    await healthHandler({
+      method: 'POST',
+      url: '/api/health',
+      headers: { 'user-agent': 'python-requests/2.31.0', origin: 'https://www.joestore-eg.com' }
+    }, botRes);
+    assert.equal(botRes.statusCode, 403);
+    assert.equal(botRes.body?.code, 'BOT_CHECK_DETECTED');
+    assert.equal(dbQueryCount, 0);
+
+    // 2. Cross-origin POST -> 403
+    const xOriginRes = makeRes();
+    await healthHandler({
+      method: 'POST',
+      url: '/api/health',
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+        origin: 'https://evil.example'
+      }
+    }, xOriginRes);
+    assert.equal(xOriginRes.statusCode, 403);
+    assert.equal(dbQueryCount, 0);
+
+    // 3. Same-origin POST -> lightweight 204 without hitting DB
+    const beaconRes = makeRes();
+    await healthHandler({
+      method: 'POST',
+      url: '/api/health',
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+        origin: 'https://www.joestore-eg.com'
+      }
+    }, beaconRes);
+    assert.equal(beaconRes.statusCode, 204);
+    assert.equal(dbQueryCount, 0);
+
+    // 4. Anonymous GET -> skips currentUser SQL lookup and sets public CDN cache header
+    const anonGetRes = makeRes();
+    await healthHandler({
+      method: 'GET',
+      url: '/api/health',
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36'
+      }
+    }, anonGetRes);
+    assert.equal(anonGetRes.statusCode, 200);
+    assert.equal(currentUserCalls, 0);
+    assert.equal(anonGetRes.headers['cache-control'], 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
+
+    // 5. Authenticated GET (valid 64-hex joe_session cookie) -> checks currentUser without public CDN cache
+    const token = 'a'.repeat(64);
+    const authGetRes = makeRes();
+    await healthHandler({
+      method: 'GET',
+      url: '/api/health',
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+        cookie: `joe_session=${token}`
+      }
+    }, authGetRes);
+    assert.equal(authGetRes.statusCode, 200);
+    assert.equal(currentUserCalls, 1);
+    assert.notEqual(authGetRes.headers['cache-control'], 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
+  } finally {
+    if (prevDbUrl === undefined) {
+      delete process.env.DATABASE_URL;
+    } else {
+      process.env.DATABASE_URL = prevDbUrl;
+    }
+  }
+});
+
+test('startWebVitalsObserver never beacons /api/health and removes visibilitychange listener on cleanup', () => {
+  const prevWindowDesc = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const prevDocDesc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevPerfDesc = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+  const prevPoDesc = Object.getOwnPropertyDescriptor(globalThis, 'PerformanceObserver');
+
+  const beaconUrls = [];
+  const gtagEvents = [];
+  const docListeners = new Map();
+  let removeCalls = 0;
+
+  class FakePerformanceObserver {
+    constructor(cb) {
+      this.cb = cb;
+    }
+    observe({ type }) {
+      if (type === 'largest-contentful-paint') {
+        this.cb({ getEntries: () => [{ startTime: 850 }] });
+      } else if (type === 'layout-shift') {
+        this.cb({ getEntries: () => [{ hadRecentInput: false, value: 0.05 }] });
+      }
+    }
+    disconnect() {}
+  }
+
+  try {
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: {
+        location: { pathname: '/' },
+        gtag: (cmd, name, params) => gtagEvents.push({ cmd, name, params })
+      }
+    });
+    Object.defineProperty(globalThis, 'performance', {
+      configurable: true,
+      writable: true,
+      value: {
+        getEntriesByType: () => [{ responseStart: 120, requestStart: 20 }]
+      }
+    });
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: {
+        visibilityState: 'hidden',
+        addEventListener(type, fn) {
+          if (!docListeners.has(type)) docListeners.set(type, new Set());
+          docListeners.get(type).add(fn);
+        },
+        removeEventListener(type, fn) {
+          removeCalls += 1;
+          docListeners.get(type)?.delete(fn);
+        }
+      }
+    });
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      writable: true,
+      value: {
+        sendBeacon(url) {
+          beaconUrls.push(String(url));
+          return true;
+        }
+      }
+    });
+    Object.defineProperty(globalThis, 'PerformanceObserver', {
+      configurable: true,
+      writable: true,
+      value: FakePerformanceObserver
+    });
+
+    const { startWebVitalsObserver } = compile('src/utils/webVitals.ts', {});
+    const stop = startWebVitalsObserver();
+    assert.equal(docListeners.get('visibilitychange')?.size, 1);
+
+    for (const fn of [...(docListeners.get('visibilitychange') || [])]) {
+      fn();
+    }
+    assert.ok(!beaconUrls.some((u) => u.includes('/api/health')), `Unexpected beacon to /api/health: ${beaconUrls.join(', ')}`);
+    assert.ok(gtagEvents.some((e) => e.name === 'TTFB'));
+    assert.ok(gtagEvents.some((e) => e.name === 'LCP'));
+    assert.ok(gtagEvents.some((e) => e.name === 'CLS'));
+
+    stop();
+    assert.equal(removeCalls, 1);
+    assert.equal(docListeners.get('visibilitychange')?.size || 0, 0);
+  } finally {
+    for (const [key, desc] of [
+      ['window', prevWindowDesc],
+      ['document', prevDocDesc],
+      ['navigator', prevNavDesc],
+      ['performance', prevPerfDesc],
+      ['PerformanceObserver', prevPoDesc]
+    ]) {
+      if (desc) {
+        Object.defineProperty(globalThis, key, desc);
+      } else {
+        delete globalThis[key];
+      }
+    }
+  }
+});

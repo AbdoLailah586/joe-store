@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Megaphone, Copy, Check } from 'lucide-react';
 import { normalizeMetaPixelId } from '../../utils/metaPixel';
 import type { StoreSettings } from '../../types';
@@ -10,6 +10,31 @@ export const MarketingAdToolsCard: React.FC<{
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.joestore-eg.com';
 
   const [copiedKey, setCopiedKey] = useState('');
+  const [draft, setDraft] = useState<Partial<StoreSettings>>({});
+  const pendingRef = useRef<Partial<StoreSettings>>({});
+  const timerRef = useRef<number | null>(null);
+
+  const flushPending = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    const patch = pendingRef.current;
+    if (Object.keys(patch).length > 0) {
+      pendingRef.current = {};
+      updateSettings(patch);
+      setDraft({});
+    }
+  };
+
+  const queuePatch = (patch: Partial<StoreSettings>) => {
+    setDraft(prev => ({ ...prev, ...patch }));
+    pendingRef.current = { ...pendingRef.current, ...patch };
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(flushPending, 600);
+  };
+
+  useEffect(() => () => flushPending(), []);
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
@@ -19,7 +44,7 @@ export const MarketingAdToolsCard: React.FC<{
 
   const csvFeedUrl = `${origin}/meta-feed.csv`;
   const xmlFeedUrl = `${origin}/meta-feed.xml`;
-  const pixelRaw = String(settings.meta_pixel_id || '');
+  const pixelRaw = String(draft.meta_pixel_id ?? settings.meta_pixel_id ?? '');
   const pixelValid = !pixelRaw.trim() || Boolean(normalizeMetaPixelId(pixelRaw));
 
   return (
@@ -42,8 +67,9 @@ export const MarketingAdToolsCard: React.FC<{
               type="text"
               dir="ltr"
               data-testid="input-meta-pixel-id"
-              value={settings.meta_pixel_id || ''}
-              onChange={e => updateSettings({ meta_pixel_id: e.target.value })}
+              value={draft.meta_pixel_id ?? settings.meta_pixel_id ?? ''}
+              onChange={e => queuePatch({ meta_pixel_id: e.target.value })}
+              onBlur={flushPending}
               placeholder="123456789012345"
               className={`w-full px-3 py-2 border rounded-xl bg-slate-50 font-mono ${!pixelValid ? 'border-rose-400' : 'border-slate-200'}`}
             />
@@ -67,8 +93,9 @@ export const MarketingAdToolsCard: React.FC<{
             <input
               type="text"
               dir="ltr"
-              value={settings.ga4_measurement_id || ''}
-              onChange={e => updateSettings({ ga4_measurement_id: e.target.value })}
+              value={draft.ga4_measurement_id ?? settings.ga4_measurement_id ?? ''}
+              onChange={e => queuePatch({ ga4_measurement_id: e.target.value })}
+              onBlur={flushPending}
               placeholder="G-XXXXXXXXXX"
               className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 font-mono"
             />
@@ -80,8 +107,9 @@ export const MarketingAdToolsCard: React.FC<{
             <input
               type="text"
               dir="ltr"
-              value={settings.gsc_verification_token || ''}
-              onChange={e => updateSettings({ gsc_verification_token: e.target.value })}
+              value={draft.gsc_verification_token ?? settings.gsc_verification_token ?? ''}
+              onChange={e => queuePatch({ gsc_verification_token: e.target.value })}
+              onBlur={flushPending}
               placeholder="google-site-verification token or <meta ...>"
               className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 font-mono"
             />
@@ -95,8 +123,9 @@ export const MarketingAdToolsCard: React.FC<{
             <input
               type="text"
               dir="ltr"
-              value={settings.meta_domain_verification_token || ''}
-              onChange={e => updateSettings({ meta_domain_verification_token: e.target.value })}
+              value={draft.meta_domain_verification_token ?? settings.meta_domain_verification_token ?? ''}
+              onChange={e => queuePatch({ meta_domain_verification_token: e.target.value })}
+              onBlur={flushPending}
               placeholder="domain verification meta tag content token"
               className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 font-mono"
             />

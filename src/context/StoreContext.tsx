@@ -544,17 +544,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onConsentChange = () => setConsentVersion(v => v + 1);
+    const onStorageChange = (event: StorageEvent) => {
+      if (event.key === null || event.key === 'joe_cookie_consent_v1') {
+        setConsentVersion(v => v + 1);
+      }
+    };
     window.addEventListener('joe-cookie-consent-changed', onConsentChange);
-    window.addEventListener('storage', onConsentChange);
+    window.addEventListener('storage', onStorageChange);
     return () => {
       window.removeEventListener('joe-cookie-consent-changed', onConsentChange);
-      window.removeEventListener('storage', onConsentChange);
+      window.removeEventListener('storage', onStorageChange);
     };
   }, []);
 
-  // Track attribution & visitor session on load and navigation automatically in the background
+  // Track attribution & visitor session on load and navigation automatically in the background (storefront only)
   useEffect(() => {
     if (!deviceIsOnline() || !hasAnalyticsConsent()) return;
+    if (currentTab === 'admin' || account?.role === 'admin') return;
     const attr = getOrCaptureVisitorAttribution();
     const visitKey = `${sessionId}:${account?.id || 'guest'}:${currentTab}:${selectedProductId || ''}`;
     if (lastVisitTrackedRef.current === visitKey) return;
@@ -568,7 +574,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ...readClientTelemetry()
       }
     }).catch(() => {});
-  }, [sessionId, account?.id, currentTab, selectedProductId, consentVersion]);
+  }, [sessionId, account?.id, account?.role, currentTab, selectedProductId, consentVersion]);
 
   // Merge recently viewed products from server DB
   useEffect(() => {
@@ -595,18 +601,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   }, [currentTab, selectedProductId, isCatalogLoading, products]);
 
-  // Initialize Meta Pixel, GA4 & Core Web Vitals (strictly after analytics consent) + Dynamic SEO/JSON-LD
+  // Initialize Core Web Vitals observer once per storefront session after consent
+  useEffect(() => {
+    if (currentTab === 'admin' || !hasAnalyticsConsent()) return;
+    return startWebVitalsObserver();
+  }, [consentVersion, currentTab === 'admin']);
+
+  // Initialize Meta Pixel & GA4 (strictly after analytics consent, excluding search keystrokes and admin)
   useEffect(() => {
     syncSiteVerificationMeta(settings.gsc_verification_token, settings.meta_domain_verification_token);
 
+    if (currentTab === 'admin') return;
     if (hasAnalyticsConsent()) {
       const pixelActive = settings.meta_pixel_enabled !== false && initMetaPixel(settings.meta_pixel_id);
       if (!pixelActive) {
         disableMetaPixel();
       }
       initGa4(settings.ga4_measurement_id);
-      const stopVitals = startWebVitalsObserver();
-      const routeKey = `${currentTab}:${selectedProductId || ''}:${selectedCategory || ''}:${searchQuery || ''}`;
+      const routeKey = `${currentTab}:${selectedProductId || ''}:${selectedCategory || ''}`;
       if (lastPixelRouteRef.current !== routeKey) {
         lastPixelRouteRef.current = routeKey;
         if (pixelActive) trackMetaEvent('PageView');
@@ -614,7 +626,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           trackGa4PageView(`${window.location.pathname}${window.location.search}`);
         }
       }
-      return stopVitals;
     } else {
       disableMetaPixel();
       revokeAnalyticsIfDeclined(settings.ga4_measurement_id);
@@ -628,8 +639,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     consentVersion,
     currentTab,
     selectedProductId,
-    selectedCategory,
-    searchQuery
+    selectedCategory
   ]);
 
   useEffect(() => {

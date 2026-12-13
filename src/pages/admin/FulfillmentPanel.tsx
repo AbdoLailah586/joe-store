@@ -114,11 +114,18 @@ export const FulfillmentPanel: React.FC = () => {
 
   useEffect(() => {
     if (!stationActive) return;
-    void pollAndAutoPrint(false);
-    const id = setInterval(() => {
-      void pollAndAutoPrint(false);
-    }, 4500);
-    return () => clearInterval(id);
+    const pollIfVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        void pollAndAutoPrint(false);
+      }
+    };
+    pollIfVisible();
+    const id = setInterval(pollIfVisible, 15000);
+    document.addEventListener('visibilitychange', pollIfVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', pollIfVisible);
+    };
   }, [stationActive, pollAndAutoPrint]);
 
   const refresh = async () => {

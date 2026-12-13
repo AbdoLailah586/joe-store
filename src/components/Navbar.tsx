@@ -71,11 +71,6 @@ export const Navbar: React.FC = () => {
     setSearchFocused(false);
   };
   const search = () => {
-    if (searchQuery.trim())
-      trackActivity("search", undefined, {
-        query: searchQuery.trim(),
-        category: "all",
-      });
     setSearchFocused(false);
     navigate("catalog", undefined, { category: "all", search: searchQuery });
   };

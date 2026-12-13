@@ -1,7 +1,7 @@
 import { formatDeliveryAddress } from '../../utils/deliveryAddress';
 import { normalizeProductImage, normalizeProductImages, compressImageFile } from '../../utils/imageUrl';
 import { validateImageFile } from '../../utils/fileValidation';
-import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { AdminShell, AdminSection, initialAdminSection } from './AdminShell';
 const AdminTools = lazy(() => import('./AdminTools').then(m => ({ default: m.AdminTools })));
 const ScreenFinder = lazy(() => import('./ScreenFinder').then(m => ({ default: m.ScreenFinder })));
@@ -144,8 +144,62 @@ export const AdminDashboard: React.FC = () => {
 
   const [productsSubTab, setProductsSubTab] = useState<'catalog' | 'reviews'>('catalog');
   const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
+  const reviewsFetchedRef = useRef(false);
+  const [settingsDraft, setSettingsDraft] = useState<Partial<typeof settings>>({});
+  const pendingSettingsPatchRef = useRef<Partial<typeof settings>>({});
+  const settingsDebounceTimerRef = useRef<number | null>(null);
+
+  const flushSettingsPatch = () => {
+    if (settingsDebounceTimerRef.current !== null) {
+      window.clearTimeout(settingsDebounceTimerRef.current);
+      settingsDebounceTimerRef.current = null;
+    }
+    const patch = pendingSettingsPatchRef.current;
+    const keys = Object.keys(patch) as Array<keyof typeof settings>;
+    if (keys.length === 0) return;
+    pendingSettingsPatchRef.current = {};
+    void Promise.resolve(updateSettings(patch)).catch(() => {}).finally(() => {
+      setSettingsDraft((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const key of keys) {
+          if (!Object.prototype.hasOwnProperty.call(pendingSettingsPatchRef.current, key) && key in next) {
+            delete next[key];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    });
+  };
+
+  const flushSettingsPatchRef = useRef(flushSettingsPatch);
+  flushSettingsPatchRef.current = flushSettingsPatch;
+
+  const queueSettingsPatch = (patch: Partial<typeof settings>) => {
+    pendingSettingsPatchRef.current = { ...pendingSettingsPatchRef.current, ...patch };
+    setSettingsDraft((prev) => ({ ...prev, ...patch }));
+    if (settingsDebounceTimerRef.current !== null) {
+      window.clearTimeout(settingsDebounceTimerRef.current);
+    }
+    settingsDebounceTimerRef.current = window.setTimeout(() => {
+      flushSettingsPatchRef.current();
+    }, 600);
+  };
 
   useEffect(() => {
+    if (activeTab !== 'settings') {
+      flushSettingsPatchRef.current();
+    }
+  }, [activeTab]);
+
+  useEffect(() => () => {
+    flushSettingsPatchRef.current();
+  }, []);
+
+  useEffect(() => {
+    if (reviewsFetchedRef.current && activeTab !== 'products') return;
+    reviewsFetchedRef.current = true;
     neonDb.getAllProductReviews({ status: 'pending', limit: 1 }).then(res => {
       if (res?.counts?.pending != null) {
         setPendingReviewsCount(res.counts.pending);
@@ -1333,8 +1387,9 @@ export const AdminDashboard: React.FC = () => {
                 <label className="block text-slate-600 mb-1">{language === 'ar' ? 'اسم المتجر بالعربي:' : 'Store Name (AR):'}</label>
                 <input
                   type="text"
-                  value={settings.store_name_ar}
-                  onChange={(e) => updateSettings({ store_name_ar: e.target.value })}
+                  value={settingsDraft.store_name_ar ?? settings.store_name_ar}
+                  onChange={(e) => queueSettingsPatch({ store_name_ar: e.target.value })}
+                  onBlur={flushSettingsPatch}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900"
                 />
               </div>
@@ -1343,8 +1398,9 @@ export const AdminDashboard: React.FC = () => {
                 <label className="block text-slate-600 mb-1">{language === 'ar' ? 'اسم المتجر بالإنجليزي:' : 'Store Name (EN):'}</label>
                 <input
                   type="text"
-                  value={settings.store_name_en}
-                  onChange={(e) => updateSettings({ store_name_en: e.target.value })}
+                  value={settingsDraft.store_name_en ?? settings.store_name_en}
+                  onChange={(e) => queueSettingsPatch({ store_name_en: e.target.value })}
+                  onBlur={flushSettingsPatch}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit"
                 />
               </div>
@@ -1354,8 +1410,9 @@ export const AdminDashboard: React.FC = () => {
                 <input
                   type="text"
                   dir="ltr"
-                  value={settings.commercial_register || ''}
-                  onChange={(e) => updateSettings({ commercial_register: e.target.value })}
+                  value={settingsDraft.commercial_register ?? (settings.commercial_register || '')}
+                  onChange={(e) => queueSettingsPatch({ commercial_register: e.target.value })}
+                  onBlur={flushSettingsPatch}
                   placeholder="مثال: 123456"
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-mono"
                 />
@@ -1366,8 +1423,9 @@ export const AdminDashboard: React.FC = () => {
                 <input
                   type="text"
                   dir="ltr"
-                  value={settings.tax_id || ''}
-                  onChange={(e) => updateSettings({ tax_id: e.target.value })}
+                  value={settingsDraft.tax_id ?? (settings.tax_id || '')}
+                  onChange={(e) => queueSettingsPatch({ tax_id: e.target.value })}
+                  onBlur={flushSettingsPatch}
                   placeholder="مثال: 123-456-789"
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-mono"
                 />
@@ -1379,8 +1437,9 @@ export const AdminDashboard: React.FC = () => {
                   type="number"
                   min={0}
                   max={25}
-                  value={settings.vat_rate ?? 0}
-                  onChange={(e) => updateSettings({ vat_rate: Number(e.target.value) })}
+                  value={settingsDraft.vat_rate ?? settings.vat_rate ?? 0}
+                  onChange={(e) => queueSettingsPatch({ vat_rate: Number(e.target.value) })}
+                  onBlur={flushSettingsPatch}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit"
                 />
               </div>
@@ -1390,8 +1449,9 @@ export const AdminDashboard: React.FC = () => {
                 <input
                   type="email"
                   dir="ltr"
-                  value={settings.dpo_contact_email || ''}
-                  onChange={(e) => updateSettings({ dpo_contact_email: e.target.value })}
+                  value={settingsDraft.dpo_contact_email ?? (settings.dpo_contact_email || '')}
+                  onChange={(e) => queueSettingsPatch({ dpo_contact_email: e.target.value })}
+                  onBlur={flushSettingsPatch}
                   placeholder="privacy@joestore.com"
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-mono"
                 />
@@ -1404,8 +1464,9 @@ export const AdminDashboard: React.FC = () => {
                 </label>
                 <input
                   type="text"
-                  value={settings.tiktok_url || ''}
-                  onChange={(e) => updateSettings({ tiktok_url: e.target.value })}
+                  value={settingsDraft.tiktok_url ?? (settings.tiktok_url || '')}
+                  onChange={(e) => queueSettingsPatch({ tiktok_url: e.target.value })}
+                  onBlur={flushSettingsPatch}
                   placeholder="https://www.tiktok.com/@joestore2026"
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-mono text-xs focus:outline-none focus:border-amber-400"
                 />
@@ -1420,8 +1481,9 @@ export const AdminDashboard: React.FC = () => {
                 <label className="block text-slate-600 mb-1">{language === 'ar' ? 'رابط حساب فيسبوك:' : 'Facebook Page URL:'}</label>
                 <input
                   type="text"
-                  value={settings.facebook_url || ''}
-                  onChange={(e) => updateSettings({ facebook_url: e.target.value })}
+                  value={settingsDraft.facebook_url ?? (settings.facebook_url || '')}
+                  onChange={(e) => queueSettingsPatch({ facebook_url: e.target.value })}
+                  onBlur={flushSettingsPatch}
                   placeholder="https://facebook.com/joestore"
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-mono"
                 />
@@ -1431,8 +1493,9 @@ export const AdminDashboard: React.FC = () => {
                 <label className="block text-slate-600 mb-1">{language === 'ar' ? 'رابط حساب إنستجرام:' : 'Instagram URL:'}</label>
                 <input
                   type="text"
-                  value={settings.instagram_url || ''}
-                  onChange={(e) => updateSettings({ instagram_url: e.target.value })}
+                  value={settingsDraft.instagram_url ?? (settings.instagram_url || '')}
+                  onChange={(e) => queueSettingsPatch({ instagram_url: e.target.value })}
+                  onBlur={flushSettingsPatch}
                   placeholder="https://instagram.com/joestore"
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-mono"
                 />
@@ -1452,8 +1515,9 @@ export const AdminDashboard: React.FC = () => {
                 <label className="block text-slate-600 mb-1">{language === 'ar' ? 'معرف إنستاباي (InstaPay ID):' : 'InstaPay ID:'}</label>
                 <input
                   type="text"
-                  value={settings.instapay_address}
-                  onChange={(e) => updateSettings({ instapay_address: e.target.value })}
+                  value={settingsDraft.instapay_address ?? settings.instapay_address}
+                  onChange={(e) => queueSettingsPatch({ instapay_address: e.target.value })}
+                  onBlur={flushSettingsPatch}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit"
                 />
               </div>
@@ -1462,8 +1526,9 @@ export const AdminDashboard: React.FC = () => {
                 <label className="block text-slate-600 mb-1">{language === 'ar' ? 'رقم محفظة فودافون كاش:' : 'Vodafone Cash Number:'}</label>
                 <input
                   type="text"
-                  value={settings.vodafone_cash_number}
-                  onChange={(e) => updateSettings({ vodafone_cash_number: e.target.value })}
+                  value={settingsDraft.vodafone_cash_number ?? settings.vodafone_cash_number}
+                  onChange={(e) => queueSettingsPatch({ vodafone_cash_number: e.target.value })}
+                  onBlur={flushSettingsPatch}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit"
                 />
               </div>
@@ -1472,8 +1537,9 @@ export const AdminDashboard: React.FC = () => {
                 <label className="block text-slate-600 mb-1">{language === 'ar' ? 'حد الشحن المجاني (ج.م):' : 'Free Shipping Threshold (EGP):'}</label>
                 <input
                   type="number"
-                  value={settings.free_shipping_threshold || 2500}
-                  onChange={(e) => updateSettings({ free_shipping_threshold: Number(e.target.value) })}
+                  value={settingsDraft.free_shipping_threshold ?? (settings.free_shipping_threshold || 2500)}
+                  onChange={(e) => queueSettingsPatch({ free_shipping_threshold: Number(e.target.value) })}
+                  onBlur={flushSettingsPatch}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit"
                 />
               </div>
@@ -1482,8 +1548,9 @@ export const AdminDashboard: React.FC = () => {
                 <label className="block text-slate-600 mb-1">{language === 'ar' ? 'مصاريف الشحن الافتراضية:' : 'Default Shipping Fee:'}</label>
                 <input
                   type="number"
-                  value={settings.shipping_fee_default || 35}
-                  onChange={(e) => updateSettings({ shipping_fee_default: Number(e.target.value) })}
+                  value={settingsDraft.shipping_fee_default ?? (settings.shipping_fee_default || 35)}
+                  onChange={(e) => queueSettingsPatch({ shipping_fee_default: Number(e.target.value) })}
+                  onBlur={flushSettingsPatch}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit"
                 />
               </div>

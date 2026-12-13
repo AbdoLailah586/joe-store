@@ -1,36 +1,31 @@
 import { neon } from '@neondatabase/serverless';
 import nodemailer from 'nodemailer';
-import { currentUser, applyCors } from '../lib/session.js';
+import { currentUser, applyCors, sameOrigin, sessionToken } from '../lib/session.js';
 import { isFullAdmin } from '../lib/access.js';
+import { classifyIncomingBot, buildBotChallengeJson, BOT_SHIELD_HEADERS } from '../lib/botShield.js';
 
 export default async function handler(req, res) {
   const DB_URL = process.env.DATABASE_URL || process.env.VITE_DATABASE_URL || '';
-  applyCors(req, res, 'GET, POST, OPTIONS');
+  applyCors(req, res, 'GET, OPTIONS');
+  for (const [hk, hv] of Object.entries(BOT_SHIELD_HEADERS)) {
+    res.setHeader(hk, hv);
+  }
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
 
+  const ua = String(req.headers?.['user-agent'] || '');
+  if (classifyIncomingBot(ua).blocked) {
+    const challenge = buildBotChallengeJson('bot_blocked', 403);
+    return res.status(challenge.status).json(challenge.body);
+  }
+
   if (req.method === 'POST') {
     res.setHeader('Cache-Control', 'no-store');
-    try {
-      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-      const name = String(body?.name || '').slice(0, 40);
-      const value = Number(body?.value);
-      const path = String(body?.path || '').slice(0, 200);
-      const rating = String(body?.rating || '').slice(0, 24);
-      if (name && Number.isFinite(value)) {
-        console.info(JSON.stringify({
-          ts: new Date().toISOString(),
-          level: rating === 'poor' ? 'warn' : 'info',
-          event: 'web_vital',
-          metric: name,
-          value: Math.round(value * 100) / 100,
-          rating,
-          path
-        }));
-      }
-    } catch {}
+    if (!sameOrigin(req)) {
+      return res.status(403).json({ status: 'error', error: 'Forbidden' });
+    }
     return res.status(204).end();
   }
 
@@ -47,6 +42,18 @@ export default async function handler(req, res) {
 
   try {
     const sql = neon(DB_URL);
+    const hasCookieToken = /^[a-f0-9]{64}$/.test(sessionToken(req));
+    if (!hasCookieToken) {
+      await sql`SELECT 1;`;
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
+      return res.status(200).json({
+        status: 'ok',
+        database: 'connected',
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
     await sql`SELECT 1;`;
 
     // Only authenticated store administrators can inspect internal configuration or run diagnostic probes

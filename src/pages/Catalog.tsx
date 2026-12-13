@@ -100,12 +100,17 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
   const [sortBy, setSortBy] = useState<'newest' | 'featured' | 'price_asc' | 'price_desc' | 'rating'>(() => (['newest', 'featured', 'price_asc', 'price_desc', 'rating'].includes(initialQuery.current.get('sort') || '') ? initialQuery.current.get('sort') : 'newest') as any);
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
 
+  const lastTrackedSearchRef = useRef<string>('');
+
   // Debounce catalog search query for analytics & Meta Search tracking
   useEffect(() => {
     const q = searchQuery.trim();
     if (!q || q.length < 2) return;
+    const searchKey = `${q}:${selectedCategory}`;
+    if (lastTrackedSearchRef.current === searchKey) return;
     const timer = window.setTimeout(() => {
-      if (hasAnalyticsConsent()) {
+      if (hasAnalyticsConsent() && lastTrackedSearchRef.current !== searchKey) {
+        lastTrackedSearchRef.current = searchKey;
         trackActivity?.('search', undefined, { query: q, category: selectedCategory });
         if (settings.meta_pixel_enabled !== false && initMetaPixel(settings.meta_pixel_id)) {
           trackMetaEvent('Search', { search_string: q });
@@ -113,7 +118,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
         initGa4(settings.ga4_measurement_id);
         trackGa4Search(q);
       }
-    }, 350);
+    }, 1000);
     return () => window.clearTimeout(timer);
   }, [searchQuery, selectedCategory, settings.meta_pixel_id, settings.meta_pixel_enabled, settings.ga4_measurement_id]);
 

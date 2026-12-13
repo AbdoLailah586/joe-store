@@ -1,17 +1,18 @@
+const reportedMetrics = new Set<string>();
+
 /**
- * Lightweight Real User Monitoring (RUM) observer for Core Web Vitals (LCP, CLS, FCP, TTFB).
- * Only activates when user has consented to non-essential analytics cookies.
+ * Lightweight Real User Monitoring (RUM) observer for Core Web Vitals (LCP, CLS, TTFB).
+ * Strictly reports to client GA4 after consent without firing /api/health server invocations.
  */
 export function startWebVitalsObserver(): () => void {
   if (typeof window === 'undefined' || typeof PerformanceObserver === 'undefined') {
     return () => {};
   }
 
-  const reported = new Set<string>();
   const sendVital = (name: string, value: number, rating: 'good' | 'needs-improvement' | 'poor') => {
     const key = `${name}:${window.location.pathname}`;
-    if (reported.has(key)) return;
-    reported.add(key);
+    if (reportedMetrics.has(key)) return;
+    reportedMetrics.add(key);
 
     // Send to GA4 if active
     if (typeof (window as any).gtag === 'function') {
@@ -23,19 +24,6 @@ export function startWebVitalsObserver(): () => void {
         });
       } catch {}
     }
-
-    // Send beacon to /api/rum
-    try {
-      const payload = JSON.stringify({
-        name,
-        value,
-        rating,
-        path: `${window.location.pathname}${window.location.search}`.slice(0, 200)
-      });
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon('/api/health', new Blob([payload], { type: 'application/json' }));
-      }
-    } catch {}
   };
 
   try {
@@ -47,6 +35,7 @@ export function startWebVitalsObserver(): () => void {
   } catch {}
 
   const observers: PerformanceObserver[] = [];
+  let onHide: (() => void) | null = null;
 
   try {
     const lcpObs = new PerformanceObserver((list) => {
@@ -71,7 +60,7 @@ export function startWebVitalsObserver(): () => void {
     clsObs.observe({ type: 'layout-shift', buffered: true });
     observers.push(clsObs);
 
-    const onHide = () => {
+    onHide = () => {
       if (document.visibilityState === 'hidden') {
         sendVital('CLS', clsValue, clsValue <= 0.1 ? 'good' : clsValue <= 0.25 ? 'needs-improvement' : 'poor');
       }
@@ -83,5 +72,8 @@ export function startWebVitalsObserver(): () => void {
     observers.forEach((o) => {
       try { o.disconnect(); } catch {}
     });
+    if (onHide) {
+      document.removeEventListener('visibilitychange', onHide);
+    }
   };
 }
