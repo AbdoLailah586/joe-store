@@ -62,7 +62,7 @@ export const MobileBottomNav: React.FC = () => {
             type="button"
             onClick={() => setIsCartOpen(true)}
             aria-label={t('cart')}
-            className="relative -mt-4 mx-0.5 flex flex-col items-center justify-center shrink-0 active:scale-95 transition-transform duration-200"
+            className="joe-dock-cart-trigger relative -mt-4 mx-0.5 flex flex-col items-center justify-center shrink-0 active:scale-95 transition-transform duration-200"
           >
             <div className="joe-dock-cart-orb w-12 h-12 rounded-full bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 text-slate-950 shadow-[0_10px_24px_-4px_rgba(245,158,11,0.55),inset_0_1.5px_1px_rgba(255,255,255,0.75)] flex items-center justify-center relative border-2 border-white/95">
               <ShoppingBag className="w-5 h-5" />

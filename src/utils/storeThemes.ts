@@ -32,19 +32,19 @@ export const STORE_THEMES: Record<StoreThemeId, StoreThemeMeta> = {
   monochrome_noir: {
     id: 'monochrome_noir',
     order: 1,
-    name_ar: 'أسود × أبيض (هوية الكارت وفيسبوك)',
-    name_en: 'Monochrome Noir & Pearl',
-    tagline_ar: 'أسود مطفي · أبيض لؤلؤي · لمعة Spot-UV فضية',
-    tagline_en: 'Matte Obsidian · Pearl White · Silver Spot-UV',
+    name_ar: 'أسود × رصاصي × أبيض (الشبكة السداسية)',
+    name_en: 'Noir, Graphite & Silver Hex',
+    tagline_ar: 'فحمي متوازن · رصاصي معدني · شبكة سداسية في كل التفاصيل',
+    tagline_en: 'Graphite Charcoal · Steel Gray · Signature Hex Mesh',
     description_ar:
-      'ثيم أحادي اللون مستوحى من كارت جو ستور الشخصي وصفحة فيسبوك: أسود فحمي مع خلفية هيكساجون خفيفة وأبيض لؤلؤي وتدريجات فضية.',
+      'ثيم متوازن بين الأسود والأبيض مع درجات الرصاصي المريحة للعين وشخصية الشبكة السداسية في الأزرار والخلفيات وكروت المنتجات بالتبادل.',
     description_en:
-      'Monochrome brand theme inspired by JOE Store business card & Facebook identity with obsidian matte, pearl white, subtle hex texture and silver Spot-UV sheen.',
-    buttonStyle_ar: 'أزرار معمارية حادة بلمعة Spot-UV',
-    buttonStyle_en: 'Architectural buttons with Spot-UV gloss sweep',
-    swatches: ['#09090b', '#f4f4f5', '#a1a1aa'],
-    metaThemeColorLight: '#09090b',
-    metaThemeColorDark: '#09090b',
+      'Balanced monochrome architecture blending charcoal black, steel gray, and pearl white with signature hexagonal mesh across buttons, backdrops, and alternating cards.',
+    buttonStyle_ar: 'أزرار رصاصي وفحمي بنقشة الشبكة ولمعة Spot-UV',
+    buttonStyle_en: 'Hex-mesh Graphite buttons with Spot-UV gloss sweep',
+    swatches: ['#252831', '#6b707d', '#e8eaef'],
+    metaThemeColorLight: '#252831',
+    metaThemeColorDark: '#14151a',
     hasDarkFooter: true,
     logoLight: '/logos/logo-noir-dark-mark.webp',
     logoDark: '/logos/logo-noir-light-mark.webp',
@@ -143,12 +143,40 @@ export function getStoreThemeMeta(value: unknown): StoreThemeMeta {
   return STORE_THEMES[normalizeStoreTheme(value)];
 }
 
+const THEME_PREVIEW_STORAGE_KEY = 'joe_theme_preview';
+
+export function clearStoreThemePreview(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage?.removeItem(THEME_PREVIEW_STORAGE_KEY);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
 export function resolveEffectiveStoreTheme(configuredTheme: unknown): StoreThemeId {
   if (typeof window !== 'undefined') {
     try {
       const preview = new URLSearchParams(window.location.search).get('theme');
-      if (preview && VALID_THEME_IDS.has(preview.trim())) {
-        return preview.trim() as StoreThemeId;
+      const normalizedPreview = preview?.trim();
+      if (normalizedPreview === 'reset' || normalizedPreview === 'clear') {
+        window.sessionStorage?.removeItem(THEME_PREVIEW_STORAGE_KEY);
+      } else if (normalizedPreview && VALID_THEME_IDS.has(normalizedPreview)) {
+        try {
+          window.sessionStorage?.setItem(THEME_PREVIEW_STORAGE_KEY, normalizedPreview);
+        } catch {
+          // Ignore session storage restrictions
+        }
+        return normalizedPreview as StoreThemeId;
+      } else {
+        try {
+          const savedPreview = window.sessionStorage?.getItem(THEME_PREVIEW_STORAGE_KEY);
+          if (savedPreview && VALID_THEME_IDS.has(savedPreview.trim())) {
+            return savedPreview.trim() as StoreThemeId;
+          }
+        } catch {
+          // Ignore session storage restrictions
+        }
       }
     } catch {
       // Ignore malformed location search

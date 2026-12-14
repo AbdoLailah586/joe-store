@@ -31,7 +31,7 @@ import {
 } from '../utils/browserStorage';
 import { normalizeProductImages } from '../utils/imageUrl';
 import { getOrCaptureVisitorAttribution } from '../utils/visitorAttribution';
-import { getStoreThemeMeta, normalizeStoreTheme, resolveEffectiveStoreTheme } from '../utils/storeThemes';
+import { clearStoreThemePreview, getStoreThemeMeta, normalizeStoreTheme, resolveEffectiveStoreTheme } from '../utils/storeThemes';
 import {
   ListingReturnSnapshot,
   buildListingSnapshot,
@@ -504,6 +504,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateSettings = async (newSettings: Partial<StoreSettings>): Promise<boolean> => {
     // Compute merged settings synchronously from settingsRef because React 18+ batches
     // setSettings(prev => ...) callbacks and defers running them until render.
+    if (newSettings.active_theme !== undefined) {
+      clearStoreThemePreview();
+    }
     const current = settingsRef.current || settings;
     const nextMode = newSettings.theme_mode === 'dark' || newSettings.theme_mode === 'light'
       ? newSettings.theme_mode
@@ -531,8 +534,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const toggleThemeMode = () => {
+    if (typeof document !== 'undefined') {
+      const root = document.documentElement;
+      root.classList.add('joe-theme-switching');
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          root.classList.remove('joe-theme-switching');
+        });
+      });
+    }
     setThemeMode(prev => {
       const next: 'light' | 'dark' = prev === 'dark' ? 'light' : 'dark';
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.toggle('dark', next === 'dark');
+        document.documentElement.style.colorScheme = next;
+      }
       try {
         window.localStorage.setItem('joe_theme_mode', next);
       } catch {

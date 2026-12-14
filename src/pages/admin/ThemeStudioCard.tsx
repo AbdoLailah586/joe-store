@@ -14,20 +14,24 @@ function previewPalette(id: StoreThemeId) {
   switch (id) {
     case 'monochrome_noir':
       return {
-        canvasBg: '#f5f5f7',
-        headerBg: '#ffffff',
-        utilityBg: '#09090b',
-        utilityText: '#ffffff',
-        cardBg: '#ffffff',
-        cardBorder: '#d4d4d8',
-        textMain: '#09090b',
-        textMuted: '#52525b',
-        btnBg: 'linear-gradient(135deg, #27272a 0%, #09090b 100%)',
-        btnText: '#ffffff',
+        canvasBg: '#e8eaef',
+        headerBg: '#f8f9fb',
+        utilityBg: '#22252d',
+        utilityText: '#e4e7f0',
+        cardBg: '#dfe2ea',
+        cardBorder: '#9ea4b4',
+        textMain: '#18191e',
+        textMuted: '#464954',
+        btnBg: 'linear-gradient(135deg, #3c404b 0%, #242730 100%)',
+        btnText: '#f8f9fb',
         btnRadius: '10px',
-        footerBg: '#09090b',
-        footerText: '#e4e4e7',
-        ring: 'border-zinc-950 bg-zinc-950/5 shadow-lg',
+        footerBg: '#22252d',
+        footerText: '#dce0ea',
+        ring: 'border-zinc-700 bg-zinc-500/10 shadow-lg',
+        hexMeshLight:
+          "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cg fill-rule='evenodd'%3E%3Cg fill='%2318191e' fill-opacity='0.075'%3E%3Cpath d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\")",
+        hexMeshDark:
+          "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cg fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.14'%3E%3Cpath d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\")",
       };
     case 'vanilla_espresso':
       return {
@@ -228,13 +232,20 @@ export const ThemeStudioCard: React.FC = () => {
               <div
                 style={{
                   backgroundColor: pv.canvasBg,
+                  backgroundImage: pv.hexMeshLight,
+                  backgroundSize: pv.hexMeshLight ? '18px 31.5px' : undefined,
                   borderColor: pv.cardBorder,
                 }}
                 className="w-full rounded-xl border overflow-hidden shadow-xs pointer-events-none select-none"
               >
                 {/* Mini Utility Bar */}
                 <div
-                  style={{ backgroundColor: pv.utilityBg, color: pv.utilityText }}
+                  style={{
+                    backgroundColor: pv.utilityBg,
+                    backgroundImage: pv.hexMeshDark,
+                    backgroundSize: pv.hexMeshDark ? '14px 24.5px' : undefined,
+                    color: pv.utilityText,
+                  }}
                   className="px-3 py-1 text-[9px] font-bold flex items-center justify-between"
                 >
                   <span>{ar ? 'جو ستور · المنصورة' : 'JOE STORE · Mansoura'}</span>
@@ -254,7 +265,9 @@ export const ThemeStudioCard: React.FC = () => {
                   />
                   <span
                     style={{
-                      background: pv.btnBg,
+                      backgroundColor: pv.hexMeshDark ? '#252831' : undefined,
+                      backgroundImage: pv.hexMeshDark ? `${pv.hexMeshDark}, ${pv.btnBg}` : pv.btnBg,
+                      backgroundSize: pv.hexMeshDark ? '12px 21px, 100% 100%' : undefined,
                       color: pv.btnText,
                       borderRadius: pv.btnRadius,
                     }}
@@ -269,6 +282,8 @@ export const ThemeStudioCard: React.FC = () => {
                   <div
                     style={{
                       backgroundColor: pv.cardBg,
+                      backgroundImage: pv.hexMeshLight,
+                      backgroundSize: pv.hexMeshLight ? '16px 28px' : undefined,
                       borderColor: pv.cardBorder,
                       color: pv.textMain,
                     }}
@@ -283,7 +298,9 @@ export const ThemeStudioCard: React.FC = () => {
                   </div>
                   <div
                     style={{
-                      background: pv.footerBg,
+                      backgroundColor: pv.footerBg,
+                      backgroundImage: pv.hexMeshDark ? `${pv.hexMeshDark}, linear-gradient(135deg, ${pv.footerBg}, ${pv.footerBg})` : pv.footerBg,
+                      backgroundSize: pv.hexMeshDark ? '14px 24.5px, 100% 100%' : undefined,
                       color: pv.footerText,
                     }}
                     className="px-2.5 py-1.5 rounded-lg text-[9px] font-bold shrink-0"

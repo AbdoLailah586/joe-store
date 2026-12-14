@@ -139,6 +139,28 @@ test('ThemeStudioCard renders all 4 theme presets with active selection state', 
   assert.match(html, /data-testid="theme-preset-royal_gold"/);
 });
 
+test('resolveEffectiveStoreTheme persists URL theme preview across in-app route transitions and resets cleanly', () => {
+  const { resolveEffectiveStoreTheme, clearStoreThemePreview } = loadSource('src/utils/storeThemes.ts');
+  const sessionMap = new Map();
+  globalThis.window = {
+    location: { search: '?theme=monochrome_noir' },
+    sessionStorage: {
+      getItem: (k) => (sessionMap.has(k) ? sessionMap.get(k) : null),
+      setItem: (k, v) => sessionMap.set(k, String(v)),
+      removeItem: (k) => sessionMap.delete(k),
+    },
+  };
+
+  assert.equal(resolveEffectiveStoreTheme('royal_gold'), 'monochrome_noir');
+  // Navigating to /catalog without ?theme= preserves the session preview
+  globalThis.window.location.search = '';
+  assert.equal(resolveEffectiveStoreTheme('royal_gold'), 'monochrome_noir');
+  // Clearing returns to configured active_theme
+  clearStoreThemePreview();
+  assert.equal(resolveEffectiveStoreTheme('royal_gold'), 'royal_gold');
+  delete globalThis.window;
+});
+
 test('themes.css and routing config support all 4 storefront themes and static logo paths', () => {
   const themesCss = fs.readFileSync(path.join(project, 'src/themes.css'), 'utf8');
   for (const id of ['monochrome_noir', 'vanilla_espresso', 'vanilla_espresso_gold', 'royal_gold']) {
