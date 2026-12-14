@@ -38,6 +38,7 @@ import {
   productMatchesSubsection,
 } from '../utils/categories';
 import { generateWhatsAppWebLink } from '../utils/whatsappService';
+import { isCatalogPathname, restoreScrollAndProductPosition } from '../utils/catalogReturn';
 
 export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'recent' }> = ({ mode = 'catalog' }) => {
   const {
@@ -52,6 +53,8 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
     searchQuery,
     setSearchQuery,
     trackActivity,
+    consumePendingListingRestore,
+    registerActiveListingPage,
     settings
   } = useStore();
 
@@ -71,6 +74,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
   const catalogRoot = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
   const [restoreVersion, setRestoreVersion] = useState(0);
+  const [highlightedProductId, setHighlightedProductId] = useState<string | null>(null);
   const [availableOnly, setAvailableOnly] = useState(initialQuery.current.get('stock') === 'available');
   const [page, setPage] = useState(Number(initialQuery.current.get('page')) || 1);
   const [pageSize, setPageSize] = useState([24, 36, 48].includes(Number(initialQuery.current.get('size'))) ? Number(initialQuery.current.get('size')) : 36);
@@ -266,6 +270,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
   }, [filterKey, restoreVersion]);
   useEffect(() => {
     const restore = () => {
+      if (typeof window !== 'undefined' && !isCatalogPathname(window.location.pathname)) return;
       const q = new URLSearchParams(window.location.search); restored.current = true; setRestoreVersion(v => v + 1);
       setPage(Number(q.get('page')) || 1); setPageSize([24, 36, 48].includes(Number(q.get('size'))) ? Number(q.get('size')) : 36);
       setSelectedSubSection(q.get('sub') || 'all');
@@ -284,6 +289,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
     };
   }, []);
   useEffect(() => {
+    if (typeof window !== 'undefined' && !isCatalogPathname(window.location.pathname)) return;
     if (isCatalogLoading || (!isCatalogReadyForReports && !isOfflineCatalog)) return;
     const q = new URLSearchParams();
     if (selectedCategory !== 'all') q.set('category', selectedCategory);
@@ -302,8 +308,44 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
     if (pageSize !== 36) q.set('size', String(pageSize));
     window.history.replaceState(window.history.state, '', `/${mode === 'catalog' ? 'catalog' : mode}${q.size ? '?' + q.toString() : ''}`);
   }, [filterKey, slice.page, isCatalogLoading, isCatalogReadyForReports, isOfflineCatalog]);
-  const changePage = (next: number) => { const q = new URLSearchParams(window.location.search); if (next > 1) q.set('page', String(next)); else q.delete('page'); window.history.pushState({}, '', `${window.location.pathname}${q.size ? '?' + q.toString() : ''}`); setPage(next); catalogTitle.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const changePage = (next: number) => {
+    const q = new URLSearchParams(window.location.search);
+    if (next > 1) q.set('page', String(next)); else q.delete('page');
+    window.history.pushState({ tab: mode, page: next }, '', `${window.location.pathname}${q.size ? '?' + q.toString() : ''}`);
+    setPage(next);
+    catalogTitle.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const displayedProducts = slice.rows;
+
+  useEffect(() => {
+    registerActiveListingPage?.(mode, slice.page);
+  }, [mode, slice.page]);
+
+  useEffect(() => {
+    if (isCatalogLoading || (!isCatalogReadyForReports && !isOfflineCatalog) || displayedProducts.length === 0) {
+      return;
+    }
+    const pending = consumePendingListingRestore?.(mode, slice.page);
+    if (!pending) return;
+
+    let highlightTimer: number | undefined;
+    const cancelRestore = restoreScrollAndProductPosition(
+      { scrollY: pending.scrollY, productId: pending.productId },
+      (matchedId) => {
+        setHighlightedProductId(matchedId);
+        if (typeof window !== 'undefined') {
+          highlightTimer = window.setTimeout(() => {
+            setHighlightedProductId((prev) => (prev === matchedId ? null : prev));
+          }, 1800);
+        }
+      }
+    );
+
+    return () => {
+      cancelRestore();
+      if (highlightTimer) window.clearTimeout(highlightTimer);
+    };
+  }, [isCatalogLoading, isCatalogReadyForReports, isOfflineCatalog, displayedProducts.length, slice.page, mode]);
   const title = mode === 'wishlist' ? (isAr ? 'المفضلة' : 'Wishlist') : mode === 'deals' ? (isAr ? 'العروض الحالية' : 'Current deals') : mode === 'recent' ? (isAr ? 'شاهدتها مؤخرًا' : 'Recently viewed') : t('catalog');
 
   return (
@@ -820,7 +862,12 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
             <div className="space-y-8">
               <div className="joe-catalog-products grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
                 {displayedProducts.map((product, idx) => (
-                  <ProductCard key={product.id} product={product} priority={idx < 4} />
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    priority={idx < 4}
+                    highlighted={highlightedProductId === product.id}
+                  />
                 ))}
               </div>
 

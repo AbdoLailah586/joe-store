@@ -32,6 +32,15 @@ import {
 import { normalizeProductImages } from '../utils/imageUrl';
 import { getOrCaptureVisitorAttribution } from '../utils/visitorAttribution';
 import { getStoreThemeMeta, normalizeStoreTheme, resolveEffectiveStoreTheme } from '../utils/storeThemes';
+import {
+  ListingReturnSnapshot,
+  buildListingSnapshot,
+  clearListingReturnSnapshot,
+  extractPageFromUrl,
+  isListingTab,
+  readListingReturnSnapshot,
+  saveListingReturnSnapshot,
+} from '../utils/catalogReturn';
 
 function sanitizeProductSocialLinks(input: any): Product['social_links'] {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
@@ -147,6 +156,10 @@ interface StoreContextType {
   // Navigation & Search
   currentTab: AppTab;
   navigate: (tab: AppTab, productId?: string, options?: { replace?: boolean; category?: CategoryKey; search?: string; section?: string; brand?: string; sub?: string; device?: string; model?: string }) => void;
+  goBackToListing?: () => void;
+  listingReturn?: ListingReturnSnapshot | null;
+  consumePendingListingRestore?: (tab: AppTab, currentPage?: number) => { url: string; tab: AppTab; productId?: string; scrollY: number; page?: number } | null;
+  registerActiveListingPage?: (tab: AppTab, page: number) => void;
   selectedProductId: string | null;
   quickViewProduct: Product | null;
   setQuickViewProduct: (prod: Product | null) => void;
@@ -174,11 +187,18 @@ interface ParsedRoute {
   search?: string;
 }
 
-export const parseRouteFromLocation = (): ParsedRoute => {
+export const parseRouteFromLocation = (customUrl?: string): ParsedRoute => {
   if (typeof window === 'undefined') return { tab: 'home' };
 
-  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
-  const searchParams = new URLSearchParams(window.location.search);
+  let pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+  let searchParams = new URLSearchParams(window.location.search);
+  if (customUrl) {
+    try {
+      const parsed = new URL(customUrl, window.location.origin);
+      pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+      searchParams = parsed.searchParams;
+    } catch {}
+  }
 
   // 1. /product/:id or /p/:id
   const productMatch = pathname.match(/^\/(?:product|p)\/([^/]+)/);
@@ -536,6 +556,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Navigation State with URL Deep Linking
   const initialRoute = parseRouteFromLocation();
   const [currentTab, setCurrentTab] = useState<AppTab>(initialRoute.tab);
+  const currentTabRef = useRef<AppTab>(initialRoute.tab);
+  currentTabRef.current = currentTab;
+  const listingSnapshotRef = useRef<ListingReturnSnapshot | null>(readListingReturnSnapshot());
+  const pendingRestoreRef = useRef<{ url: string; tab: AppTab; productId?: string; scrollY: number; page?: number } | null>(null);
+  const activeListingPageRef = useRef<{ tab: AppTab; page: number } | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.history && 'scrollRestoration' in window.history) {
+      try {
+        window.history.scrollRestoration = 'manual';
+      } catch {}
+    }
+  }, []);
 
   useEffect(() => {
     const resolvedTheme = resolveEffectiveStoreTheme(settings.active_theme);
@@ -714,8 +747,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Sync state when user clicks Browser Back/Forward buttons
   useEffect(() => {
-    const handlePopState = () => {
+    const handlePopState = (event?: PopStateEvent) => {
       const route = parseRouteFromLocation();
+      const currentFullUrl = `${window.location.pathname}${window.location.search}`;
+      const state = ((event && event.state) || window.history?.state || {}) as Record<string, any>;
+      const saved = listingSnapshotRef.current || readListingReturnSnapshot();
+
+      let restoreY: number | null = typeof state.scrollY === 'number' ? state.scrollY : null;
+      let restoreProductId: string | undefined = typeof state.productId === 'string' ? state.productId : undefined;
+      let restorePage: number | undefined = typeof state.page === 'number' ? state.page : undefined;
+
+      if (saved && saved.url === currentFullUrl) {
+        if (restoreY === null) restoreY = saved.scrollY;
+        if (!restoreProductId) restoreProductId = saved.productId;
+        if (restorePage === undefined) restorePage = saved.page;
+      }
+
+      if (isListingTab(route.tab) && (restoreY !== null || restoreProductId)) {
+        pendingRestoreRef.current = {
+          url: currentFullUrl,
+          tab: route.tab,
+          scrollY: restoreY ?? 0,
+          productId: restoreProductId,
+          page: restorePage ?? extractPageFromUrl(currentFullUrl),
+        };
+      } else {
+        pendingRestoreRef.current = null;
+      }
+
       setCurrentTab(route.tab);
       if (route.productId) {
         setSelectedProductId(route.productId);
@@ -736,6 +795,58 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const navigate = (tab: AppTab, productId?: string, options?: { replace?: boolean; category?: CategoryKey; search?: string; section?: string; brand?: string; sub?: string; device?: string; model?: string }) => {
+    const previousTab = currentTabRef.current;
+    let pushedFromListing = false;
+    let capturedReturnUrl = '';
+    let capturedReturnPage = 1;
+
+    if (
+      typeof window !== 'undefined' &&
+      tab === 'product' &&
+      productId &&
+      isListingTab(previousTab)
+    ) {
+      capturedReturnUrl = `${window.location.pathname}${window.location.search}`;
+      const activePage =
+        activeListingPageRef.current?.tab === previousTab
+          ? activeListingPageRef.current.page
+          : extractPageFromUrl(capturedReturnUrl);
+      capturedReturnPage = Math.max(1, activePage);
+      const currentScrollY = Math.round(window.scrollY || window.pageYOffset || 0);
+      const snapshot = buildListingSnapshot({
+        url: capturedReturnUrl,
+        tab: previousTab,
+        productId,
+        scrollY: currentScrollY,
+        page: capturedReturnPage,
+      });
+      if (snapshot) {
+        listingSnapshotRef.current = snapshot;
+        saveListingReturnSnapshot(snapshot);
+        pushedFromListing = true;
+        try {
+          window.history.replaceState(
+            {
+              ...(window.history.state || {}),
+              tab: previousTab,
+              productId,
+              scrollY: snapshot.scrollY,
+              page: snapshot.page,
+              catalogUrl: snapshot.url,
+            },
+            '',
+            capturedReturnUrl
+          );
+        } catch {}
+      }
+    } else if (tab !== 'product') {
+      pendingRestoreRef.current = null;
+      if (isListingTab(tab)) {
+        listingSnapshotRef.current = null;
+        clearListingReturnSnapshot();
+      }
+    }
+
     setCurrentTab(tab);
     let targetProductId = selectedProductId;
     if (productId) {
@@ -794,15 +905,97 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (typeof window !== 'undefined') {
       const currentFullUrl = window.location.pathname + window.location.search;
       if (currentFullUrl !== targetPath) {
+        const nextState = pushedFromListing
+          ? {
+              tab,
+              productId: targetProductId,
+              fromListing: true,
+              returnUrl: capturedReturnUrl,
+              returnPage: capturedReturnPage,
+            }
+          : { tab, productId: targetProductId };
         if (options?.replace) {
-          window.history.replaceState({ tab, productId: targetProductId }, '', targetPath);
+          window.history?.replaceState?.(nextState, '', targetPath);
         } else {
-          window.history.pushState({ tab, productId: targetProductId }, '', targetPath);
+          window.history?.pushState?.(nextState, '', targetPath);
         }
       }
       if (typeof window.dispatchEvent === 'function') window.dispatchEvent(new Event('joe:navigate'));
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (typeof window.scrollTo === 'function') window.scrollTo({ top: 0, behavior: 'auto' });
     }
+  };
+
+  const goBackToListing = () => {
+    if (typeof window === 'undefined') {
+      navigate('catalog');
+      return;
+    }
+    const currentState = (window.history?.state || {}) as Record<string, any>;
+    const snapshot = listingSnapshotRef.current || readListingReturnSnapshot();
+
+    if (currentState.fromListing && typeof window.history?.back === 'function') {
+      window.history.back();
+      return;
+    }
+
+    if (snapshot) {
+      const route = parseRouteFromLocation(snapshot.url);
+      pendingRestoreRef.current = {
+        url: snapshot.url,
+        tab: route.tab,
+        scrollY: snapshot.scrollY,
+        productId: snapshot.productId,
+        page: snapshot.page,
+      };
+      setCurrentTab(route.tab);
+      if (route.category) {
+        setSelectedCategory(route.category);
+      }
+      if (route.search !== undefined) {
+        setSearchQuery(route.search);
+      }
+      try {
+        window.history.pushState(
+          {
+            tab: route.tab,
+            scrollY: snapshot.scrollY,
+            productId: snapshot.productId,
+            page: snapshot.page,
+            catalogUrl: snapshot.url,
+          },
+          '',
+          snapshot.url
+        );
+      } catch {}
+      if (typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new Event('joe:navigate'));
+      }
+      return;
+    }
+
+    navigate('catalog');
+  };
+
+  const consumePendingListingRestore = (tab: AppTab, currentPage?: number) => {
+    const pending = pendingRestoreRef.current;
+    if (!pending || pending.tab !== tab) return null;
+    if (
+      typeof currentPage === 'number' &&
+      typeof pending.page === 'number' &&
+      pending.page > 1 &&
+      currentPage !== pending.page
+    ) {
+      return null;
+    }
+    pendingRestoreRef.current = null;
+    return pending;
+  };
+
+  const registerActiveListingPage = (tab: AppTab, page: number) => {
+    activeListingPageRef.current = {
+      tab,
+      page: Math.max(1, Math.floor(page) || 1),
+    };
   };
 
   // Product Operations
@@ -1386,6 +1579,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     refreshActiveCarts,
     currentTab,
     navigate,
+    goBackToListing,
+    listingReturn: listingSnapshotRef.current,
+    consumePendingListingRestore,
+    registerActiveListingPage,
     selectedProductId,
     quickViewProduct,
     setQuickViewProduct,

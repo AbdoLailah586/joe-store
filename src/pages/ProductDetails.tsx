@@ -92,6 +92,8 @@ export const ProductDetails: React.FC = () => {
     isInWishlist,
     toggleWishlist,
     navigate,
+    goBackToListing,
+    listingReturn,
     trackActivity,
     settings
   } = useStore();
@@ -503,26 +505,54 @@ export const ProductDetails: React.FC = () => {
 
   const galleryImages = product.images && product.images.length > 0 ? product.images : ['/product-placeholder.svg'];
 
+  const handleBackToCatalog = () => {
+    if (typeof goBackToListing === 'function') {
+      goBackToListing();
+    } else {
+      navigate('catalog');
+    }
+  };
+
   return (
     <div ref={detailRoot} className="joe-product-page w-full bg-slate-50 text-slate-900 font-cairo">
       <AnimateStorefront root={detailRoot} motionKey={`${product.id}-${language}`} />
       {/* 1. Amazon Top Breadcrumbs & Brand Store Strip */}
       <div className="bg-white border-b border-slate-200 py-2.5 px-4 sm:px-6 text-xs text-slate-600">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          {/* Breadcrumbs */}
-          <nav className="flex items-center gap-1.5 flex-wrap">
-            <button onClick={() => navigate('home')} className="hover:text-amber-700 transition-colors">الرئيسية</button>
-            <span className="text-slate-600">/</span>
-            <button onClick={() => navigate('catalog')} className="hover:text-amber-700 transition-colors">الهواتف والإكسسوارات</button>
-            <span className="text-slate-600">/</span>
-            {product.brand && (
-              <>
-                <button type="button" className="text-amber-700 hover:text-amber-800 font-semibold hover:underline cursor-pointer" onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand, search: '' })}>{product.brand}</button>
-                <span className="text-slate-600">/</span>
-              </>
-            )}
-            <span className="text-slate-800 truncate max-w-xs">{product.name_ar}</span>
-          </nav>
+          {/* Back button & Breadcrumbs */}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              type="button"
+              onClick={handleBackToCatalog}
+              data-testid="product-back-button"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-300 text-slate-800 hover:text-amber-800 font-bold transition-colors cursor-pointer shrink-0"
+            >
+              {isRTL ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+              <span>
+                {listingReturn && listingReturn.page > 1
+                  ? (language === 'ar' ? `رجوع (صفحة ${listingReturn.page})` : `Back (Page ${listingReturn.page})`)
+                  : (language === 'ar' ? 'رجوع' : 'Back')}
+              </span>
+            </button>
+            <nav className="flex items-center gap-1.5 flex-wrap">
+              <button onClick={() => navigate('home')} className="hover:text-amber-700 transition-colors">الرئيسية</button>
+              <span className="text-slate-600">/</span>
+              <button
+                onClick={() => (listingReturn && ['catalog', 'wishlist', 'deals', 'recent'].includes(listingReturn.tab) ? handleBackToCatalog() : navigate('catalog'))}
+                className="hover:text-amber-700 transition-colors"
+              >
+                الهواتف والإكسسوارات
+              </button>
+              <span className="text-slate-600">/</span>
+              {product.brand && (
+                <>
+                  <button type="button" className="text-amber-700 hover:text-amber-800 font-semibold hover:underline cursor-pointer" onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand, search: '' })}>{product.brand}</button>
+                  <span className="text-slate-600">/</span>
+                </>
+              )}
+              <span className="text-slate-800 truncate max-w-xs">{product.name_ar}</span>
+            </nav>
+          </div>
 
           {/* Jump Links & Store Banner */}
           <div className="flex items-center gap-4 text-[11px]">

@@ -799,7 +799,8 @@ test('StoreContext updateSettings syncs to neonDb and resolves true even when Re
     '../utils/metaPixel': { disableMetaPixel: () => {}, initMetaPixel: () => false, trackMetaEvent: () => {} },
     '../utils/seo': { applyPageSeo: () => {}, buildProductJsonLd: () => ({}), buildStoreJsonLd: () => ({}), syncSiteVerificationMeta: () => {} },
     '../utils/webVitals': { startWebVitalsObserver: () => {} },
-    '../utils/storeThemes': compile('src/utils/storeThemes.ts')
+    '../utils/storeThemes': compile('src/utils/storeThemes.ts'),
+    '../utils/catalogReturn': compile('src/utils/catalogReturn.ts')
   });
 
   const FakeChildren = () => null;

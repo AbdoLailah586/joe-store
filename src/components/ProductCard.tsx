@@ -21,7 +21,7 @@ import { useProductInfo } from "./useProductInfo";
 import { normalizeProductImage, getOptimizedImageUrl, getImageFallbackUrl } from "../utils/imageUrl";
 import { ProductWatermark } from "./ProductWatermark";
 
-export const ProductCard: React.FC<{ product: Product; priority?: boolean }> = React.memo(({ product, priority = false }) => {
+export const ProductCard: React.FC<{ product: Product; priority?: boolean; highlighted?: boolean }> = React.memo(({ product, priority = false, highlighted = false }) => {
   const {
     addToCart,
     isInWishlist,
@@ -86,9 +86,10 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean }> = R
   const hasSecondary = Boolean(secondaryImg && secondOk);
   return (
     <article
+      data-product-id={product.id}
       onMouseEnter={armSecondary}
       onFocus={armSecondary}
-      className={`joe-product-card group ${hasSecondary ? "is-multi-img" : ""}`}
+      className={`joe-product-card group ${hasSecondary ? "is-multi-img" : ""} ${highlighted ? "ring-2 ring-amber-500 ring-offset-2 shadow-lg transition-all duration-300" : ""}`}
     >
       <div className="joe-product-media">
         <button

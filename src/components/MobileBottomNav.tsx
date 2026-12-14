@@ -5,7 +5,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 
 export const MobileBottomNav: React.FC = () => {
-  const { currentTab, navigate, cartCount, setIsCartOpen } = useStore();
+  const { currentTab, navigate, goBackToListing, listingReturn, cartCount, setIsCartOpen } = useStore();
   const { t, language } = useLanguage();
   const { isAuthenticated, canAccessAdmin, openAuthModal } = useAuth();
 
@@ -40,7 +40,18 @@ export const MobileBottomNav: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => navigate('catalog')}
+            onClick={() => {
+              if (
+                currentTab === 'product' &&
+                typeof goBackToListing === 'function' &&
+                listingReturn &&
+                ['catalog', 'wishlist', 'deals', 'recent'].includes(listingReturn.tab)
+              ) {
+                goBackToListing();
+              } else {
+                navigate('catalog');
+              }
+            }}
             className={pillClass(currentTab === 'catalog' || currentTab === 'product')}
           >
             <Grid className={`w-[18px] h-[18px] ${currentTab === 'catalog' || currentTab === 'product' ? 'stroke-[2.4]' : ''}`} />

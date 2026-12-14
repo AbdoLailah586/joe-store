@@ -124,6 +124,7 @@ test('report readiness waits for the full catalog, independently of cart synchro
     react, '../data/seedProducts': { initialProducts: [] }, '../utils/browserStorage': storage,
     '../utils/whatsappService': { defaultSettings: {}, getWhatsAppLogs: () => [] },
     '../utils/storeThemes': { DEFAULT_STORE_THEME: 'royal_gold', getStoreThemeMeta: () => ({ id: 'royal_gold', logoLight: '/logo-sm.webp?v=2', logoDark: '/logo-sm.webp?v=2', logoWatermark: '/logo-watermark-sm.webp?v=2', hasDarkFooter: false, swatches: [], metaThemeColorLight: '#f8fafc', metaThemeColorDark: '#0f172a' }), normalizeStoreTheme: x => x || 'royal_gold', resolveEffectiveStoreTheme: x => x || 'royal_gold' },
+    '../utils/catalogReturn': { buildListingSnapshot: () => null, clearListingReturnSnapshot() {}, extractPageFromUrl: () => 1, isListingTab: () => false, readListingReturnSnapshot: () => null, saveListingReturnSnapshot: () => false },
     '../services/neonDb': { neonDb: { syncActiveCart: async () => {}, getAllProducts: () => catalog, getOrders: async () => [], getActiveCarts: async () => [], updateProduct: async () => true, getRecentlyViewedProductIds: async () => [] } },
   });
   const context = StoreProvider({ children: null }).props.value;
