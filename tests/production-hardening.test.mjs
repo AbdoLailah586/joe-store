@@ -622,6 +622,28 @@ test('configurable print template honors custom dimensions, copies, JOE STORE br
   assert.ok(html.includes('01200011122'));
   assert.ok(html.includes('#JOE-7701'));
   assert.equal((html.match(/class="print-page"/g) || []).length, 2);
+
+  const thermalHtml = invGen.buildOrderPrintDocumentHtml(
+    {
+      id: 'ord-print-72',
+      order_number: 'JOE-7702',
+      customer_name: 'اختبار رول 72',
+      customer_phone: '01554826209',
+      governorate: 'الدقهلية',
+      city: 'المنصورة',
+      street: 'الفرع الرئيسي',
+      payment_method: 'cod',
+      payment_status: 'unpaid',
+      subtotal: 500,
+      discount: 0,
+      shipping_fee: 0,
+      total: 500,
+      items: [{ product: { name_ar: 'شاحن 30W', price: 500 }, quantity: 1 }]
+    },
+    { print_settings: { paper_preset: 'receipt_72', copies: 1 } }
+  );
+  assert.match(thermalHtml, /@page\s*\{[\s\S]*size:\s*72mm\s+210mm;[\s\S]*margin:\s*2mm;/);
+  assert.ok(thermalHtml.includes('border: 2px solid #000'));
 });
 
 test('print queue endpoints require admin role or valid x-print-token and safeSettings strips station token', async () => {

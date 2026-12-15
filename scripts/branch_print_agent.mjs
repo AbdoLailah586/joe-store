@@ -13,9 +13,11 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const CONFIG_PATH = path.resolve(process.cwd(), 'branch_print_config.json');
+const PID_FILE = path.join(os.tmpdir(), 'joe-branch-print-agent.pid');
 
 const PAPER_PRESETS = {
   label_100x150: { widthMm: 100, heightMm: 150, marginMm: 3 },
+  receipt_72: { widthMm: 72, heightMm: 210, marginMm: 2 },
   receipt_80: { widthMm: 80, heightMm: 210, marginMm: 3 },
   receipt_58: { widthMm: 58, heightMm: 190, marginMm: 2 },
   a4: { widthMm: 210, heightMm: 297, marginMm: 10 },
@@ -37,15 +39,16 @@ function clampNum(v, min, max, fallback) {
   return Math.min(max, Math.max(min, n));
 }
 
-function resolvePrintConfig(settings) {
+function resolvePrintConfig(settings, overrideHeightMm) {
   const raw = settings?.print_settings || {};
   const presetKey = raw.paper_preset && PAPER_PRESETS[raw.paper_preset] ? raw.paper_preset : 'label_100x150';
   const preset = PAPER_PRESETS[presetKey];
+  const baseHeight = clampNum(raw.paper_height_mm, 40, 420, preset.heightMm);
   return {
     auto_print_enabled: Boolean(raw.auto_print_enabled),
     paper_preset: presetKey,
     paper_width_mm: clampNum(raw.paper_width_mm, 40, 260, preset.widthMm),
-    paper_height_mm: clampNum(raw.paper_height_mm, 40, 420, preset.heightMm),
+    paper_height_mm: clampNum(overrideHeightMm ?? baseHeight, 40, 420, baseHeight),
     margin_mm: clampNum(raw.margin_mm, 0, 25, preset.marginMm),
     font_scale: clampNum(raw.font_scale, 0.7, 1.45, 1),
     template_mode: ['combined', 'waybill', 'invoice'].includes(raw.template_mode) ? raw.template_mode : 'combined',
@@ -82,7 +85,9 @@ async function resolveLogoDataUri(storeUrl) {
     }
   } catch {}
   try {
-    const res = await fetch(`${storeUrl.replace(/\/+$/, '')}/logo.png`);
+    const res = await fetch(`${storeUrl.replace(/\/+$/, '')}/logo.png`, {
+      headers: { 'User-Agent': 'JOE-Store-Branch-Print-Agent/1.1' },
+    });
     if (res.ok) {
       const buf = Buffer.from(await res.arrayBuffer());
       return `data:image/png;base64,${buf.toString('base64')}`;
@@ -91,18 +96,23 @@ async function resolveLogoDataUri(storeUrl) {
   return '';
 }
 
-function buildPrintableHtml(order, settings, logoDataUri) {
-  const cfg = resolvePrintConfig(settings);
+function buildPrintableHtml(order, settings, logoDataUri, opts = {}) {
+  const cfg = resolvePrintConfig(settings, opts.overrideHeightMm);
   const sellerName = settings?.store_name_ar || 'جو ستور - JOE STORE';
   const sellerAddress = settings?.store_address_ar || 'المنصورة، الدقهلية، مصر';
   const sellerPhone = settings?.store_phone || '01554826209';
   const cr = String(settings?.commercial_register || '').trim() || 'قيد التحديث';
   const tax = String(settings?.tax_id || '').trim() || 'قيد التحديث';
 
+  const vatRateRaw = Number(settings?.vat_rate || 0);
+  const vatRate = Number.isFinite(vatRateRaw) && vatRateRaw > 0 && vatRateRaw <= 25 ? vatRateRaw : 0;
+
   const subtotal = Number(order.subtotal || 0);
   const discount = Number(order.discount || 0);
   const shippingFee = Number(order.shipping_fee || 0);
   const total = Number(order.total || Math.max(0, subtotal - discount + shippingFee));
+  const taxableBase = Math.max(0, subtotal - discount);
+  const vatAmount = vatRate > 0 ? Math.round((taxableBase * vatRate) / (100 + vatRate)) : 0;
   const invoiceNumber = order.invoice_number || `INV-${order.order_number}`;
   const issuedIso = order.created_at || new Date().toISOString();
   const issuedAt = new Date(issuedIso).toLocaleString('ar-EG', {
@@ -114,14 +124,14 @@ function buildPrintableHtml(order, settings, logoDataUri) {
   });
 
   const qrUri = cfg.show_qr
-    ? tryQrDataUri(`STORE:${sellerName}|INV:${invoiceNumber}|ORD:${order.order_number}|TOTAL:${total.toFixed(2)} EGP|DATE:${issuedIso}`)
+    ? tryQrDataUri(`STORE:${sellerName}|INV:${invoiceNumber}|ORD:${order.order_number}|CR:${cr}|TAX:${tax}|TOTAL:${total.toFixed(2)} EGP|VAT:${vatAmount.toFixed(2)}|DATE:${issuedIso}`)
     : '';
 
   const isNarrow = cfg.paper_width_mm <= 85;
   const isWaybillOnly = cfg.template_mode === 'waybill';
   const isInvoiceOnly = cfg.template_mode === 'invoice';
   const printableWidthMm = Math.max(36, cfg.paper_width_mm - cfg.margin_mm * 2);
-  const baseFontPx = (isNarrow ? 9.5 : cfg.paper_width_mm <= 120 ? 10.5 : 12.5) * cfg.font_scale;
+  const baseFontPx = (isNarrow ? 9.8 : cfg.paper_width_mm <= 120 ? 10.5 : 12.5) * cfg.font_scale;
   const isPrepaid = order.payment_status === 'paid' || order.payment_status === 'verified';
   const isDeposit = order.payment_scope === 'deposit' && Number(order.deposit_amount || 0) > 0;
   const depositPaid = isDeposit ? Number(order.deposit_amount || 0) : 0;
@@ -133,6 +143,14 @@ function buildPrintableHtml(order, settings, logoDataUri) {
   const addressParts = [order.governorate, order.city, order.address_details || order.street]
     .filter(Boolean)
     .join(' - ');
+  const secondaryPhone = String(order.customer_secondary_phone || '').trim();
+  const landmarkLine = [
+    order.landmark ? `علامة مميزة: ${order.landmark}` : '',
+    order.delivery_instructions ? `ملاحظات المندوب: ${order.delivery_instructions}` : '',
+    order.notes ? `ملاحظات الطلب: ${order.notes}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
 
   const methodLabel =
     order.payment_method === 'cod'
@@ -171,7 +189,7 @@ function buildPrintableHtml(order, settings, logoDataUri) {
     <header class="head">
       <div class="brand-wrap">
         ${cfg.show_logo && logoDataUri ? `<div class="logo-box"><img src="${logoDataUri}" alt="JOE STORE" /></div>` : ''}
-        <div>
+        <div class="brand-txt">
           <div class="brand-title">JOE STORE</div>
           <div class="brand-sub">${escapeHtml(sellerName)}</div>
           <div class="brand-contact">خدمة العملاء: <strong dir="ltr">${escapeHtml(sellerPhone)}</strong></div>
@@ -187,12 +205,15 @@ function buildPrintableHtml(order, settings, logoDataUri) {
     ${
       !isInvoiceOnly
         ? `<section class="waybill">
-            <div class="dest-row"><span class="dest-pill">${escapeHtml([order.governorate, order.city].filter(Boolean).join(' — ') || 'مصر')}</span></div>
+            <div class="dest-row">
+              <span class="dest-pill">${escapeHtml([order.governorate, order.city].filter(Boolean).join(' — ') || 'مصر')}</span>
+              ${order.courier_name ? `<span class="courier-pill">الشحن: ${escapeHtml(order.courier_name)}</span>` : ''}
+            </div>
             <div class="cust-main">
-              <div><strong>${escapeHtml(order.customer_name || 'عميل')}</strong></div>
-              <div>الهاتف: <strong dir="ltr">${escapeHtml(order.customer_phone || '')}</strong></div>
-              <div>العنوان: ${escapeHtml(addressParts)}</div>
-              ${order.notes ? `<div class="notes">${escapeHtml(order.notes)}</div>` : ''}
+              <div><span class="lbl">المستلم:</span> <strong>${escapeHtml(order.customer_name || 'عميل')}</strong></div>
+              <div><span class="lbl">الهاتف:</span> <strong dir="ltr">${escapeHtml(order.customer_phone || '')}</strong>${secondaryPhone ? ` / <strong dir="ltr">${escapeHtml(secondaryPhone)}</strong>` : ''}</div>
+              <div><span class="lbl">العنوان:</span> ${escapeHtml(addressParts)}</div>
+              ${landmarkLine ? `<div class="notes">${escapeHtml(landmarkLine)}</div>` : ''}
             </div>
             <div class="collect-box ${isPrepaid ? 'paid' : 'cod'}">
               <div class="collect-label">${isPrepaid ? 'حالة الدفع: مدفوع مسبقاً' : isDeposit ? 'المتبقي المطلوب تحصيله عند الاستلام' : 'المبلغ المطلوب تحصيله عند الاستلام'}</div>
@@ -218,8 +239,9 @@ function buildPrintableHtml(order, settings, logoDataUri) {
       cfg.show_prices && !isWaybillOnly
         ? `<section class="totals-sec">
             <div class="t-row"><span>المجموع الفرعي:</span><span>${subtotal.toLocaleString('en-US')} ج.م</span></div>
-            ${discount > 0 ? `<div class="t-row"><span>الخصم:</span><span>-${discount.toLocaleString('en-US')} ج.م</span></div>` : ''}
-            <div class="t-row"><span>الشحن:</span><span>${shippingFee === 0 ? 'مجاني' : `${shippingFee.toLocaleString('en-US')} ج.م`}</span></div>
+            ${discount > 0 ? `<div class="t-row"><span>الخصم ${order.coupon_code ? `(${escapeHtml(order.coupon_code)})` : ''}:</span><span>-${discount.toLocaleString('en-US')} ج.م</span></div>` : ''}
+            ${vatRate > 0 ? `<div class="t-row"><span>ض.ق.م (${vatRate}% مدمجة):</span><span>${vatAmount.toLocaleString('en-US')} ج.م</span></div>` : ''}
+            <div class="t-row"><span>الشحن والتوصيل:</span><span>${shippingFee === 0 ? 'مجاني' : `${shippingFee.toLocaleString('en-US')} ج.م`}</span></div>
             <div class="t-row grand"><span>الإجمالي النهائي:</span><span>${total.toLocaleString('en-US')} ج.م</span></div>
             ${isDeposit ? `<div class="t-row"><span>عربون مبدئي:</span><span>-${depositPaid.toLocaleString('en-US')} ج.م</span></div><div class="t-row"><strong>المتبقي عند الاستلام:</strong><strong>${remainingCollect.toLocaleString('en-US')} ج.م</strong></div>` : ''}
           </section>`
@@ -241,38 +263,62 @@ function buildPrintableHtml(order, settings, logoDataUri) {
   @page { size: ${cfg.paper_width_mm}mm ${cfg.paper_height_mm}mm; margin: ${cfg.margin_mm}mm; }
   * { box-sizing: border-box; font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body { margin: 0; padding: 0; color: #000; background: #fff; font-size: ${baseFontPx.toFixed(2)}px; line-height: 1.35; }
-  .print-page { width: ${printableWidthMm}mm; margin: 0 auto; page-break-after: always; }
-  .print-page:last-child { page-break-after: auto; }
-  .sheet { border: 1.5px solid #0f172a; border-radius: 6px; padding: ${isNarrow ? '6px' : '9px'}; }
+  .print-page { width: ${printableWidthMm}mm; margin: 0 auto; page-break-after: always; break-after: page; }
+  .print-page:last-child { page-break-after: auto; break-after: auto; }
+  .sheet { border: 1.5px solid #0f172a; border-radius: 6px; padding: ${isNarrow ? '5px' : '9px'}; background: #fff; }
   .head { display: flex; justify-content: space-between; align-items: center; gap: 6px; border-bottom: 2px solid #0f172a; padding-bottom: 6px; margin-bottom: 6px; }
-  .brand-wrap { display: flex; align-items: center; gap: 6px; }
-  .logo-box { width: 32px; height: 32px; border-radius: 6px; background: #0f172a; padding: 3px; display: flex; align-items: center; justify-content: center; }
+  .brand-wrap { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; }
+  .brand-txt { min-width: 0; }
+  .logo-box { width: ${isNarrow ? '28px' : '32px'}; height: ${isNarrow ? '28px' : '32px'}; border-radius: 6px; background: #0f172a; padding: 3px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .logo-box img { width: 100%; height: 100%; object-fit: contain; }
-  .brand-title { font-weight: 900; font-size: 1.15em; letter-spacing: 0.08em; }
+  .brand-title { font-weight: 900; font-size: 1.12em; letter-spacing: 0.06em; }
   .brand-sub, .brand-contact { font-size: 0.78em; }
-  .order-badge { text-align: left; }
+  .order-badge { text-align: left; flex-shrink: 0; }
   .ord-label { font-size: 0.72em; font-weight: 800; background: #f59e0b; color: #000; padding: 1px 6px; border-radius: 4px; display: inline-block; }
   .ord-num { font-weight: 900; font-size: 1.15em; font-family: monospace; }
   .ord-inv, .ord-date { font-size: 0.72em; color: #334155; }
-  .waybill { border: 1px solid #cbd5e1; border-radius: 5px; padding: 6px; background: #f8fafc; margin-bottom: 6px; }
-  .dest-pill { background: #0f172a; color: #fff; font-weight: 900; padding: 2px 7px; border-radius: 4px; display: inline-block; margin-bottom: 4px; }
-  .cust-main { font-size: 0.9em; line-height: 1.4; }
-  .notes { margin-top: 3px; padding: 3px 5px; border-right: 2px solid #f59e0b; background: #fffbeb; font-size: 0.85em; }
-  .collect-box { margin-top: 5px; padding: 4px 6px; border-radius: 4px; border: 1.5px solid #0f172a; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+  .waybill { border: 1px solid #cbd5e1; border-radius: 5px; padding: 5px; background: #f8fafc; margin-bottom: 6px; }
+  .dest-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px; margin-bottom: 4px; }
+  .dest-pill { background: #0f172a; color: #fff; font-weight: 900; padding: 2px 7px; border-radius: 4px; display: inline-block; }
+  .courier-pill { font-size: 0.75em; font-weight: 800; border: 1px solid #0f172a; padding: 1px 5px; border-radius: 4px; }
+  .cust-main { font-size: 0.9em; line-height: 1.4; word-break: break-word; }
+  .cust-main .lbl { color: #475569; font-weight: 700; }
+  .notes { margin-top: 3px; padding: 3px 5px; border-right: 2px solid #f59e0b; background: #fffbeb; font-size: 0.85em; font-weight: 700; }
+  .collect-box { margin-top: 5px; padding: 4px 6px; border-radius: 4px; border: 1.5px solid #0f172a; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 3px; }
   .collect-box.cod { background: #fef3c7; } .collect-box.paid { background: #ecfdf5; }
   .collect-label { font-size: 0.78em; font-weight: 800; } .collect-val { font-size: 1.15em; font-weight: 900; } .collect-method { font-size: 0.72em; width: 100%; }
   table { width: 100%; border-collapse: collapse; font-size: 0.88em; margin-bottom: 6px; }
-  th, td { border-bottom: 1px dashed #cbd5e1; padding: 4px; text-align: right; }
+  th, td { border-bottom: 1px dashed #cbd5e1; padding: 3.5px 3px; text-align: right; vertical-align: top; }
   th { background: #e2e8f0; font-weight: 900; border-bottom: 1.5px solid #0f172a; }
-  .c-idx { width: 18px; font-family: monospace; } .c-qty { width: 28px; text-align: center !important; font-weight: 900; }
-  .c-price { width: 64px; text-align: left !important; font-weight: 800; white-space: nowrap; }
+  .c-idx { width: 16px; font-family: monospace; } .c-qty { width: 24px; text-align: center !important; font-weight: 900; }
+  .c-price { width: 56px; text-align: left !important; font-weight: 800; white-space: nowrap; }
   .p-title { font-weight: 800; } .p-sub { font-size: 0.8em; color: #475569; }
   .totals-sec { border-top: 1.5px solid #0f172a; padding-top: 4px; margin-bottom: 6px; font-size: 0.88em; }
   .t-row { display: flex; justify-content: space-between; padding: 1.5px 0; }
   .t-row.grand { border-top: 1.5px solid #0f172a; margin-top: 2px; padding-top: 3px; font-size: 1.12em; font-weight: 900; }
   .foot { border-top: 1px solid #cbd5e1; padding-top: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
   .foot-text { font-size: 0.74em; color: #334155; }
-  .qr { width: 48px; height: 48px; border: 1px solid #0f172a; padding: 2px; background: #fff; }
+  .qr { width: 46px; height: 46px; border: 1px solid #0f172a; padding: 2px; background: #fff; flex-shrink: 0; }
+  ${
+    isNarrow
+      ? `
+  /* High-contrast monochrome thermal roll optimization (72mm / 80mm / 58mm) */
+  .sheet { border: 1.5px solid #000; border-radius: 4px; padding: 5px; }
+  .head { border-bottom: 2px solid #000; gap: 4px; }
+  .brand-sub, .brand-contact, .ord-inv, .ord-date, .cust-main .lbl, .p-sub, .collect-method, .foot-text { color: #000 !important; }
+  .ord-label { background: #000; color: #fff; border: 1px solid #000; }
+  .waybill { background: #fff; border: 1.5px solid #000; }
+  .dest-pill { background: #000; color: #fff; }
+  .notes { background: #fff; border: 1px dashed #000; border-right: 3px solid #000; }
+  .collect-box, .collect-box.cod, .collect-box.paid { background: #fff; border: 2px solid #000; }
+  th { background: #fff; color: #000; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; }
+  td { border-bottom: 1px dashed #000; }
+  .totals-sec, .t-row.grand { border-color: #000; }
+  .foot { border-top: 1.5px solid #000; }
+  .qr { border-color: #000; }
+  `
+      : ''
+  }
 </style></head><body>${pagesHtml}</body></html>`;
 }
 
@@ -304,31 +350,142 @@ function findSumatraPdf() {
   ]);
 }
 
-function printHtmlSilentlyOnWindows(html, printerName) {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'joe-print-'));
-  const htmlPath = path.join(tmpDir, 'order.html');
-  const pdfPath = path.join(tmpDir, 'order.pdf');
-  fs.writeFileSync(htmlPath, html, 'utf8');
+function listWindowsPrinters() {
+  try {
+    const res = spawnSync(
+      'powershell.exe',
+      ['-NoProfile', '-Command', 'Get-Printer | Select-Object Name, PortName, PrinterStatus | ConvertTo-Json -Compress'],
+      { encoding: 'utf8', timeout: 8000 }
+    );
+    if (res.status !== 0 || !res.stdout?.trim()) return [];
+    const parsed = JSON.parse(res.stdout.trim());
+    return Array.isArray(parsed) ? parsed : [parsed];
+  } catch {
+    return [];
+  }
+}
 
+const syncedPrinterSizeCache = new Map();
+
+function syncWindowsPrinterMediaSize(printerName, widthMm, heightMm) {
+  if (!printerName) return;
+  const key = `${printerName}:${widthMm}x${heightMm}`;
+  if (syncedPrinterSizeCache.get(printerName) === key) return;
+
+  const psScript = `
+$pName = $env:JOE_TARGET_PRINTER
+$wTarget = [double]$env:JOE_TARGET_W_MM
+$hTarget = [double]$env:JOE_TARGET_H_MM
+$cfg = Get-PrintConfiguration -PrinterName $pName -ErrorAction SilentlyContinue
+if (-not $cfg -or -not $cfg.PrintCapabilitiesXML -or -not $cfg.PrintTicketXML) { exit 0 }
+[xml]$caps = $cfg.PrintCapabilitiesXML
+$ns = New-Object System.Xml.XmlNamespaceManager($caps.NameTable)
+$ns.AddNamespace('psf','http://schemas.microsoft.com/windows/2003/08/printing/printschemaframework')
+$ns.AddNamespace('psk','http://schemas.microsoft.com/windows/2003/08/printing/printschemakeywords')
+$bestOpt = $null
+$bestScore = 9999999
+foreach ($opt in $caps.SelectNodes("//psf:Feature[@name='psk:PageMediaSize']/psf:Option", $ns)) {
+  $wVal = $opt.SelectSingleNode(".//psf:ScoredProperty[@name='psk:MediaSizeWidth']/psf:Value", $ns)
+  $hVal = $opt.SelectSingleNode(".//psf:ScoredProperty[@name='psk:MediaSizeHeight']/psf:Value", $ns)
+  if (-not $wVal -or -not $hVal) { continue }
+  $wMm = [double]$wVal.InnerText / 1000.0
+  $hMm = [double]$hVal.InnerText / 1000.0
+  if ($wMm + 1.0 -lt $wTarget -or $hMm + 1.0 -lt $hTarget) { continue }
+  $score = [Math]::Abs($wMm - $wTarget) * 10 + [Math]::Abs($hMm - $hTarget)
+  if ($score -lt $bestScore) {
+    $bestScore = $score
+    $bestOpt = @{ name = $opt.GetAttribute('name'); w = $wVal.InnerText; h = $hVal.InnerText }
+  }
+}
+if (-not $bestOpt) { exit 0 }
+[xml]$pt = $cfg.PrintTicketXML
+$ns2 = New-Object System.Xml.XmlNamespaceManager($pt.NameTable)
+$ns2.AddNamespace('psf','http://schemas.microsoft.com/windows/2003/08/printing/printschemaframework')
+$ns2.AddNamespace('psk','http://schemas.microsoft.com/windows/2003/08/printing/printschemakeywords')
+$curOpt = $pt.SelectSingleNode("//psf:Feature[@name='psk:PageMediaSize']/psf:Option", $ns2)
+if (-not $curOpt) { exit 0 }
+$curW = $curOpt.SelectSingleNode(".//psf:ScoredProperty[@name='psk:MediaSizeWidth']/psf:Value", $ns2)
+$curH = $curOpt.SelectSingleNode(".//psf:ScoredProperty[@name='psk:MediaSizeHeight']/psf:Value", $ns2)
+if ($curOpt.GetAttribute('name') -eq $bestOpt.name -and $curW.InnerText -eq $bestOpt.w -and $curH.InnerText -eq $bestOpt.h) { exit 0 }
+$curOpt.SetAttribute('name', $bestOpt.name)
+if ($curW) { $curW.InnerText = $bestOpt.w }
+if ($curH) { $curH.InnerText = $bestOpt.h }
+Set-PrintConfiguration -PrinterName $pName -PrintTicketXml $pt.OuterXml -ErrorAction Stop
+Write-Output ("Synced " + $pName + " -> " + $bestOpt.name + " (" + ([double]$bestOpt.w/1000) + "x" + ([double]$bestOpt.h/1000) + "mm)")
+`;
+  try {
+    const res = spawnSync('powershell.exe', ['-NoProfile', '-Command', psScript], {
+      env: {
+        ...process.env,
+        JOE_TARGET_PRINTER: printerName,
+        JOE_TARGET_W_MM: String(widthMm),
+        JOE_TARGET_H_MM: String(heightMm),
+      },
+      encoding: 'utf8',
+      timeout: 8000,
+    });
+    if (res.status === 0) {
+      syncedPrinterSizeCache.set(printerName, key);
+      if (res.stdout?.trim()) console.log(`[PrintTicket] ${res.stdout.trim()}`);
+    }
+  } catch {}
+}
+
+function renderHtmlToPdf(browser, tmpDir, html, pdfPath) {
+  const htmlPath = path.join(tmpDir, 'order.html');
+  const profileDir = path.join(tmpDir, 'edge-profile');
+  fs.writeFileSync(htmlPath, html, 'utf8');
+  execFileSync(
+    browser,
+    [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-sandbox',
+      `--user-data-dir=${profileDir}`,
+      '--no-pdf-header-footer',
+      `--print-to-pdf=${pdfPath}`,
+      `file:///${htmlPath.replace(/\\/g, '/')}`,
+    ],
+    { stdio: 'ignore', timeout: 25000 }
+  );
+  const rawPdf = fs.readFileSync(pdfPath, 'latin1');
+  return (rawPdf.match(/\/Type\s*\/Page\b/g) || []).length || 1;
+}
+
+function printOrderSilentlyOnWindows(order, settings, logoDataUri, printerName) {
   const browser = findBrowserExecutable();
   if (!browser) {
     throw new Error('لم يتم العثور على Microsoft Edge أو Google Chrome لتحويل الفاتورة للطباعة.');
   }
 
-  execFileSync(browser, [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-sandbox',
-    '--no-pdf-header-footer',
-    `--print-to-pdf=${pdfPath}`,
-    `file:///${htmlPath.replace(/\\/g, '/')}`,
-  ], { stdio: 'ignore', timeout: 25000 });
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'joe-print-'));
+  const pdfPath = path.join(tmpDir, 'order.pdf');
+  const baseCfg = resolvePrintConfig(settings);
+  let targetHeight = baseCfg.paper_height_mm;
+  let html = buildPrintableHtml(order, settings, logoDataUri);
+  let pages = renderHtmlToPdf(browser, tmpDir, html, pdfPath);
+
+  // If printing a single thermal receipt copy and content spilled past 1 page, auto-expand height to fit cleanly on 1 continuous sheet
+  if (baseCfg.paper_width_mm <= 85 && baseCfg.copies === 1 && pages > 1) {
+    for (const candidateH of [180, 210, 250, 300, 360]) {
+      if (candidateH <= targetHeight) continue;
+      targetHeight = candidateH;
+      html = buildPrintableHtml(order, settings, logoDataUri, { overrideHeightMm: targetHeight });
+      pages = renderHtmlToPdf(browser, tmpDir, html, pdfPath);
+      if (pages === 1) break;
+    }
+  }
+
+  if (printerName) {
+    syncWindowsPrinterMediaSize(printerName, baseCfg.paper_width_mm, targetHeight);
+  }
 
   const sumatra = findSumatraPdf();
   if (sumatra) {
+    const printSettings = baseCfg.paper_width_mm <= 105 ? 'noscale' : 'shrink';
     const args = printerName
-      ? ['-print-to', printerName, '-silent', pdfPath]
-      : ['-print-to-default', '-silent', pdfPath];
+      ? ['-print-to', printerName, '-print-settings', printSettings, '-silent', pdfPath]
+      : ['-print-to-default', '-print-settings', printSettings, '-silent', pdfPath];
     execFileSync(sumatra, args, { stdio: 'ignore', timeout: 25000 });
   } else {
     const escapedPdf = pdfPath.replace(/'/g, "''");
@@ -341,9 +498,44 @@ function printHtmlSilentlyOnWindows(html, printerName) {
     }
   }
 
-  setTimeout(() => {
+  const cleanupTimer = setTimeout(() => {
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   }, 15000);
+  cleanupTimer.unref?.();
+}
+
+function acquireSingleInstanceLock(replaceExisting) {
+  try {
+    if (fs.existsSync(PID_FILE)) {
+      const oldPid = Number(fs.readFileSync(PID_FILE, 'utf8').trim());
+      if (Number.isInteger(oldPid) && oldPid > 0 && oldPid !== process.pid) {
+        let alive = false;
+        try {
+          process.kill(oldPid, 0);
+          alive = true;
+        } catch {}
+        if (alive) {
+          if (replaceExisting) {
+            try { process.kill(oldPid); } catch {}
+          } else {
+            console.error(`Another branch_print_agent instance is already running (PID ${oldPid}). Pass --replace to restart it.`);
+            process.exit(0);
+          }
+        }
+      }
+    }
+    fs.writeFileSync(PID_FILE, String(process.pid), 'utf8');
+    const cleanup = () => {
+      try {
+        if (fs.existsSync(PID_FILE) && Number(fs.readFileSync(PID_FILE, 'utf8').trim()) === process.pid) {
+          fs.unlinkSync(PID_FILE);
+        }
+      } catch {}
+    };
+    process.on('exit', cleanup);
+    process.on('SIGINT', () => { cleanup(); process.exit(0); });
+    process.on('SIGTERM', () => { cleanup(); process.exit(0); });
+  } catch {}
 }
 
 async function loadOrPromptConfig() {
@@ -364,7 +556,7 @@ async function loadOrPromptConfig() {
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   console.log('\n=== إعداد محطة الطباعة التلقائية للفرع — JOE STORE ===');
-  const storeUrl = (await rl.question('1) رابط الموقع (مثال https://joestore.vercel.app): ')).trim().replace(/\/+$/, '');
+  const storeUrl = (await rl.question('1) رابط الموقع (مثال https://www.joestore-eg.com): ')).trim().replace(/\/+$/, '');
   const token = (await rl.question('2) رمز محطة الطباعة من لوحة التحكم (Settings -> Print Token): ')).trim();
   const printerName = (await rl.question('3) اسم الطابعة في ويندوز (اتركه فارغاً لاستخدام الافتراضية): ')).trim();
   rl.close();
@@ -380,6 +572,7 @@ async function callStore(storeUrl, token, method, args) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      'User-Agent': 'JOE-Store-Branch-Print-Agent/1.1',
       'x-print-token': token,
     },
     body: JSON.stringify({ method, args }),
@@ -391,16 +584,23 @@ async function callStore(storeUrl, token, method, args) {
 
 async function main() {
   const isTest = process.argv.includes('--test');
+  const replaceExisting = process.argv.includes('--replace');
+  if (!isTest) acquireSingleInstanceLock(replaceExisting);
+
   const cfg = await loadOrPromptConfig();
   if (!cfg.storeUrl || !cfg.token) {
     console.error('يجب إدخال رابط الموقع ورمز محطة الطباعة.');
     process.exit(1);
   }
 
+  const printers = listWindowsPrinters();
   const logoDataUri = await resolveLogoDataUri(cfg.storeUrl);
   console.log(`\nJOE STORE Branch Auto-Print Station started.`);
   console.log(`Server: ${cfg.storeUrl}`);
-  console.log(`Silent PDF Engine: ${findSumatraPdf() ? 'SumatraPDF (Recommended)' : 'Windows Print Verb'}`);
+  console.log(`Silent PDF Engine: ${findSumatraPdf() ? 'SumatraPDF (noscale 1:1)' : 'Windows Print Verb'}`);
+  if (printers.length) {
+    console.log(`Windows Printers: ${printers.map((p) => `${p.Name} [${p.PortName}]`).join(', ')}`);
+  }
 
   if (isTest) {
     const data = await callStore(cfg.storeUrl, cfg.token, 'getPendingPrintOrders', [1]);
@@ -423,9 +623,8 @@ async function main() {
       created_at: new Date().toISOString(),
     };
     const printer = cfg.printerName || settings?.print_settings?.printer_name || '';
-    const html = buildPrintableHtml(sample, settings, logoDataUri);
-    printHtmlSilentlyOnWindows(html, printer);
-    console.log('تم إرسال صفحة التجربة للطابعة بنجاح!');
+    printOrderSilentlyOnWindows(sample, settings, logoDataUri, printer);
+    console.log(`تم إرسال صفحة التجربة للطابعة بنجاح! (${printer || 'Default'})`);
     return;
   }
 
@@ -441,9 +640,8 @@ async function main() {
         const printer = cfg.printerName || settings?.print_settings?.printer_name || '';
         for (const order of orders) {
           if (printedIds.has(order.id)) continue;
-          console.log(`[${new Date().toLocaleTimeString()}] Printing order #${order.order_number}...`);
-          const html = buildPrintableHtml(order, settings, logoDataUri);
-          printHtmlSilentlyOnWindows(html, printer);
+          console.log(`[${new Date().toLocaleTimeString()}] Printing order #${order.order_number} -> ${printer || 'Default'}...`);
+          printOrderSilentlyOnWindows(order, settings, logoDataUri, printer);
           printedIds.add(order.id);
           await callStore(cfg.storeUrl, cfg.token, 'markOrderPrinted', [order.id, 'printed']);
           console.log(`[${new Date().toLocaleTimeString()}] Printed & marked #${order.order_number}`);

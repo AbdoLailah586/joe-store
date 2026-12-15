@@ -289,7 +289,7 @@ export const PrintSettingsCard: React.FC<PrintSettingsCardProps> = ({ settings, 
                 dir="ltr"
                 value={draft.printer_name || ''}
                 onChange={(e) => setDraft((prev) => ({ ...prev, printer_name: e.target.value }))}
-                placeholder="مثال: Xprinter XP-420B أو الافتراضية"
+                placeholder="مثال: 80Normal Printer أو الافتراضية"
                 className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono text-xs"
               />
             </div>

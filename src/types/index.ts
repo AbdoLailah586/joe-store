@@ -362,7 +362,7 @@ export interface HeroSlide {
 
 export interface PrintTemplateSettings {
   auto_print_enabled?: boolean;
-  paper_preset?: 'label_100x150' | 'receipt_80' | 'receipt_58' | 'a4' | 'custom';
+  paper_preset?: 'label_100x150' | 'receipt_72' | 'receipt_80' | 'receipt_58' | 'a4' | 'custom';
   paper_width_mm?: number;
   paper_height_mm?: number;
   margin_mm?: number;

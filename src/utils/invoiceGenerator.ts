@@ -171,6 +171,7 @@ export function printElectronicInvoice(inv: ElectronicInvoiceData): boolean {
   if (typeof window === 'undefined') return false;
   const printWin = window.open('', '_blank', 'width=860,height=920');
   if (!printWin) return false;
+  try { printWin.opener = null; } catch {}
 
   const rowsHtml = inv.items
     .map(
@@ -289,6 +290,13 @@ export const PRINT_PAPER_PRESETS: Record<
     labelAr: 'بوليصة شحن حرارية قياسية (100 × 150 مم)',
     labelEn: 'Thermal Waybill Label (100 × 150 mm)',
   },
+  receipt_72: {
+    widthMm: 72,
+    heightMm: 210,
+    marginMm: 2,
+    labelAr: 'رول كاشير 80 مم — عرض طباعة 72 مم (72 × 210 مم · ESC/POS)',
+    labelEn: 'Thermal Roll 80mm / 72mm Print Area (72 × 210 mm)',
+  },
   receipt_80: {
     widthMm: 80,
     heightMm: 210,
@@ -386,9 +394,10 @@ export function buildOrderPrintDocumentHtml(
 ): string {
   const cfg = resolvePrintSettings(settings);
   const inv = buildElectronicInvoiceData(order, settings);
-  const origin =
+  const rawOrigin =
     opts?.logoSrc ||
     (typeof window !== 'undefined' && window.location?.origin ? `${window.location.origin}/logo.png` : '/logo.png');
+  const origin = /^(https?:\/\/|\/(?!\/))/i.test(String(rawOrigin || '').trim()) ? String(rawOrigin).trim() : '/logo.png';
 
   const isNarrow = cfg.paper_width_mm <= 85;
   const isWaybillOnly = cfg.template_mode === 'waybill';
@@ -449,7 +458,7 @@ export function buildOrderPrintDocumentHtml(
       <div class="brand-wrap">
         ${
           cfg.show_logo
-            ? `<div class="logo-box"><img src="${escapeHtml(origin)}" alt="JOE STORE" onerror="this.style.display='none'" /></div>`
+            ? `<div class="logo-box"><img src="${escapeHtml(origin)}" alt="JOE STORE" /></div>`
             : ''
         }
         <div>
@@ -791,6 +800,30 @@ export function buildOrderPrintDocumentHtml(
     background: #fff;
     flex-shrink: 0;
   }
+  ${
+    isNarrow
+      ? `
+  .sheet { border: 1.5px solid #000; border-radius: 4px; padding: 5px; }
+  .head { border-bottom: 2px solid #000; gap: 4px; }
+  .brand-wrap { min-width: 0; flex: 1; }
+  .brand-title { font-size: 1.08em; color: #000; }
+  .brand-sub, .brand-contact, .ord-inv, .ord-date, .cust-main .lbl, .p-sub, .collect-method, .foot-text { color: #000 !important; }
+  .ord-label { background: #000; color: #fff; border: 1px solid #000; }
+  .waybill { background: #fff; border: 1.5px solid #000; padding: 5px; }
+  .dest-pill { background: #000; color: #fff; }
+  .notes { background: #fff; border: 1px dashed #000; border-right: 3px solid #000; }
+  .collect-box, .collect-box.cod, .collect-box.paid { background: #fff; border: 2px solid #000; }
+  .items-sec th { background: #fff; color: #000; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; }
+  .items-sec td { border-bottom: 1px dashed #000; }
+  .c-idx { color: #000; width: 15px; }
+  .c-qty { width: 24px; }
+  .c-price { width: 54px; }
+  .totals-sec, .t-row.grand { border-color: #000; }
+  .foot { border-top: 1.5px solid #000; }
+  .qr { border-color: #000; }
+  `
+      : ''
+  }
 </style>
 </head>
 <body>
@@ -815,6 +848,7 @@ export function printOrderDocument(
     const html = buildOrderPrintDocumentHtml(order, settings, { autoPrint: true });
     const win = window.open('', '_blank', 'width=860,height=920');
     if (win) {
+      try { win.opener = null; } catch {}
       win.document.open();
       win.document.write(html);
       win.document.close();
