@@ -391,21 +391,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     window.addEventListener('focus',retry);return()=>window.removeEventListener('focus',retry);
   },[isOfflineCatalog]);
 
-  const lastCatalogFetchRef = useRef<{ conn: number; includeHidden: boolean } | null>(null);
+  const canViewHiddenProducts = sessionReady !== false &&
+    ['products', 'inventory', 'quality', 'stocktake', 'reorder', 'labels', 'suppliers']
+      .some(section => accountSections.includes(section));
 
   // Only the complete public product projection is persisted for offline browsing.
   useEffect(() => {
-    const canViewHiddenProducts = sessionReady !== false &&
-      ['products', 'inventory', 'quality', 'stocktake', 'reorder', 'labels', 'suppliers']
-        .some(section => accountSections.includes(section));
-    if (
-      lastCatalogFetchRef.current &&
-      lastCatalogFetchRef.current.conn === connectionVersion &&
-      lastCatalogFetchRef.current.includeHidden === canViewHiddenProducts
-    ) {
-      return;
-    }
-    lastCatalogFetchRef.current = { conn: connectionVersion, includeHidden: canViewHiddenProducts };
     let cancelled = false;
     setIsCatalogLoading(true); setCatalogLoaded(false); setIsCatalogError(false);
     const sanitize = (p: Product): Product => ({
@@ -447,7 +438,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }).catch(offlineFallback).finally(() => { if (!cancelled) setIsCatalogLoading(false); });
 
     return () => { cancelled = true; };
-  }, [sessionReady, accountAccessKey, connectionVersion]);
+  }, [canViewHiddenProducts, connectionVersion]);
 
   useEffect(() => {
     if (sessionReady === false) return;
