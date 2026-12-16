@@ -1,9 +1,9 @@
 import { neon } from '@neondatabase/serverless';
 import fs from 'fs';
 
-const envText = fs.readFileSync('.env', 'utf-8');
-const match = envText.match(/DATABASE_URL=([^\r\n]+)/);
-const dbUrl = match ? match[1].trim() : '';
+const envText = fs.existsSync('.env') ? fs.readFileSync('.env', 'utf-8') : '';
+const match = envText.match(/^DATABASE_URL=([^\r\n]+)/m);
+const dbUrl = (process.env.DATABASE_URL || (match ? match[1].trim().replace(/^["']|["']$/g, '') : '')).trim();
 
 const sql = neon(dbUrl);
 async function run() {

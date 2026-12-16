@@ -32,6 +32,8 @@ function escapeSqlValue(val, dataType = '') {
   return `'${str}'`;
 }
 
+const EXCLUDED_BACKUP_TABLES = new Set(['scraped_products']);
+
 async function dumpNeonDatabase(sql) {
   const tablesRes = await sql`
     SELECT table_name
@@ -40,7 +42,7 @@ async function dumpNeonDatabase(sql) {
     ORDER BY table_name ASC
   `;
 
-  const tables = tablesRes.map(r => r.table_name);
+  const tables = tablesRes.map(r => r.table_name).filter(t => !EXCLUDED_BACKUP_TABLES.has(t));
   let sqlLines = [
     `-- JOE Store Neon PostgreSQL Full Backup`,
     `-- Generated at: ${new Date().toISOString()}`,
@@ -54,6 +56,7 @@ async function dumpNeonDatabase(sql) {
     exported_at: new Date().toISOString(),
     tables_count: tables.length,
     total_rows: 0,
+    skipped_tables: [],
     tables: {}
   };
 
@@ -162,8 +165,8 @@ async function uploadToGoogleDrive(env, zipPath, fileName) {
 }
 
 async function main() {
-  console.log('🚀 Starting Neon PostgreSQL backup for JOESTORE...');
   const env = loadLocalEnv();
+  console.log('🚀 Starting Neon PostgreSQL backup for JOESTORE...');
   const dbUrl = loadDatabaseUrl(env);
   const sql = neon(dbUrl);
 

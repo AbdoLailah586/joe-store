@@ -1,6 +1,7 @@
 import { database } from '../lib/session.js';
 import { neonDb } from '../server/store.js';
 import { processPaymentGatewayCallback } from '../server/paymentGateway.js';
+import { notifyPrintQueueChanged } from '../server/printPush.js';
 
 export default async function handler(req: any, res: any, deps?: any) {
   res.setHeader('Cache-Control', 'no-store');
@@ -32,6 +33,14 @@ export default async function handler(req: any, res: any, deps?: any) {
     settings,
     dispatchWhatsApp: deps?.dispatchWhatsApp
   });
+
+  const pushNotify = deps?.notifyPrintQueueChanged || (!deps ? notifyPrintQueueChanged : null);
+  if (pushNotify && result.verified && result.paid) {
+    await pushNotify({
+      event: 'payment_paid',
+      orderNumber: result.orderNumber
+    }).catch(() => {});
+  }
 
   if (req.method === 'POST') {
     return res.status(result.verified ? 200 : 400).json({

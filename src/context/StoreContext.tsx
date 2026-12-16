@@ -111,6 +111,7 @@ interface StoreContextType {
   products: Product[];
   isCatalogLoading: boolean;
   isCatalogReadyForReports: boolean;
+  isCatalogError?: boolean;
   isOfflineCatalog: boolean;
   catalogSavedAt?: number;
   refreshCatalog: () => void;
@@ -257,6 +258,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const productCacheDirty = useRef(false);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [isCatalogLoading, setIsCatalogLoading] = useState(true);
+  const [isCatalogError, setIsCatalogError] = useState(false);
   const [isOfflineCatalog, setIsOfflineCatalog] = useState(() => !deviceIsOnline());
   const [catalogSavedAt, setCatalogSavedAt] = useState<number | undefined>();
   const [connectionVersion, setConnectionVersion] = useState(0);
@@ -327,10 +329,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Cart State
   const [cart, setCart] = useState<CartItem[]>(() => readStoredArray('joe_store_cart', isStoredCartItem));
+  const hadCartItemsRef = useRef<boolean>(cart.length > 0);
 
   useEffect(() => {
     writeStoredJson('joe_store_cart', cart);
     if (!deviceIsOnline()) return;
+    if (cart.length === 0 && !hadCartItemsRef.current) return;
+    hadCartItemsRef.current = cart.length > 0;
     const subtotal = cart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0);
     const attribution = {
       ...getOrCaptureVisitorAttribution(),
@@ -391,7 +396,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Only the complete public product projection is persisted for offline browsing.
   useEffect(() => {
     const canViewHiddenProducts = sessionReady !== false &&
-      ['products', 'scraped_catalog', 'inventory', 'quality', 'stocktake', 'reorder', 'labels', 'suppliers']
+      ['products', 'inventory', 'quality', 'stocktake', 'reorder', 'labels', 'suppliers']
         .some(section => accountSections.includes(section));
     if (
       lastCatalogFetchRef.current &&
@@ -402,21 +407,39 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     lastCatalogFetchRef.current = { conn: connectionVersion, includeHidden: canViewHiddenProducts };
     let cancelled = false;
-    setIsCatalogLoading(true); setCatalogLoaded(false);
+    setIsCatalogLoading(true); setCatalogLoaded(false); setIsCatalogError(false);
+    const sanitize = (p: Product): Product => ({
+      ...p,
+      images: normalizeProductImages(p.images)
+    });
     const offlineFallback=async()=>{
       const snapshot=await readOfflineCatalog();
-      if(!cancelled){setProducts(snapshot?.products||[]);setCatalogSavedAt(snapshot?.savedAt);setIsOfflineCatalog(true)}
+      if(!cancelled){
+        setProducts(prev => prev.length > 0 ? prev : (snapshot?.products || []));
+        setCatalogSavedAt(snapshot?.savedAt);
+        setIsCatalogError(true);
+        if (!deviceIsOnline()) setIsOfflineCatalog(true);
+      }
     };
-    // 1. Fetch public catalog immediately in parallel with session check; staff with product access re-fetch uncached rows via POST
+    // 1. Fetch public catalog immediately in parallel with session check; render Page 1 progressively while remaining pages load
     const catalogRequest = deviceIsOnline()
-      ? neonDb.getAllProducts({ includeHidden: canViewHiddenProducts })
+      ? neonDb.getAllProducts({
+          includeHidden: canViewHiddenProducts,
+          summary: !canViewHiddenProducts,
+          onFirstPage: (firstProducts, total) => {
+            if (!cancelled && firstProducts.length > 0) {
+              setProducts(firstProducts.map(sanitize));
+              setIsOfflineCatalog(false);
+              setIsCatalogLoading(false);
+              if (firstProducts.length >= total) {
+                setCatalogLoaded(true);
+              }
+            }
+          }
+        })
       : Promise.reject(new Error('Offline'));
     catalogRequest.then(dbProds => {
       if (!cancelled && dbProds && dbProds.length > 0) {
-        const sanitize = (p: Product): Product => ({
-          ...p,
-          images: normalizeProductImages(p.images)
-        });
         setProducts(dbProds.map(sanitize));
         setCatalogLoaded(true);
         setIsOfflineCatalog(false);
@@ -653,9 +676,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }).catch(() => {});
   }, [sessionId, account?.id, account?.role, currentTab, selectedProductId, consentVersion]);
 
-  // Merge recently viewed products from server DB
+  // Merge recently viewed products from server DB once per session
   useEffect(() => {
     if (!deviceIsOnline()) return;
+    if (!account?.id && typeof window !== 'undefined') {
+      try {
+        if (window.sessionStorage?.getItem('joe_recent_synced') === sessionId) return;
+        window.sessionStorage?.setItem('joe_recent_synced', sessionId);
+      } catch {}
+    }
     let cancelled = false;
     neonDb.getRecentlyViewedProductIds(sessionId, account?.id, 12).then(remoteIds => {
       if (cancelled || !Array.isArray(remoteIds) || !remoteIds.length) return;
@@ -1560,6 +1589,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     products,
     isCatalogLoading,
     isOfflineCatalog,
+    isCatalogError,
     catalogSavedAt,
     refreshCatalog: () => setConnectionVersion(value => value + 1),
     isCatalogReadyForReports: catalogLoaded,

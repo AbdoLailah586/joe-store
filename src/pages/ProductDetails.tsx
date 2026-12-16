@@ -100,7 +100,41 @@ export const ProductDetails: React.FC = () => {
 
   const { t, language, formatPrice, isRTL } = useLanguage();
 
-  const rawProduct = products.find(p => p.id === selectedProductId && p.is_active !== false) || null;
+  const catalogProduct = products.find(p => p.id === selectedProductId && p.is_active !== false) || null;
+  const [fetchedProduct, setFetchedProduct] = useState<Product | null>(null);
+  const [isSingleProductLoading, setIsSingleProductLoading] = useState(false);
+
+  useEffect(() => {
+    const id = selectedProductId?.trim();
+    if (!id) {
+      setFetchedProduct(null);
+      setIsSingleProductLoading(false);
+      return;
+    }
+    const needsFullDetails = !catalogProduct || (
+      !catalogProduct.about_item?.length &&
+      !catalogProduct.feature_banners?.length &&
+      !catalogProduct.data_sources?.length
+    );
+    if (!needsFullDetails || typeof neonDb?.getProductById !== 'function') return;
+    let cancelled = false;
+    if (!catalogProduct) setIsSingleProductLoading(true);
+    neonDb.getProductById(id)
+      .then((item) => {
+        if (!cancelled && item && item.id === id && item.is_active !== false) {
+          setFetchedProduct(item);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsSingleProductLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [selectedProductId, Boolean(catalogProduct)]);
+
+  const rawProduct = (fetchedProduct && fetchedProduct.id === selectedProductId)
+    ? fetchedProduct
+    : catalogProduct;
 
   const [selectedImage, setSelectedImage] = useState(0);
   const [selectedStorage, setSelectedStorage] = useState('');
@@ -311,7 +345,7 @@ export const ProductDetails: React.FC = () => {
   }, [allReviews, reviewFilter]);
 
   if (!product || !enriched) {
-    if (isCatalogLoading) {
+    if (isCatalogLoading || isSingleProductLoading) {
       return <ProductDetailsSkeleton />;
     }
     return (

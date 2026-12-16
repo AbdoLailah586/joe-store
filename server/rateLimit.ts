@@ -1,10 +1,8 @@
 import { fetchWithTimeout, recordOperationalAlert } from './monitoring.js';
+import { extractTrustedClientIp } from '../lib/security.js';
 
 export function extractClientIp(req: any): string {
-  const h = req?.headers || {};
-  const raw = h['x-forwarded-for'] || h['x-real-ip'] || req?.socket?.remoteAddress || '';
-  const first = String(Array.isArray(raw) ? raw[0] : raw).split(',')[0].trim();
-  return first.slice(0, 64) || 'unknown';
+  return extractTrustedClientIp(req);
 }
 
 export interface RateLimitResult {
@@ -31,6 +29,12 @@ async function ensureRateLimitTable(sql: any): Promise<void> {
 /**
  * Checks and increments an attempt counter using Upstash Redis if configured, else Neon PostgreSQL.
  */
+function resolveUpstashRedis() {
+  const url = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').trim().replace(/\/+$/, '');
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '').trim();
+  return url && token ? { url, token } : null;
+}
+
 export async function checkRateLimit(
   sql: any,
   params: {
@@ -46,34 +50,51 @@ export async function checkRateLimit(
   const blockSec = Math.max(windowSec, params.blockSeconds || windowSec);
   const increment = params.increment !== false;
 
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (redisUrl && redisToken && increment) {
+  const redis = resolveUpstashRedis();
+  if (redis) {
     try {
-      const res = await fetchWithTimeout(
-        `${redisUrl.replace(/\/+$/, '')}/pipeline`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${redisToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify([
-            ['INCR', cleanKey],
-            ['EXPIRE', cleanKey, windowSec, 'NX'],
-            ['TTL', cleanKey]
-          ])
-        },
-        2000
-      );
-      if (res.ok) {
-        const data: any = await res.json();
-        const hits = Number(data?.[0]?.result || 1);
-        const ttl = Math.max(1, Number(data?.[2]?.result || windowSec));
-        if (hits > params.maxHits) {
-          return { allowed: false, remaining: 0, retryAfterSeconds: ttl };
+      const { url: base, token: redisToken } = redis;
+      if (!increment) {
+        const res = await fetchWithTimeout(
+          `${base}/get/${encodeURIComponent(cleanKey)}`,
+          { headers: { Authorization: `Bearer ${redisToken}` } },
+          2000
+        );
+        if (res.ok) {
+          const data: any = await res.json();
+          const hits = Number(data?.result || 0);
+          return {
+            allowed: hits < params.maxHits,
+            remaining: Math.max(0, params.maxHits - hits),
+            retryAfterSeconds: hits >= params.maxHits ? windowSec : 0
+          };
         }
-        return { allowed: true, remaining: Math.max(0, params.maxHits - hits), retryAfterSeconds: 0 };
+      } else {
+        const res = await fetchWithTimeout(
+          `${base}/pipeline`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${redisToken}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify([
+              ['INCR', cleanKey],
+              ['EXPIRE', cleanKey, windowSec, 'NX'],
+              ['TTL', cleanKey]
+            ])
+          },
+          2000
+        );
+        if (res.ok) {
+          const data: any = await res.json();
+          const hits = Number(data?.[0]?.result || 1);
+          const ttl = Math.max(1, Number(data?.[2]?.result || windowSec));
+          if (hits > params.maxHits) {
+            return { allowed: false, remaining: 0, retryAfterSeconds: ttl };
+          }
+          return { allowed: true, remaining: Math.max(0, params.maxHits - hits), retryAfterSeconds: 0 };
+        }
       }
     } catch {}
   }
@@ -148,6 +169,14 @@ export async function checkRateLimit(
 
 export async function clearRateLimit(sql: any, key: string): Promise<void> {
   const cleanKey = `rl:${String(key).slice(0, 180)}`;
+  const redis = resolveUpstashRedis();
+  if (redis) {
+    await fetchWithTimeout(
+      `${redis.url}/del/${encodeURIComponent(cleanKey)}`,
+      { method: 'POST', headers: { Authorization: `Bearer ${redis.token}` } },
+      1500
+    ).catch(() => {});
+  }
   if (typeof sql !== 'function') return;
   await sql`DELETE FROM security_rate_limits WHERE rate_key = ${cleanKey};`.catch(() => {});
 }

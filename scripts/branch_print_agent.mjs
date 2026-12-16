@@ -539,18 +539,42 @@ function acquireSingleInstanceLock(replaceExisting) {
 }
 
 async function loadOrPromptConfig() {
+  const envPushUrl = (process.env.JOE_PUSH_URL || process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').trim().replace(/\/+$/, '');
+  const envPushToken = (
+    process.env.JOE_PUSH_TOKEN ||
+    process.env.UPSTASH_REDIS_REST_READONLY_TOKEN ||
+    process.env.KV_REST_API_READ_ONLY_TOKEN ||
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    process.env.KV_REST_API_TOKEN ||
+    ''
+  ).trim();
   const fromEnv = {
     storeUrl: process.env.JOE_STORE_URL?.trim() || '',
     token: process.env.JOE_PRINT_TOKEN?.trim() || '',
     printerName: process.env.JOE_PRINTER_NAME?.trim() || '',
-    pollMs: Number(process.env.JOE_POLL_MS || 4000),
+    pollMs: Number(process.env.JOE_POLL_MS || 15000),
+    pushUrl: envPushUrl || undefined,
+    pushToken: envPushToken || undefined,
+    pushChannel: (process.env.JOE_PUSH_CHANNEL || '').trim() || undefined,
+    pushDirtyKey: (process.env.JOE_PUSH_DIRTY_KEY || '').trim() || undefined,
+    pushMode: (process.env.JOE_PUSH_MODE || '').trim() || undefined,
   };
   if (fromEnv.storeUrl && fromEnv.token) return fromEnv;
 
   if (fs.existsSync(CONFIG_PATH)) {
     try {
       const saved = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-      if (saved?.storeUrl && saved?.token) return { ...saved, pollMs: saved.pollMs || 4000 };
+      if (saved?.storeUrl && saved?.token) {
+        return {
+          ...saved,
+          pollMs: saved.pollMs || 15000,
+          pushUrl: saved.pushUrl || fromEnv.pushUrl,
+          pushToken: saved.pushToken || fromEnv.pushToken,
+          pushChannel: saved.pushChannel || fromEnv.pushChannel,
+          pushDirtyKey: saved.pushDirtyKey || fromEnv.pushDirtyKey,
+          pushMode: saved.pushMode || fromEnv.pushMode,
+        };
+      }
     } catch {}
   }
 
@@ -561,7 +585,7 @@ async function loadOrPromptConfig() {
   const printerName = (await rl.question('3) اسم الطابعة في ويندوز (اتركه فارغاً لاستخدام الافتراضية): ')).trim();
   rl.close();
 
-  const cfg = { storeUrl, token, printerName, pollMs: 4000 };
+  const cfg = { storeUrl, token, printerName, pollMs: 15000 };
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2), 'utf8');
   console.log(`تم حفظ الإعدادات في ${CONFIG_PATH}\n`);
   return cfg;
@@ -580,6 +604,163 @@ async function callStore(storeUrl, token, method, args) {
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
   return json.result;
+}
+
+function normalizePushTarget(src) {
+  if (!src || !src.url) return null;
+  const token = String(src.token || '').trim();
+  return {
+    mode: src.mode || (token ? 'upstash_sse' : 'sse'),
+    url: String(src.url).trim().replace(/\/+$/, ''),
+    token,
+    channel: String(src.channel || 'joe:print_orders').trim(),
+    dirtyKey: String(src.dirtyKey || 'joe:print_dirty').trim(),
+  };
+}
+
+function resolvePushConfig(cfg, serverPush) {
+  return (
+    normalizePushTarget(serverPush) ||
+    normalizePushTarget(
+      cfg?.pushUrl
+        ? {
+            mode: cfg.pushMode,
+            url: cfg.pushUrl,
+            token: cfg.pushToken,
+            channel: cfg.pushChannel,
+            dirtyKey: cfg.pushDirtyKey,
+          }
+        : null
+    )
+  );
+}
+
+async function checkUpstashDirtyKey(push) {
+  if (!push || push.mode !== 'upstash_sse' || !push.url || !push.token || !push.dirtyKey) {
+    return false;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(`${push.url}/get/${encodeURIComponent(push.dirtyKey)}`, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${push.token}` },
+    });
+    if (!res.ok) return true;
+    const json = await res.json().catch(() => null);
+    return json?.result !== null && json?.result !== undefined;
+  } catch {
+    return true;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function drainPendingPrintOrders(cfg, logoDataUri, state) {
+  if (state.draining) {
+    state.rerunRequested = true;
+    return;
+  }
+  state.draining = true;
+  try {
+    let pass = 0;
+    do {
+      state.rerunRequested = false;
+      pass += 1;
+      const data = await callStore(cfg.storeUrl, cfg.token, 'getPendingPrintOrders', [10]);
+      if (data?.push && data.push.url) {
+        state.serverPush = data.push;
+      }
+      if (data?.settings && Object.keys(data.settings).length > 0) {
+        state.lastSettings = { ...state.lastSettings, ...data.settings };
+      }
+      const settings = state.lastSettings;
+      const orders = Array.isArray(data?.orders) ? data.orders : [];
+      const enabled = Boolean(settings?.print_settings?.auto_print_enabled);
+
+      let printedThisPass = 0;
+      if (enabled && orders.length > 0) {
+        const printer = cfg.printerName || settings?.print_settings?.printer_name || '';
+        for (const order of orders) {
+          if (state.printedIds.has(order.id)) continue;
+          console.log(`[${new Date().toLocaleTimeString()}] Printing order #${order.order_number} -> ${printer || 'Default'}...`);
+          printOrderSilentlyOnWindows(order, settings, logoDataUri, printer);
+          state.printedIds.add(order.id);
+          printedThisPass += 1;
+          await callStore(cfg.storeUrl, cfg.token, 'markOrderPrinted', [order.id, 'printed']);
+          console.log(`[${new Date().toLocaleTimeString()}] Printed & marked #${order.order_number}`);
+        }
+      }
+      if (!enabled || printedThisPass === 0) {
+        if (!state.rerunRequested) break;
+      }
+    } while (pass < 5);
+  } finally {
+    state.draining = false;
+  }
+}
+
+async function waitForPushSignal(push, onSignal) {
+  const controller = new AbortController();
+  const IDLE_WATCHDOG_MS = 180_000;
+  let watchdogReason = '';
+  let idleTimer;
+  const bumpWatchdog = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      watchdogReason = 'idle_watchdog';
+      controller.abort();
+    }, IDLE_WATCHDOG_MS);
+  };
+  bumpWatchdog();
+
+  try {
+    const isUpstash = push.mode === 'upstash_sse';
+    const streamUrl = isUpstash
+      ? `${push.url}/subscribe/${encodeURIComponent(push.channel)}`
+      : push.url;
+    const headers = { Accept: 'text/event-stream' };
+    if (push.token) headers.Authorization = `Bearer ${push.token}`;
+
+    const res = await fetch(streamUrl, {
+      method: isUpstash ? 'POST' : 'GET',
+      headers,
+      signal: controller.signal,
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(`Push SSE HTTP ${res.status}`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bumpWatchdog();
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith(':') || trimmed.startsWith('event:')) continue;
+        if (trimmed.startsWith('data:')) {
+          const payload = trimmed.slice(5).trim();
+          if (!payload || payload.startsWith('subscribe,')) continue;
+          await onSignal();
+        }
+      }
+    }
+    return { reason: 'eof' };
+  } catch (err) {
+    if (watchdogReason === 'idle_watchdog') {
+      return { reason: 'idle_watchdog' };
+    }
+    throw err;
+  } finally {
+    clearTimeout(idleTimer);
+  }
 }
 
 async function main() {
@@ -604,7 +785,14 @@ async function main() {
 
   if (isTest) {
     const data = await callStore(cfg.storeUrl, cfg.token, 'getPendingPrintOrders', [1]);
-    const settings = data?.settings || {};
+    let settings = data?.settings || {};
+    if (!settings.store_name) {
+      try {
+        const pubRes = await fetch(`${cfg.storeUrl.replace(/\/+$/, '')}/api/store?method=getStoreSettings`);
+        const pubJson = await pubRes.json().catch(() => null);
+        if (pubJson?.result) settings = { ...pubJson.result, ...settings };
+      } catch {}
+    }
     const sample = {
       order_number: 'JOE-TEST-PRINT',
       invoice_number: 'INV-JOE-TEST',
@@ -628,29 +816,58 @@ async function main() {
     return;
   }
 
-  const printedIds = new Set();
-  while (true) {
-    try {
-      const data = await callStore(cfg.storeUrl, cfg.token, 'getPendingPrintOrders', [10]);
-      const settings = data?.settings || {};
-      const orders = Array.isArray(data?.orders) ? data.orders : [];
-      const enabled = Boolean(settings?.print_settings?.auto_print_enabled);
+  const state = {
+    printedIds: new Set(),
+    lastSettings: {},
+    serverPush: null,
+    draining: false,
+    rerunRequested: false,
+  };
 
-      if (enabled && orders.length > 0) {
-        const printer = cfg.printerName || settings?.print_settings?.printer_name || '';
-        for (const order of orders) {
-          if (printedIds.has(order.id)) continue;
-          console.log(`[${new Date().toLocaleTimeString()}] Printing order #${order.order_number} -> ${printer || 'Default'}...`);
-          printOrderSilentlyOnWindows(order, settings, logoDataUri, printer);
-          printedIds.add(order.id);
-          await callStore(cfg.storeUrl, cfg.token, 'markOrderPrinted', [order.id, 'printed']);
-          console.log(`[${new Date().toLocaleTimeString()}] Printed & marked #${order.order_number}`);
-        }
+  try {
+    await drainPendingPrintOrders(cfg, logoDataUri, state);
+  } catch (err) {
+    console.error(`[${new Date().toLocaleTimeString()}] Initial print sync warning:`, err.message || err);
+  }
+
+  let pushAnnounced = '';
+  let pushFailures = 0;
+
+  while (true) {
+    const push = resolvePushConfig(cfg, state.serverPush);
+    if (push) {
+      const signature = `${push.mode}:${push.url}:${push.channel}`;
+      if (pushAnnounced !== signature) {
+        pushAnnounced = signature;
+        console.log(`Push Trigger Active (${push.mode} -> "${push.channel}"): zero idle Neon/Vercel polling.`);
       }
+      try {
+        if (push.mode === 'upstash_sse' && push.dirtyKey) {
+          const dirty = await checkUpstashDirtyKey(push);
+          if (dirty) {
+            await drainPendingPrintOrders(cfg, logoDataUri, state);
+          }
+        }
+        const result = await waitForPushSignal(push, () => drainPendingPrintOrders(cfg, logoDataUri, state));
+        pushFailures = 0;
+        if (result?.reason !== 'idle_watchdog') {
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      } catch (err) {
+        pushFailures += 1;
+        const backoffMs = Math.min(30_000, 3000 * pushFailures);
+        console.error(`[${new Date().toLocaleTimeString()}] Push stream warning:`, err.message || err);
+        await new Promise((r) => setTimeout(r, backoffMs));
+      }
+      continue;
+    }
+
+    await new Promise((r) => setTimeout(r, Math.max(4000, cfg.pollMs || 15000)));
+    try {
+      await drainPendingPrintOrders(cfg, logoDataUri, state);
     } catch (err) {
       console.error(`[${new Date().toLocaleTimeString()}] Print loop warning:`, err.message || err);
     }
-    await new Promise((r) => setTimeout(r, Math.max(2500, cfg.pollMs || 4000)));
   }
 }
 

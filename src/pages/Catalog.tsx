@@ -47,6 +47,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
     wishlist,
     isCatalogLoading,
     isCatalogReadyForReports,
+    isCatalogError,
     isOfflineCatalog,
     selectedCategory,
     setSelectedCategory,
@@ -351,7 +352,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
   return (
     <div ref={catalogRoot} className="joe-catalog joe-container space-y-6">
       <AnimateStorefront root={catalogRoot} motionKey={`${language}-${mode}`} />
-      {!isCatalogLoading && !isCatalogReadyForReports && !isOfflineCatalog && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">تعذر تحديث الكتالوج الحالي. المعروض نسخة محلية مؤقتة؛ حدّث الصفحة بعد التأكد من الاتصال للحصول على أحدث المنتجات والأسعار.</p>}
+      {(isCatalogError ?? (!isCatalogLoading && !isCatalogReadyForReports && !isOfflineCatalog)) && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">تعذر تحديث الكتالوج الحالي. المعروض نسخة محلية مؤقتة؛ حدّث الصفحة بعد التأكد من الاتصال للحصول على أحدث المنتجات والأسعار.</p>}
       {/* Header and Controls */}
       <div className="joe-catalog-intro flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200">
         <div>

@@ -39,15 +39,19 @@ import {
   presignMediaPutUrl,
   resolveMediaConfig
 } from '../lib/mediaStorage.js';
+import {
+  clearPrintDirtySignal,
+  getPrintPushClientConfig,
+  notifyPrintQueueChanged
+} from '../server/printPush.js';
 
 const fail = (status: number, message: string, code?: string) => Object.assign(new Error(message), {status, code});
 const forbidden = () => fail(403,'هذا الإجراء غير متاح ضمن صلاحيات حسابك.');
 const hasAny = (user: any, sections: string[]) => sections.some(section=>canAccessSection(user,section));
-const productSections=['products','scraped_catalog','inventory','quality','stocktake','reorder','labels','suppliers'];
+const productSections=['products','inventory','quality','stocktake','reorder','labels','suppliers'];
 const orderSections=['overview','analytics','orders','crm'];
 const policies: Record<string,string[]> = {
   toggleProductVisibility:['products'],updateProduct:['products'],deleteProduct:['products'],bulkInsertProducts:['products'],
-  getScrapedProducts:['scraped_catalog','products'],bulkUpsertScrapedProducts:['scraped_catalog','products'],refreshScrapedStoreMatches:['scraped_catalog','products'],approveScrapedProduct:['scraped_catalog','products'],syncScrapedToExistingProduct:['scraped_catalog','products'],updateScrapedProductStatus:['scraped_catalog','products'],
   getAllUsers:['users'],getUserInsights:['users'],getGuestVisitors:['users','crm','guests'],getGuestInsights:['users','crm','guests'],
   getActiveCarts:['crm'],updateOrderState:['orders'],
   getCoverOverrides:['covers'],saveCoverOverride:['covers'],addCoverEntry:['covers'],getCoverAdditions:['covers'],
@@ -98,10 +102,39 @@ function safeTokenMatches(a: string, b: string): boolean {
   if (b1.length !== b2.length) return false;
   return timingSafeEqual(b1, b2);
 }
-function safeProduct(product: any, privileged: boolean) {
+const PRINT_AUTH_CACHE_TTL_MS = 60_000;
+let printAuthCache: { value: any; expiresAt: number } | null = null;
+
+async function loadPrintAuthSettings(store: any, bypassCache = false) {
+  if (!bypassCache && printAuthCache && Date.now() < printAuthCache.expiresAt) {
+    return printAuthCache.value;
+  }
+  const value = typeof store.getPrintStationSettings === 'function'
+    ? (await store.getPrintStationSettings().catch(() => null)) || {}
+    : typeof store.getStoreSettings === 'function'
+      ? (await store.getStoreSettings().catch(() => null)) || {}
+      : {};
+  if (!bypassCache && value && Object.keys(value).length > 0) {
+    printAuthCache = { value, expiresAt: Date.now() + PRINT_AUTH_CACHE_TTL_MS };
+  }
+  return value;
+}
+
+function safeProduct(product: any, privileged: boolean, summary = false) {
+  if (!product || typeof product !== 'object') return product;
   if (privileged) return product;
   const p={...product};
-  for (const key of ['cost_price','source_row','source_name','source_item_code','raw_source_stock']) delete p[key];
+  for (const key of ['cost_price','source_row','source_name','source_item_code','raw_source_stock','recorded_images']) delete p[key];
+  if (summary) {
+    for (const key of ['feature_banners', 'customer_reviews', 'data_sources', 'about_item']) delete p[key];
+    if (Array.isArray(p.images) && p.id) {
+      p.images = p.images.map((img: any, idx: number) =>
+        typeof img === 'string' && img.startsWith('data:image/') && img.length > 2048
+          ? `/api/og-product?kind=img&id=${encodeURIComponent(p.id)}&idx=${idx}`
+          : img
+      );
+    }
+  }
   return p;
 }
 
@@ -376,17 +409,34 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     return {success:true,user:publicUser(rows[0])};
   }
   if(method==='getPendingPrintOrders' || method==='markOrderPrinted') {
-    const rawSettings = store.getStoreSettings ? (await store.getStoreSettings().catch(() => null)) || {} : {};
+    const rawSettings = await loadPrintAuthSettings(store, Boolean(deps));
     const headerToken = String(req?.headers?.['x-print-token'] || '').trim();
     const expectedToken = String(rawSettings?.print_settings?.print_station_token || '').trim();
     const tokenOk = safeTokenMatches(headerToken, expectedToken);
     const adminOk = hasAny(user, ['orders', 'fulfillment', 'settings']);
     if (!tokenOk && !adminOk) throw forbidden();
     if (method === 'getPendingPrintOrders') {
-      if (typeof store.getPendingPrintOrders !== 'function') return { orders: [], settings: safeSettings(rawSettings) };
+      const cleanedSettings = safeSettings(rawSettings);
+      const pushConfig = !deps ? getPrintPushClientConfig() : null;
+      if (typeof store.getPendingPrintOrders !== 'function') {
+        return {
+          orders: [],
+          settings: { print_settings: cleanedSettings?.print_settings || {} },
+          ...(pushConfig ? { push: pushConfig } : {})
+        };
+      }
       const limit = Math.max(1, Math.min(50, Number(args[0]) || 20));
       const orders = await store.getPendingPrintOrders(limit);
-      return { orders, settings: safeSettings(rawSettings) };
+      if (!deps && orders.length === 0) {
+        void clearPrintDirtySignal();
+      }
+      return {
+        orders,
+        settings: orders.length > 0
+          ? cleanedSettings
+          : { print_settings: cleanedSettings?.print_settings || {} },
+        ...(pushConfig ? { push: pushConfig } : {})
+      };
     }
     if (typeof store.markOrderPrinted !== 'function') return { success: false };
     const status = args[1] === 'skipped' ? 'skipped' : 'printed';
@@ -478,7 +528,8 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         await store.updateStoreSettings({ ...current, print_settings: ps }).catch(() => {});
       }
     }
-    return { print_settings: ps };
+    const pushConfig = !deps ? getPrintPushClientConfig() : null;
+    return { print_settings: ps, ...(pushConfig ? { push: pushConfig } : {}) };
   }
   if(method==='regeneratePrintStationToken') {
     const current = store.getStoreSettings ? (await store.getStoreSettings().catch(() => null)) || {} : {};
@@ -486,6 +537,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const ps = { ...(current.print_settings || {}), print_station_token: nextToken };
     if (store.updateStoreSettings) {
       await store.updateStoreSettings({ ...current, print_settings: ps });
+      printAuthCache = null;
     }
     if (!deps && user) {
       await logAudit({ actorId: user.id, actorName: user.name, action: 'PRINT_TOKEN_REGENERATED', entity: 'settings', entityId: 'main' });
@@ -533,9 +585,17 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       }
     }
     params.includeHidden=privileged&&params.includeHidden===true;
+    params.summary=Boolean(!params.includeHidden && params.summary === true);
     params.limit=Math.max(1,Math.min(300,Number(params.limit)||50));params.offset=Math.max(0,Number(params.offset)||0);
     const result=await store.getProducts(params);
-    return {...result,products:result.products.map((p:any)=>safeProduct(p,privileged))};
+    return {...result,products:result.products.map((p:any)=>safeProduct(p,privileged,params.summary))};
+  }
+  if(method==='getProductById') {
+    const privileged=hasAny(user,productSections);
+    const productId=String(args[0]||'').trim();
+    if(!productId || typeof store.getProductById!=='function') return null;
+    const item=await store.getProductById(productId, privileged);
+    return item ? safeProduct(item, privileged, false) : null;
   }
   if(method==='getOrders') {
     if(hasAny(user,orderSections)) return store.getOrders();
@@ -611,6 +671,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       delete incoming.payment_gateway_public;
       delete incoming.has_print_station_token;
     } catch {}
+    printAuthCache = null;
     return store.updateStoreSettings ? store.updateStoreSettings(incoming) : {success:true};
   }
   if(method==='getAllUsers') {
@@ -1219,6 +1280,14 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         new Promise(resolve => setTimeout(resolve, 2000))
       ]).catch(() => {});
     }
+    const pushNotify = deps?.notifyPrintQueueChanged || (!deps ? notifyPrintQueueChanged : null);
+    if (pushNotify) {
+      await pushNotify({
+        event: 'new_order',
+        orderId: safeOrderId,
+        orderNumber: safeOrderNumber
+      }).catch(() => {});
+    }
     return {
       success: true,
       id: safeOrderId,
@@ -1366,64 +1435,52 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     }
     if(method==='escalateSupportTicket')args[2]=actor;
     if(method==='closeSupportTicket')args[1]=actor;
-    if(method==='approveScrapedProduct') {
-      const scrapedId = String(args[0] || '').trim();
-      const payload = args[1] && typeof args[1] === 'object' ? { ...args[1] } : null;
-      if(!scrapedId || !payload) throw fail(400,'بيانات الاعتماد غير مكتملة.');
-      const price = Number(payload.price);
-      const isActive = payload.is_active !== false;
-      if(!Number.isFinite(price) || price < 0 || (isActive && price <= 0)) {
-        throw fail(400,'أدخل سعر بيع صحيحًا أكبر من صفر لتفعيل المنتج.');
-      }
-      if(Array.isArray(payload.images)) {
-        payload.images = payload.images
-          .map((img: unknown) => {
-            if (typeof img !== 'string') return undefined;
-            const trimmed = img.trim();
-            if (trimmed.startsWith('/product-images/') && !trimmed.includes('..')) return trimmed;
-            return sanitizeUploadedImage(trimmed);
-          })
-          .filter((img: unknown): img is string => typeof img === 'string' && img.length > 0);
-      }
-      args[0] = scrapedId;
-      args[1] = payload;
-      args[2] = actor;
-    }
-    if(method==='syncScrapedToExistingProduct') {
-      const scrapedId = String(args[0] || '').trim();
-      const targetId = String(args[1] || '').trim();
-      if(!scrapedId || !targetId) throw fail(400,'حدد المنتج المسحوب والمنتج المستهدف.');
-      args[0] = scrapedId;
-      args[1] = targetId;
-      args[2] = args[2] && typeof args[2] === 'object' ? args[2] : {};
-      args[3] = actor;
-    }
-    if(method==='updateScrapedProductStatus') {
-      const scrapedId = String(args[0] || '').trim();
-      const status = String(args[1] || '').trim();
-      if(!scrapedId || !['pending','ignored','already_in_store'].includes(status)) throw fail(400,'الحالة غير صالحة.');
-      args[0] = scrapedId;
-      args[1] = status;
-      args[2] = actor;
-    }
     if(['getAuditLog','getAllRefusals','getWishlistGap'].includes(method))args[0]=Math.max(1,Math.min(200,Number(args[0])||50));
-    return store[method](...args);
+    if(method==='getPersonalizedRecommendations') {
+      const rec = await store[method](...args);
+      if (rec && Array.isArray(rec.recommendedProducts)) {
+        const privileged = hasAny(user, productSections);
+        return { ...rec, recommendedProducts: rec.recommendedProducts.map((p: any) => safeProduct(p, privileged, !privileged)) };
+      }
+      return rec;
+    }
+    const result = await store[method](...args);
+    const pushNotify = deps?.notifyPrintQueueChanged || (!deps ? notifyPrintQueueChanged : null);
+    if (
+      pushNotify &&
+      (method === 'requeueOrderPrint' ||
+        (method === 'updateOrderStatus' && ['confirmed', 'processing', 'shipped'].includes(String(args[1] || '')))) &&
+      result &&
+      result.success !== false
+    ) {
+      await pushNotify({
+        event: method === 'requeueOrderPrint' ? 'requeue_print' : 'status_printable',
+        orderId: typeof args[0] === 'string' ? args[0] : undefined,
+        orderNumber: result?.order_number
+      }).catch(() => {});
+    }
+    return result;
   }
   throw fail(400,'الإجراء غير مدعوم.');
 }
-const PUBLIC_GET_METHODS = new Set(['getProducts', 'getStoreSettings']);
-const PUBLIC_CACHE_HEADER = 'public, max-age=0, s-maxage=30, stale-while-revalidate=120';
+const PUBLIC_GET_METHODS = new Set(['getProducts', 'getProductById', 'getStoreSettings']);
+const PUBLIC_CACHE_HEADER = 'public, max-age=30, s-maxage=300, stale-while-revalidate=1200';
 
 function parsePublicGetRequest(rawUrl: string) {
   const url = new URL(rawUrl || '/api/store', 'http://localhost');
   const method = url.searchParams.get('method') || '';
   if (!PUBLIC_GET_METHODS.has(method)) return null;
   if (method === 'getStoreSettings') return { method, args: [] as any[] };
+  if (method === 'getProductById') {
+    const id = url.searchParams.get('id') || '';
+    return id ? { method, args: [id] } : null;
+  }
   const params: Record<string, any> = { includeHidden: false };
   const limitRaw = url.searchParams.get('limit');
   const offsetRaw = url.searchParams.get('offset');
   const category = url.searchParams.get('category');
   const search = url.searchParams.get('search');
+  const summary = url.searchParams.get('summary');
   if (limitRaw !== null && limitRaw !== '') {
     const limitNum = Number(limitRaw);
     if (Number.isFinite(limitNum)) params.limit = limitNum;
@@ -1434,6 +1491,7 @@ function parsePublicGetRequest(rawUrl: string) {
   }
   if (category) params.category = category;
   if (search) params.search = search;
+  if (summary === '1' || summary === 'true') params.summary = true;
   return { method, args: [params] };
 }
 
@@ -1487,7 +1545,9 @@ export default async function handler(req:any,res:any,deps?:any) {
       if (elapsed > 2000) console.warn(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', event: 'slow_get', method: parsed.method, elapsedMs: elapsed }));
       const cacheable=parsed.method==='getProducts'
         ? Boolean(result&&typeof result.total==='number'&&result.total>0)
-        : Boolean(result&&typeof result==='object');
+        : parsed.method==='getProductById'
+          ? Boolean(result&&typeof result==='object'&&result.id)
+          : Boolean(result&&typeof result==='object');
       if(cacheable) res.setHeader('Cache-Control',PUBLIC_CACHE_HEADER);
       return res.status(200).json({result:result??null});
     } catch(error:any) {

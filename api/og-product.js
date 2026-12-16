@@ -8,6 +8,12 @@ import {
   classifyIncomingBot,
   isAllowedCatalogFeedCrawler
 } from '../lib/botShield.js';
+import {
+  escapeHtml,
+  resolveSafeOrigin,
+  safeJsonForHtmlScript,
+  sanitizeExternalHttpUrl
+} from '../lib/security.js';
 
 // Instant in-memory fallback for key products to ensure 0ms latency and high reliability
 const FALLBACK_PRODUCTS = {
@@ -28,14 +34,10 @@ const FALLBACK_PRODUCTS = {
   }
 };
 
-function escapeHtml(str) {
-  if (!str) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+function sanitizeOgImageUrl(rawImage, baseUrl) {
+  const safe = sanitizeExternalHttpUrl(rawImage, true);
+  if (!safe) return `${baseUrl}/logo-og.jpg`;
+  return safe.startsWith('http') ? safe : `${baseUrl}${safe.startsWith('/') ? '' : '/'}${safe}`;
 }
 
 export default async function handler(req, res) {
@@ -69,14 +71,39 @@ export default async function handler(req, res) {
     }
     return handleMetaFeed(req, res);
   }
+  if (kind === 'img') {
+    const imgProdId = String(req.query?.id || reqUrl.searchParams.get('id') || '').trim();
+    const imgIdx = Math.max(0, Math.min(20, Number.parseInt(String(req.query?.idx ?? reqUrl.searchParams.get('idx') ?? '0'), 10) || 0));
+    const DB_URL_IMG = process.env.DATABASE_URL || process.env.VITE_DATABASE_URL || '';
+    if (!imgProdId || !DB_URL_IMG) {
+      return res.redirect(302, '/product-placeholder.svg');
+    }
+    try {
+      const sqlImg = neon(DB_URL_IMG);
+      const rows = await sqlImg`SELECT images FROM products WHERE id = ${imgProdId} AND is_active = true LIMIT 1`;
+      const imgs = Array.isArray(rows?.[0]?.images) ? rows[0].images : [];
+      const chosen = String(imgs[imgIdx] || imgs[0] || '').trim();
+      const b64Match = chosen.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif|avif));base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (b64Match) {
+        const mime = b64Match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : b64Match[1].toLowerCase();
+        const buf = Buffer.from(b64Match[2].replace(/\s+/g, ''), 'base64');
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        return res.status(200).send(buf);
+      }
+      if (/^https?:\/\//i.test(chosen) || (chosen.startsWith('/') && !chosen.startsWith('//'))) {
+        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+        return res.redirect(302, chosen);
+      }
+    } catch {}
+    return res.redirect(302, '/product-placeholder.svg');
+  }
 
   const { id } = req.query || {};
   const productId = (id || reqUrl.searchParams.get('id') || '').trim();
 
-  // Determine host and protocol
-  const host = req.headers['x-forwarded-host'] || req.headers['host'] || 'www.joestore-eg.com';
-  const proto = req.headers['x-forwarded-proto'] || 'https';
-  const baseUrl = `${proto}://${host}`;
+  // Resolve canonical origin safely to prevent Host Header Injection & Web Cache Poisoning
+  const baseUrl = resolveSafeOrigin(req);
   const canonicalUrl = `${baseUrl}/product/${encodeURIComponent(productId)}`;
 
   // Default product lookup
@@ -114,6 +141,8 @@ export default async function handler(req, res) {
     const defaultTitle = 'متجر جو ستور | JOE Store - المنصورة';
     const defaultDesc = 'متجر جو ستور بالمنصورة: أحدث الهواتف الذكية والإكسسوارات الأصلية، شواحن وسماعات معتمدة بأفضل سعر وضمان حقيقي.';
     const defaultImage = `${baseUrl}/logo-og.jpg`;
+    const safeBaseUrl = escapeHtml(baseUrl);
+    const safeDefaultImage = escapeHtml(defaultImage);
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
@@ -127,18 +156,18 @@ export default async function handler(req, res) {
   <meta property="og:site_name" content="JOE Store | متجر جو ستور">
   <meta property="og:title" content="${escapeHtml(defaultTitle)}">
   <meta property="og:description" content="${escapeHtml(defaultDesc)}">
-  <meta property="og:image" content="${defaultImage}">
-  <meta property="og:image:secure_url" content="${defaultImage}">
+  <meta property="og:image" content="${safeDefaultImage}">
+  <meta property="og:image:secure_url" content="${safeDefaultImage}">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:url" content="${baseUrl}/">
+  <meta property="og:url" content="${safeBaseUrl}/">
   <meta name="twitter:card" content="summary_large_image">
-  <meta http-equiv="refresh" content="0;url=${baseUrl}/">
+  <meta http-equiv="refresh" content="0;url=${safeBaseUrl}/">
 </head>
 <body>
   <h1>متجر جو ستور</h1>
-  <p><a href="${baseUrl}/">اضغط هنا لزيارة متجر جو ستور</a></p>
+  <p><a href="${safeBaseUrl}/">اضغط هنا لزيارة متجر جو ستور</a></p>
 </body>
 </html>`);
   }
@@ -167,15 +196,40 @@ export default async function handler(req, res) {
     rawImage = '/logo-og.jpg';
   }
 
-  const imageUrl = rawImage.startsWith('http')
-    ? rawImage
-    : `${baseUrl}${rawImage.startsWith('/') ? '' : '/'}${rawImage}`;
-
+  const imageUrl = sanitizeOgImageUrl(rawImage, baseUrl);
   const imageType = imageUrl.endsWith('.png') ? 'image/png' : 'image/jpeg';
+  const safeImageUrl = escapeHtml(imageUrl);
+  const safeCanonicalUrl = escapeHtml(canonicalUrl);
+  const safePrice = Number.isFinite(Number(product.price)) ? Number(product.price) : 0;
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   // Cache response for 1 hour on Vercel CDN Edge nodes
   res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+
+  const jsonLdPayload = {
+    '@context': 'https://schema.org/',
+    '@type': 'Product',
+    name: product.name_ar,
+    image: [imageUrl],
+    description: desc,
+    sku: product.sku || product.id,
+    brand: {
+      '@type': 'Brand',
+      name: product.brand || 'JOE Store'
+    },
+    offers: {
+      '@type': 'Offer',
+      url: canonicalUrl,
+      priceCurrency: 'EGP',
+      price: String(safePrice),
+      itemCondition: 'https://schema.org/NewCondition',
+      availability: 'https://schema.org/InStock',
+      seller: {
+        '@type': 'Organization',
+        name: 'JOE Store'
+      }
+    }
+  };
 
   const html = `<!doctype html>
 <html lang="ar" dir="rtl">
@@ -197,71 +251,48 @@ export default async function handler(req, res) {
   <meta property="og:site_name" content="JOE Store | متجر جو ستور">
   <meta property="og:title" content="${escapeHtml(title)}">
   <meta property="og:description" content="${escapeHtml(desc)}">
-  <meta property="og:image" content="${imageUrl}">
-  <meta property="og:image:secure_url" content="${imageUrl}">
+  <meta property="og:image" content="${safeImageUrl}">
+  <meta property="og:image:secure_url" content="${safeImageUrl}">
   <meta property="og:image:type" content="${imageType}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="${escapeHtml(product.name_ar)}">
-  <meta property="og:url" content="${canonicalUrl}">
+  <meta property="og:url" content="${safeCanonicalUrl}">
   <meta property="og:locale" content="ar_EG">
-  ${product.price ? `<meta property="product:price:amount" content="${product.price}">\n  <meta property="product:price:currency" content="EGP">` : ''}
+  ${safePrice > 0 ? `<meta property="product:price:amount" content="${safePrice}">\n  <meta property="product:price:currency" content="EGP">` : ''}
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@joestore">
   <meta name="twitter:title" content="${escapeHtml(title)}">
   <meta name="twitter:description" content="${escapeHtml(desc)}">
-  <meta name="twitter:image" content="${imageUrl}">
+  <meta name="twitter:image" content="${safeImageUrl}">
   <meta name="twitter:image:alt" content="${escapeHtml(product.name_ar)}">
 
   <!-- Canonical Link -->
-  <link rel="canonical" href="${canonicalUrl}">
+  <link rel="canonical" href="${safeCanonicalUrl}">
 
   <!-- Schema.org Product Structured Data -->
   <script type="application/ld+json">
-  {
-    "@context": "https://schema.org/",
-    "@type": "Product",
-    "name": ${JSON.stringify(product.name_ar)},
-    "image": [${JSON.stringify(imageUrl)}],
-    "description": ${JSON.stringify(desc)},
-    "sku": ${JSON.stringify(product.sku || product.id)},
-    "brand": {
-      "@type": "Brand",
-      "name": ${JSON.stringify(product.brand || 'JOE Store')}
-    },
-    "offers": {
-      "@type": "Offer",
-      "url": ${JSON.stringify(canonicalUrl)},
-      "priceCurrency": "EGP",
-      "price": ${JSON.stringify(String(product.price || 0))},
-      "itemCondition": "https://schema.org/NewCondition",
-      "availability": "https://schema.org/InStock",
-      "seller": {
-        "@type": "Organization",
-        "name": "JOE Store"
-      }
-    }
-  }
+  ${safeJsonForHtmlScript(jsonLdPayload)}
   </script>
 
   <!-- Redirect regular visitors smoothly to the SPA view -->
-  <meta http-equiv="refresh" content="0;url=${canonicalUrl}">
+  <meta http-equiv="refresh" content="0;url=${safeCanonicalUrl}">
   <script>
     if (!navigator.userAgent.match(/bot|spider|crawl|whatsapp|facebook|twitter|telegram/i)) {
-      window.location.replace(${JSON.stringify(canonicalUrl)});
+      window.location.replace(${safeJsonForHtmlScript(canonicalUrl)});
     }
   </script>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 20px; direction: rtl; text-align: center;">
   <div style="max-width: 600px; margin: 40px auto; background: white; padding: 30px; border-radius: 24px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); border: 1px solid #e2e8f0;">
     <h1 style="font-size: 20px; margin-bottom: 12px; color: #0f172a;">${escapeHtml(product.name_ar)}</h1>
-    <p style="font-size: 18px; font-weight: bold; color: #b45309; margin: 8px 0;">${formattedPrice}</p>
+    <p style="font-size: 18px; font-weight: bold; color: #b45309; margin: 8px 0;">${escapeHtml(formattedPrice)}</p>
     <p style="font-size: 14px; color: #475569; line-height: 1.6;">${escapeHtml(desc)}</p>
-    <img src="${imageUrl}" alt="${escapeHtml(product.name_ar)}" style="max-width: 100%; height: auto; border-radius: 16px; margin: 20px 0; border: 1px solid #e2e8f0;" />
+    <img src="${safeImageUrl}" alt="${escapeHtml(product.name_ar)}" style="max-width: 100%; height: auto; border-radius: 16px; margin: 20px 0; border: 1px solid #e2e8f0;" />
     <div style="margin-top: 20px;">
-      <a href="${canonicalUrl}" style="display: inline-block; background: #f59e0b; color: #000; font-weight: bold; text-decoration: none; padding: 12px 28px; border-radius: 14px;">فتح المنتج في متجر جو ستور</a>
+      <a href="${safeCanonicalUrl}" style="display: inline-block; background: #f59e0b; color: #000; font-weight: bold; text-decoration: none; padding: 12px 28px; border-radius: 14px;">فتح المنتج في متجر جو ستور</a>
     </div>
   </div>
 </body>

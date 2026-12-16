@@ -1,15 +1,16 @@
 import { neon } from '@neondatabase/serverless';
+import { escapeCsvCell, resolveSafeOrigin } from '../lib/security.js';
 
 function toFullUrl(baseUrl, pathOrUrl) {
   const s = String(pathOrUrl || '').trim();
   if (!s) return '';
-  return s.startsWith('http') ? s : `${baseUrl}${s.startsWith('/') ? '' : '/'}${s}`;
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^(javascript|data|vbscript):/i.test(s)) return '';
+  return `${baseUrl}${s.startsWith('/') ? '' : '/'}${s}`;
 }
 
 function escCsv(val) {
-  const raw = String(val ?? '').replace(/\r?\n+/g, ' ').trim();
-  const guarded = /^[=+\-@\t]/.test(raw) ? `'${raw}` : raw;
-  return `"${guarded.replace(/"/g, '""')}"`;
+  return escapeCsvCell(val);
 }
 
 function escXml(val) {
@@ -22,9 +23,7 @@ function escXml(val) {
 }
 
 export async function handleSitemap(req, res, deps) {
-  const host = req.headers['x-forwarded-host'] || req.headers['host'] || 'www.joestore-eg.com';
-  const proto = req.headers['x-forwarded-proto'] || (/^(localhost|127\.0\.0\.1)(:|$)/i.test(host) ? 'http' : 'https');
-  const baseUrl = `${proto}://${host}`;
+  const baseUrl = resolveSafeOrigin(req);
 
   let products = deps?.products || [];
   if (!deps?.products && (process.env.DATABASE_URL || process.env.VITE_DATABASE_URL)) {
@@ -88,9 +87,7 @@ ${urls.join('\n')}
 }
 
 export async function handleMetaFeed(req, res, deps) {
-  const host = req.headers['x-forwarded-host'] || req.headers['host'] || 'www.joestore-eg.com';
-  const proto = req.headers['x-forwarded-proto'] || (/^(localhost|127\.0\.0\.1)(:|$)/i.test(host) ? 'http' : 'https');
-  const baseUrl = `${proto}://${host}`;
+  const baseUrl = resolveSafeOrigin(req);
 
   const urlObj = new URL(req.url || '/meta-feed', 'http://localhost');
   const format = String(urlObj.searchParams.get('format') || req.query?.format || 'csv').toLowerCase();
@@ -100,7 +97,17 @@ export async function handleMetaFeed(req, res, deps) {
     try {
       const sql = neon(process.env.DATABASE_URL || process.env.VITE_DATABASE_URL);
       products = await sql`
-        SELECT id, name_ar, name_en, brand, category, price, stock_quantity, is_preowned, images, specs
+        SELECT
+          id, name_ar, name_en, brand, category, price, stock_quantity, is_preowned, images,
+          specs->'__product_data'->>'description_ar' AS pd_desc_ar,
+          specs->'__product_data'->>'sku' AS pd_sku,
+          specs->'__product_data'->>'condition' AS pd_condition,
+          specs->>'description_ar' AS sp_desc_ar,
+          specs->>'model' AS sp_model,
+          specs->>'mpn' AS sp_mpn,
+          specs->>'gtin' AS sp_gtin,
+          specs->>'barcode' AS sp_barcode,
+          specs->>'ean' AS sp_ean
         FROM products
         WHERE is_active = true AND price > 0
         ORDER BY is_featured DESC, created_at DESC
@@ -114,15 +121,15 @@ export async function handleMetaFeed(req, res, deps) {
   const normalized = (products || []).map(p => {
     const specsObj = p.specs && typeof p.specs === 'object' ? p.specs : {};
     const details = specsObj.__product_data && typeof specsObj.__product_data === 'object' ? specsObj.__product_data : {};
-    const rawDesc = details.description_ar || specsObj.description_ar || `${p.name_ar} متوفر بضمان رسمي في متجر جو ستور بالمنصورة`;
+    const rawDesc = p.pd_desc_ar || p.sp_desc_ar || details.description_ar || specsObj.description_ar || `${p.name_ar} متوفر بضمان رسمي في متجر جو ستور بالمنصورة`;
     const imgs = (Array.isArray(p.images) && p.images.length ? p.images : ['/logo-og.jpg'])
       .map(src => toFullUrl(baseUrl, src))
       .filter(Boolean);
     const inStock = Number(p.stock_quantity ?? p.stock ?? 1) > 0;
-    const isPreowned = Boolean(p.is_preowned || details.condition === 'mint' || details.condition === 'used_good');
+    const isPreowned = Boolean(p.is_preowned || p.pd_condition === 'mint' || p.pd_condition === 'used_good' || details.condition === 'mint' || details.condition === 'used_good');
     const feedCondition = isPreowned ? 'used' : 'new';
-    const mpn = String(specsObj.model || specsObj.mpn || details.sku || p.sku || p.id || '').trim().slice(0, 70);
-    const gtin = String(specsObj.gtin || specsObj.barcode || specsObj.ean || '').replace(/\D/g, '').slice(0, 14);
+    const mpn = String(p.sp_model || p.sp_mpn || p.pd_sku || specsObj.model || specsObj.mpn || details.sku || p.sku || p.id || '').trim().slice(0, 70);
+    const gtin = String(p.sp_gtin || p.sp_barcode || p.sp_ean || specsObj.gtin || specsObj.barcode || specsObj.ean || '').replace(/\D/g, '').slice(0, 14);
     return {
       id: p.id,
       title: String(p.name_ar || p.name_en || p.id).slice(0, 150),

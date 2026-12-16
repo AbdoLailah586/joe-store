@@ -7,6 +7,13 @@ import { fileURLToPath } from 'node:url';
 import * as access from '../lib/access.js';
 import { passwordHash, passwordMatches } from '../lib/session.js';
 import * as totp from '../lib/totp.js';
+import {
+  PRINT_DIRTY_KEY,
+  PRINT_PUSH_CHANNEL,
+  clearPrintDirtySignal,
+  getPrintPushClientConfig,
+  notifyPrintQueueChanged
+} from '../server/printPush.js';
 
 const require = createRequire(import.meta.url);
 function compile(file, mocks = {}) {
@@ -153,4 +160,208 @@ test('client neonDb uses GET for public catalog/settings and POST when includeHi
   } finally {
     globalThis.fetch = prior;
   }
+});
+
+test('GET /api/store?method=getProducts&summary=1 strips heavy blobs and proxies oversized data URIs', async () => {
+  const bigDataUri = 'data:image/webp;base64,' + 'A'.repeat(3000);
+  const store = {
+    getProducts: async () => ({
+      total: 1,
+      products: [{
+        id: 'p-heavy',
+        price: 200,
+        cost_price: 120,
+        images: [bigDataUri, '/product-images/ok.webp'],
+        recorded_images: [bigDataUri],
+        feature_banners: [{ title: 'banner' }],
+        customer_reviews: [{ id: 'r1' }]
+      }]
+    })
+  };
+  const res = createRes();
+  await handler({
+    method: 'GET',
+    url: '/api/store?method=getProducts&limit=300&offset=0&summary=1',
+    headers: {}
+  }, res, { store, sql: async () => [] });
+
+  assert.equal(res.statusCode, 200);
+  const out = res.body.result.products[0];
+  assert.equal(out.cost_price, undefined);
+  assert.equal(out.recorded_images, undefined);
+  assert.equal(out.feature_banners, undefined);
+  assert.equal(out.customer_reviews, undefined);
+  assert.deepEqual(out.images, ['/api/og-product?kind=img&id=p-heavy&idx=0', '/product-images/ok.webp']);
+});
+
+test('GET /api/store?method=getProductById caches full public product and strips private fields', async () => {
+  const store = {
+    getProductById: async (id, includeHidden) => {
+      assert.equal(id, 'p1');
+      assert.equal(includeHidden, false);
+      return { id: 'p1', price: 350, cost_price: 200, recorded_images: ['/a.webp'], feature_banners: [{ title: 'Pro' }] };
+    }
+  };
+  const res = createRes();
+  await handler({
+    method: 'GET',
+    url: '/api/store?method=getProductById&id=p1',
+    headers: {}
+  }, res, { store, sql: async () => [] });
+
+  assert.equal(res.statusCode, 200);
+  assert.match(res.headers['cache-control'], /s-maxage=30/);
+  assert.equal(res.body.result.cost_price, undefined);
+  assert.equal(res.body.result.recorded_images, undefined);
+  assert.equal(res.body.result.feature_banners[0].title, 'Pro');
+});
+
+test('client neonDb.getAllProducts emits onFirstPage immediately before remaining pages complete', async () => {
+  const prior = globalThis.fetch;
+  let firstBatchSeen = null;
+  globalThis.fetch = async (url) => {
+    const u = new URL(url, 'https://store.test');
+    const off = Number(u.searchParams.get('offset') || 0);
+    if (off === 0) {
+      return { ok: true, json: async () => ({ result: { total: 301, products: Array.from({ length: 300 }, (_, i) => ({ id: `p-${i}` })) } }) };
+    }
+    return { ok: true, json: async () => ({ result: { total: 301, products: [{ id: 'p-300' }] } }) };
+  };
+  try {
+    const { neonDb } = compile('src/services/neonDb.ts', { '../utils/deliveryAddress': {} });
+    const all = await neonDb.getAllProducts({
+      summary: true,
+      onFirstPage: (first, total) => {
+        firstBatchSeen = { len: first.length, total };
+      }
+    });
+    assert.deepEqual(firstBatchSeen, { len: 300, total: 301 });
+    assert.equal(all.length, 301);
+  } finally {
+    globalThis.fetch = prior;
+  }
+});
+
+test('printPush publishes Upstash pipeline SET+PUBLISH, clears dirty key, and never leaks write token', async () => {
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    calls.push({ url, method: init?.method, headers: init?.headers, body: init?.body });
+    return { ok: true, status: 200 };
+  };
+  const env = {
+    UPSTASH_REDIS_REST_URL: 'https://redis.upstash.test/',
+    UPSTASH_REDIS_REST_TOKEN: 'rw_secret_token',
+    UPSTASH_REDIS_REST_READONLY_TOKEN: 'ro_safe_token',
+    PRINT_PUSH_WEBHOOK_URL: 'https://hook.test/print',
+    PRINT_PUSH_WEBHOOK_SECRET: 'hook_sec'
+  };
+
+  await notifyPrintQueueChanged({ event: 'new_order', orderId: 'o1', orderNumber: 'JOE-100' }, env, mockFetch);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, 'https://redis.upstash.test/pipeline');
+  assert.equal(calls[0].headers.Authorization, 'Bearer rw_secret_token');
+  const commands = JSON.parse(calls[0].body);
+  assert.equal(commands[0][0], 'SET');
+  assert.equal(commands[0][1], PRINT_DIRTY_KEY);
+  assert.equal(commands[1][0], 'PUBLISH');
+  assert.equal(commands[1][1], PRINT_PUSH_CHANNEL);
+  assert.equal(JSON.parse(commands[1][2]).orderNumber, 'JOE-100');
+
+  assert.equal(calls[1].url, 'https://hook.test/print');
+  assert.equal(calls[1].headers['x-print-webhook-secret'], 'hook_sec');
+
+  await clearPrintDirtySignal(env, mockFetch);
+  assert.equal(calls[2].url, `https://redis.upstash.test/del/${encodeURIComponent(PRINT_DIRTY_KEY)}`);
+
+  const clientCfg = getPrintPushClientConfig(env);
+  assert.deepEqual(clientCfg, {
+    mode: 'upstash_sse',
+    url: 'https://redis.upstash.test',
+    token: 'ro_safe_token',
+    channel: PRINT_PUSH_CHANNEL,
+    dirtyKey: PRINT_DIRTY_KEY
+  });
+  assert.notEqual(clientCfg.token, 'rw_secret_token');
+  assert.equal(getPrintPushClientConfig({ UPSTASH_REDIS_REST_URL: 'https://redis.upstash.test', UPSTASH_REDIS_REST_TOKEN: 'rw_only' }), null);
+
+  const kvCfg = getPrintPushClientConfig({
+    KV_REST_API_URL: 'https://kv-upstash.test/',
+    KV_REST_API_TOKEN: 'kv_rw',
+    KV_REST_API_READ_ONLY_TOKEN: 'kv_ro'
+  });
+  assert.deepEqual(kvCfg, {
+    mode: 'upstash_sse',
+    url: 'https://kv-upstash.test',
+    token: 'kv_ro',
+    channel: PRINT_PUSH_CHANNEL,
+    dirtyKey: PRINT_DIRTY_KEY
+  });
+});
+
+test('api/store triggers push notification on requeueOrderPrint and printable updateOrderStatus only', async () => {
+  const pushEvents = [];
+  const store = {
+    requeueOrderPrint: async (id) => ({ success: true, id, order_number: 'JOE-55' }),
+    updateOrderStatus: async (id, status) => ({ success: true, id, status, order_number: 'JOE-56' })
+  };
+
+  const makeReq = (method, args) => ({
+    method: 'POST',
+    url: '/api/store',
+    headers: { 'content-type': 'application/json' },
+    body: { method, args }
+  });
+
+  const deps = {
+    store,
+    sql: async () => [],
+    notifyPrintQueueChanged: async (payload) => { pushEvents.push(payload); }
+  };
+
+  const res1 = createRes();
+  await handler(makeReq('requeueOrderPrint', ['ord-1']), res1, deps);
+  assert.equal(res1.statusCode, 200);
+
+  const res2 = createRes();
+  await handler(makeReq('updateOrderStatus', ['ord-2', 'confirmed']), res2, deps);
+  assert.equal(res2.statusCode, 200);
+
+  const res3 = createRes();
+  await handler(makeReq('updateOrderStatus', ['ord-3', 'delivered']), res3, deps);
+  assert.equal(res3.statusCode, 200);
+
+  assert.deepEqual(
+    pushEvents.map((e) => ({ event: e.event, orderId: e.orderId, orderNumber: e.orderNumber })),
+    [
+      { event: 'requeue_print', orderId: 'ord-1', orderNumber: 'JOE-55' },
+      { event: 'status_printable', orderId: 'ord-2', orderNumber: 'JOE-56' }
+    ]
+  );
+});
+
+test('api/payment-callback triggers print push only when payment is verified and paid', async () => {
+  const pushEvents = [];
+  let gatewayOutcome = { verified: true, paid: true, orderNumber: 'JOE-77' };
+  const { default: callbackHandler } = compile('api/payment-callback.ts', {
+    '../lib/session.js': { database: () => (async () => []) },
+    '../server/store.js': { neonDb: { getStoreSettings: async () => ({}) } },
+    '../server/paymentGateway.js': { processPaymentGatewayCallback: async () => gatewayOutcome }
+  });
+
+  const deps = {
+    sql: async () => [],
+    store: { getStoreSettings: async () => ({}) },
+    notifyPrintQueueChanged: async (payload) => { pushEvents.push(payload); }
+  };
+
+  const resPaid = createRes();
+  await callbackHandler({ method: 'POST', url: '/api/payment-callback?provider=paymob', headers: {}, body: {} }, resPaid, deps);
+  assert.equal(resPaid.statusCode, 200);
+
+  gatewayOutcome = { verified: true, paid: false, pending: true, orderNumber: 'JOE-78' };
+  const resPending = createRes();
+  await callbackHandler({ method: 'POST', url: '/api/payment-callback?provider=paymob', headers: {}, body: {} }, resPending, deps);
+  assert.equal(resPending.statusCode, 200);
+
+  assert.deepEqual(pushEvents, [{ event: 'payment_paid', orderNumber: 'JOE-77' }]);
 });

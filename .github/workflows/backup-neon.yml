@@ -1,9 +1,9 @@
-name: Automated 2-Hour Neon Backup & Health Monitor
+name: Automated Daily Neon Backup & Health Monitor
 
 on:
   schedule:
-    # Runs automatically every 2 hours (UTC)
-    - cron: '0 */2 * * *'
+    # Runs once daily at 02:00 UTC (04:00 Cairo) to preserve Neon Free Tier egress
+    - cron: '0 2 * * *'
   workflow_dispatch:
 
 jobs:
@@ -23,7 +23,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run full Neon PostgreSQL backup & Google Drive upload
+      - name: Run Neon PostgreSQL backup & Google Drive upload
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GOOGLE_DRIVE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_DRIVE_CREDENTIALS_JSON }}

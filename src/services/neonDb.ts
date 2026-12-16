@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { decodeDeliveryNotes, encodeDeliveryNotes, formatDeliveryAddress } from '../utils/deliveryAddress';
-import { Product, Order, CategoryKey, OrderStatus, PaymentMethod, PaymentStatus, ScrapedCatalogResponse } from '../types';
+import { Product, Order, CategoryKey, OrderStatus, PaymentMethod, PaymentStatus } from '../types';
 
 function buildBrowserProofHeaders(): Record<string, string> {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return {};
@@ -245,20 +245,44 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
   async updateUserAccess(userId: string, access: { role: 'admin' | 'customer'; permissions: string[] }): Promise<{success:boolean; user?:any; error?:string}> { return callStore('updateUserAccess',[userId,access]); },
   async trackOrder(number: string, phone: string): Promise<Order | null> { return callStore('trackOrder',[number,phone]); },
   async updateOrderState(id: string, changes: Record<string, string>): Promise<boolean> { return callStore('updateOrderState',[id,changes]); },
-  async getAllProducts(params?: { includeHidden?: boolean }): Promise<Product[]> {
+  async getAllProducts(params?: {
+    includeHidden?: boolean;
+    summary?: boolean;
+    onFirstPage?: (products: Product[], total: number) => void;
+  }): Promise<Product[]> {
     const pageSize = 300;
-    const first = await this.getProducts({ limit: pageSize, includeHidden: params?.includeHidden });
+    const first = await this.getProducts({
+      limit: pageSize,
+      includeHidden: params?.includeHidden,
+      summary: params?.summary
+    });
+    if (first.products.length > 0 && typeof params?.onFirstPage === 'function') {
+      params.onFirstPage(first.products, first.total);
+    }
     if (first.total <= pageSize) return first.products;
     const remaining = await Promise.all(Array.from(
       { length: Math.ceil(first.total / pageSize) - 1 },
-      (_, index) => this.getProducts({ limit: pageSize, offset: (index + 1) * pageSize,
-        includeHidden: params?.includeHidden })
+      (_, index) => this.getProducts({
+        limit: pageSize,
+        offset: (index + 1) * pageSize,
+        includeHidden: params?.includeHidden,
+        summary: params?.summary
+      })
     ));
     const products = [...first.products, ...remaining.flatMap(page => page.products)];
     if (new Set(products.map(product => product.id)).size !== first.total) {
       throw new Error('The catalog could not be loaded completely; retaining the previous catalog.');
     }
     return products;
+  },
+  async getProductById(productId: string): Promise<Product | null> {
+    const cleanId = String(productId || '').trim();
+    if (!cleanId) return null;
+    try {
+      return await callPublicStoreGet('getProductById', { id: cleanId });
+    } catch {
+      return null;
+    }
   },
   /**
    * 1. Get products for client catalog with pagination and search
@@ -270,6 +294,7 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     limit?: number;
     offset?: number;
     includeHidden?: boolean;
+    summary?: boolean;
   }): Promise<{ products: Product[]; total: number }> {
     if (params?.includeHidden) {
       return await callStore('getProducts', [params]);
@@ -278,7 +303,8 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
       limit: Math.max(1, Math.min(300, Number(params?.limit) || 50)),
       offset: Math.max(0, Number(params?.offset) || 0),
       category: params?.category && params.category !== 'all' ? params.category : undefined,
-      search: params?.search?.trim() || undefined
+      search: params?.search?.trim() || undefined,
+      summary: params?.summary ? '1' : undefined
     });
   },
 
@@ -660,72 +686,6 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     }
   },
 
-  async getScrapedProducts(params?: {
-    sourceSite?: string;
-    status?: string;
-    brand?: string;
-    category?: string;
-    search?: string;
-    minImages?: number;
-    limit?: number;
-    offset?: number;
-  }): Promise<ScrapedCatalogResponse> {
-    try {
-      return await callStore('getScrapedProducts', [params || {}]);
-    } catch {
-      return { items: [], total: 0, summary: { total: 0, by_site: [], by_status: {}, brands: [], categories: [] } };
-    }
-  },
-
-  async refreshScrapedStoreMatches(): Promise<{ checked: number; matched: number }> {
-    try {
-      return await callStore('refreshScrapedStoreMatches', []);
-    } catch {
-      return { checked: 0, matched: 0 };
-    }
-  },
-
-  async approveScrapedProduct(
-    scrapedId: string,
-    payload: {
-      name_ar?: string;
-      name_en?: string;
-      brand?: string;
-      category?: string;
-      price: number;
-      original_price?: number | null;
-      cost_price?: number | null;
-      stock?: number;
-      warranty_months?: number;
-      condition?: string;
-      is_active?: boolean;
-      is_featured?: boolean;
-      images?: string[];
-      description_ar?: string;
-      description_en?: string;
-      features?: string[];
-      specs?: Record<string, string>;
-    }
-  ): Promise<{ success: boolean; product?: Product; error?: string }> {
-    try {
-      return await callStore('approveScrapedProduct', [scrapedId, payload]);
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'تعذر اعتماد المنتج.' };
-    }
-  },
-
-  async syncScrapedToExistingProduct(
-    scrapedId: string,
-    targetProductId: string,
-    options?: { mode?: 'replace_images' | 'merge_images'; syncSpecs?: boolean; syncFeatures?: boolean; syncDescription?: boolean }
-  ): Promise<{ success: boolean; imagesCount?: number; error?: string }> {
-    try {
-      return await callStore('syncScrapedToExistingProduct', [scrapedId, targetProductId, options || {}]);
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'تعذر مزامنة البيانات.' };
-    }
-  },
-
   async createImageUploadUrl(params: {
     folder?: string;
     contentType?: string;
@@ -749,17 +709,6 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
       return await callStore('fetchProductImageForExport', [productId, imageUrl]);
     } catch {
       return null;
-    }
-  },
-
-  async updateScrapedProductStatus(
-    scrapedId: string,
-    status: 'pending' | 'ignored' | 'already_in_store'
-  ): Promise<{ success: boolean; error?: string }> {
-    try {
-      return await callStore('updateScrapedProductStatus', [scrapedId, status]);
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'تعذر تحديث الحالة.' };
     }
   }
 };
