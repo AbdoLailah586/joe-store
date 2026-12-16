@@ -502,6 +502,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ...defaultSettings,
           ...prev,
           ...remoteSettings,
+          store_email:
+            typeof remoteSettings.store_email === 'string' && remoteSettings.store_email.trim()
+              ? remoteSettings.store_email.trim()
+              : prev.store_email || defaultSettings.store_email,
           active_theme: normalizeStoreTheme(remoteSettings.active_theme ?? prev.active_theme),
           theme_mode: themeMode,
         };

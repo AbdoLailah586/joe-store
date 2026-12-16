@@ -383,6 +383,7 @@ export interface StoreSettings {
   store_name_en: string;
   store_phone: string;
   store_whatsapp: string;
+  store_email?: string;
   store_address_ar: string;
   store_address_en: string;
   store_maps_url?: string;

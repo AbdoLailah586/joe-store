@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { X, ShieldCheck, FileText, Truck, Lock, CheckCircle2 } from 'lucide-react';
+import { X, ShieldCheck, FileText, Truck, Lock, Mail, Phone } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
 import type { PolicyKey } from '../utils/policyDefaults';
@@ -147,6 +147,8 @@ export const PolicyModal: React.FC<PolicyModalProps> = ({ policy, onClose }) => 
 
   const mappedKey: PolicyKey = policy === 'warranty' ? 'refund' : policy;
   const customDoc = settings?.policy_pages?.[mappedKey];
+  const contactEmail = String(settings?.store_email || '').trim() || 'abdolailah586@gmail.com';
+  const contactPhone = String(settings?.store_phone || '').trim() || '01554826209';
   const displayTitle =
     language === 'ar' && customDoc?.heading?.trim()
       ? customDoc.heading.trim()
@@ -191,7 +193,23 @@ export const PolicyModal: React.FC<PolicyModalProps> = ({ policy, onClose }) => 
           {displayBody}
         </div>
 
-        <div className="pt-4 border-t border-slate-200 flex justify-end">
+        <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+            <a
+              href={`mailto:${contactEmail}`}
+              className="inline-flex items-center gap-1.5 font-bold text-slate-800 hover:text-amber-700"
+            >
+              <Mail className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span dir="ltr" className="font-mono break-all">{contactEmail}</span>
+            </a>
+            <a
+              href={`tel:${contactPhone}`}
+              className="inline-flex items-center gap-1.5 font-bold text-slate-800 hover:text-amber-700"
+            >
+              <Phone className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span dir="ltr" className="font-mono">{contactPhone}</span>
+            </a>
+          </div>
           <button
             aria-label="إغلاق" onClick={onClose}
             className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs shadow-glow-gold transition-all"

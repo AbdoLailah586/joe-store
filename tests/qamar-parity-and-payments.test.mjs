@@ -370,10 +370,12 @@ test('Liquid Glass Floating Capsule Dock and Policy Pages render cleanly', () =>
   const html = renderToString(React.createElement(PolicyPage, { activePolicy: 'privacy' }));
   assert.match(html, /سياسة الخصوصية/);
   assert.match(html, /المنصورة/);
+  assert.match(html, /mailto:abdolailah586@gmail\.com/);
   const customTermsHtml = renderToString(React.createElement(PolicyPage, { activePolicy: 'terms' }));
   assert.match(customTermsHtml, /شروط مخصصة من لوحة الإدارة/);
   assert.match(customTermsHtml, /مقدمة محدثة للعميل/);
   assert.match(customTermsHtml, /التزام كامل بالفحص قبل الاستلام/);
+  assert.match(customTermsHtml, /abdolailah586@gmail\.com/);
 });
 
 test('WhatsApp per-event checkboxes default to disabled and gate createOrder & updateOrderState individually', async () => {
@@ -572,4 +574,113 @@ test('Analytics and background visitor tracking are active automatically on firs
   } finally {
     globalThis.window = prevWin;
   }
+});
+
+test('store_email defaults to abdolailah586@gmail.com, renders dynamically in Footer, PolicyPage, PolicyModal, Admin settings card, and persists safely in api/store', async () => {
+  assert.equal(whatsappClient.defaultSettings.store_email, 'abdolailah586@gmail.com');
+
+  const iconsMod = new Proxy({}, { get: (_, name) => name === '__esModule' ? true : () => React.createElement('svg') });
+  let mockSettings = {
+    store_name_ar: 'جو ستور - JOE STORE',
+    store_name_en: 'JOE STORE',
+    store_phone: '01554826209',
+    store_whatsapp: '201554826209',
+    store_address_ar: 'المنصورة',
+    store_address_en: 'Mansoura',
+    working_hours_ar: 'يومياً',
+    working_hours_en: 'Daily',
+    active_theme: 'royal_gold',
+  };
+
+  const { Footer } = compile('src/components/Footer.tsx', {
+    'lucide-react': iconsMod,
+    '../context/StoreContext': { useStore: () => ({ navigate: () => {}, settings: mockSettings }) },
+    '../context/LanguageContext': { useLanguage: () => ({ language: 'ar' }) },
+    './JoeStoreLogo': { JoeStoreLogo: () => React.createElement('span', null, 'JOE') },
+    './PolicyModal': { PolicyModal: () => null },
+    './SocialIcons': { SocialIconLinks: () => null },
+    './PwaControls': { InstallAppButton: () => null },
+    '../utils/storeThemes': {
+      getStoreThemeMeta: () => ({ hasDarkFooter: false }),
+      resolveEffectiveStoreTheme: () => 'royal_gold',
+    },
+  });
+
+  const footerDefaultHtml = renderToString(React.createElement(Footer));
+  assert.match(footerDefaultHtml, /mailto:abdolailah586@gmail\.com/);
+
+  mockSettings = { ...mockSettings, store_email: 'support@joestore-eg.com' };
+  const footerUpdatedHtml = renderToString(React.createElement(Footer));
+  assert.match(footerUpdatedHtml, /mailto:support@joestore-eg\.com/);
+  assert.doesNotMatch(footerUpdatedHtml, /abdolailah586@gmail\.com/);
+
+  const { PolicyPage } = compile('src/pages/PolicyPage.tsx', {
+    'lucide-react': iconsMod,
+    '../services/neonDb': { neonDb: {} },
+    '../context/StoreContext': { useStore: () => ({ navigate: () => {}, settings: mockSettings }) },
+    '../context/LanguageContext': { useLanguage: () => ({ language: 'ar', formatPrice: v => `${v} ج.م` }) },
+    '../utils/whatsappService': { generateWhatsAppWebLink: () => 'https://wa.me/201554826209' },
+    '../utils/policyDefaults': policyDefaults,
+  });
+  for (const tab of ['terms', 'privacy', 'refund', 'shipping']) {
+    const policyHtml = renderToString(React.createElement(PolicyPage, { activePolicy: tab }));
+    assert.match(policyHtml, /mailto:support@joestore-eg\.com/);
+  }
+
+  const { PolicyModal } = compile('src/components/PolicyModal.tsx', {
+    'lucide-react': iconsMod,
+    '../context/LanguageContext': { useLanguage: () => ({ language: 'ar' }) },
+    '../context/StoreContext': { useStore: () => ({ settings: mockSettings }) },
+    '../utils/policyDefaults': policyDefaults,
+  });
+  const modalHtml = renderToString(React.createElement(PolicyModal, { policy: 'warranty', onClose: () => {} }));
+  assert.match(modalHtml, /mailto:support@joestore-eg\.com/);
+
+  const { CustomerServiceSettingsCard } = compile('src/pages/admin/CustomerServiceSettingsCard.tsx', {
+    'lucide-react': iconsMod,
+  });
+  const adminCardHtml = renderToString(React.createElement(CustomerServiceSettingsCard, {
+    settings: mockSettings,
+    updateSettings: async () => true,
+  }));
+  assert.match(adminCardHtml, /id="admin-store-contact-email"/);
+  assert.match(adminCardHtml, /support@joestore-eg\.com/);
+
+  let persistedSettings = { store_phone: '01554826209', store_email: 'abdolailah586@gmail.com' };
+  const { execute } = compile('api/store.ts', {
+    '../server/store.js': { neonDb: {}, mapRowToOrder: r => r, logAudit: async () => {} },
+    '../server/whatsappCrm.js': whatsappCrm,
+    '../server/paymentGateway.js': paymentGateway,
+    '../server/monitoring.js': monMock,
+    '../server/pricing.js': { sanitizeUploadedImage: x => x, calculateServerShippingFee: () => 35, validateAndComputeCouponDiscount: () => ({ discount: 0 }) },
+    '../server/rateLimit.js': { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': { saveOrder: async () => true, cancelOrder: async () => true },
+    '../lib/totp.js': totp,
+    '../lib/session.js': { database: () => ({}), currentUser: () => null, passwordMatches, passwordHash, pendingSecondFactor: async () => null, issueSession: async () => {} },
+  });
+
+  const adminUser = { id: 'adm-1', email: access.OWNER_EMAIL, role: 'admin', admin_permissions: [] };
+  const storeMock = {
+    getStoreSettings: async () => persistedSettings,
+    updateStoreSettings: async (next) => { persistedSettings = next; return { success: true }; },
+  };
+
+  // Partial update preserves store_email
+  await execute({}, { setHeader() {} }, { method: 'updateStoreSettings', args: [{ store_phone: '01000000000' }] }, { user: adminUser, sql: async () => [], store: storeMock });
+  assert.equal(persistedSettings.store_email, 'abdolailah586@gmail.com');
+
+  // Updating store_email trims and saves valid email
+  await execute({}, { setHeader() {} }, { method: 'updateStoreSettings', args: [{ store_email: '  paymob@joestore-eg.com  ' }] }, { user: adminUser, sql: async () => [], store: storeMock });
+  assert.equal(persistedSettings.store_email, 'paymob@joestore-eg.com');
+
+  // Invalid store_email is rejected with 400
+  await assert.rejects(
+    execute({}, { setHeader() {} }, { method: 'updateStoreSettings', args: [{ store_email: 'not-an-email' }] }, { user: adminUser, sql: async () => [], store: storeMock }),
+    err => err.status === 400
+  );
 });

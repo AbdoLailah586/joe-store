@@ -109,6 +109,7 @@ export function buildStoreJsonLd(origin: string, settings: Partial<StoreSettings
       url: origin,
       image: `${origin}/logo-og.jpg`,
       telephone: settings.store_phone || '+201554826209',
+      email: String(settings.store_email || '').trim() || 'abdolailah586@gmail.com',
       address: {
         '@type': 'PostalAddress',
         streetAddress: settings.store_address_ar || 'شارع الإمام محمد عبده – ناصية آمون',

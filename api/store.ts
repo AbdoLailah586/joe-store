@@ -614,6 +614,19 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
   if(method==='updateStoreSettings') {
     if(!isFullAdmin(user) && !hasAny(user,['overview','products','inventory','settings'])) throw forbidden();
     const incoming = args[0] && typeof args[0] === 'object' ? { ...args[0] } : {};
+    if (typeof incoming.store_email === 'string') {
+      const cleanEmail = incoming.store_email.trim();
+      if (
+        cleanEmail &&
+        (cleanEmail.length < 5 ||
+          cleanEmail.length > 254 ||
+          /[\r\n\u0000]/.test(cleanEmail) ||
+          !/^[^\s@<>()[\]\\,;:"']+@[^\s@<>()[\]\\,;:"']+\.[^\s@<>()[\]\\,;:"']{2,}$/.test(cleanEmail))
+      ) {
+        throw fail(400, 'يرجى إدخال بريد إلكتروني صحيح للتواصل.');
+      }
+      incoming.store_email = cleanEmail;
+    }
     try {
       const current = store.getStoreSettings ? (await store.getStoreSettings()) || {} : {};
       for (const secretKey of [
@@ -654,6 +667,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         'vat_rate',
         'data_retention_months',
         'dpo_contact_email',
+        'store_email',
         'store_maps_url',
         'print_settings',
         'deposit_settings'

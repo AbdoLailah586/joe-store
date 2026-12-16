@@ -94,6 +94,9 @@ export const PolicyPagesEditorCard: React.FC<PolicyPagesEditorCardProps> = ({
           <p className="text-xs text-slate-600 mt-1">
             عدّل النصوص الظاهرة للعملاء في صفحات شروط الاستخدام، الخصوصية، الضمان والاستبدال، والشحن والتوصيل مباشرة من هنا.
           </p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            بريد التواصل الظاهر في صفحات السياسات: <strong dir="ltr" className="font-mono text-slate-800">{settings.store_email || 'abdolailah586@gmail.com'}</strong> (يمكنك تغييره من بطاقة بيانات التواصل بالأعلى).
+          </p>
         </div>
 
         <span

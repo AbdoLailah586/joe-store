@@ -6,6 +6,7 @@ export const defaultSettings: StoreSettings = {
   store_name_en: 'JOE STORE',
   store_phone: '01554826209',
   store_whatsapp: '201554826209',
+  store_email: 'abdolailah586@gmail.com',
   store_address_ar: 'المنصورة – شارع الإمام محمد عبده – ناصية آمون.',
   store_address_en: 'El Mansoura – Imam Mohamed Abdo Street – Amon Corner.',
   store_maps_url: 'https://maps.app.goo.gl/3zBufAuroNUgESUF8',

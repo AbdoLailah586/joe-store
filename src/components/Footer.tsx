@@ -3,6 +3,7 @@ import {
   ArrowUp,
   MapPin,
   Phone,
+  Mail,
   Clock,
   Download,
   ShieldCheck,
@@ -24,6 +25,8 @@ export const Footer: React.FC = () => {
   const [policy, setPolicy] = useState<PolicyType>(null);
   const branchMapsUrl =
     settings.store_maps_url || "https://maps.app.goo.gl/3zBufAuroNUgESUF8";
+  const contactEmail =
+    String(settings.store_email || "").trim() || "abdolailah586@gmail.com";
   const categories: [CategoryKey, string, string][] = [
     ["iphones", "هواتف آيفون", "iPhones"],
     ["feature_phones", "هواتف زراير", "Feature Phones"],
@@ -120,6 +123,10 @@ export const Footer: React.FC = () => {
             <a href={`tel:${settings.store_phone}`}>
               <Phone size={16} />
               <span dir="ltr">{settings.store_phone}</span>
+            </a>
+            <a href={`mailto:${contactEmail}`}>
+              <Mail size={16} />
+              <span dir="ltr" className="break-all">{contactEmail}</span>
             </a>
             <p>
               <Clock size={16} />

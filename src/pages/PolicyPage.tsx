@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, FileText, RotateCcw, Truck, ArrowRight, MessageCircle, Phone, MapPin, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, FileText, RotateCcw, Truck, ArrowRight, MessageCircle, Phone, Mail, MapPin, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { useStore, type AppTab } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { generateWhatsAppWebLink } from '../utils/whatsappService';
@@ -19,6 +19,7 @@ export const PolicyPage: React.FC<{ activePolicy: PolicyPageTab }> = ({ activePo
   const { settings, navigate } = useStore();
   const { formatPrice } = useLanguage();
   const storeName = settings.store_name_ar || 'جو ستور - JOE Store';
+  const contactEmail = String(settings.store_email || '').trim() || 'abdolailah586@gmail.com';
   const freeThreshold = formatPrice(settings.free_shipping_threshold ?? 2500);
   const [breachEmail, setBreachEmail] = useState('');
   const [breachName, setBreachName] = useState('');
@@ -140,6 +141,17 @@ export const PolicyPage: React.FC<{ activePolicy: PolicyPageTab }> = ({ activePo
             <p className="text-slate-500 flex items-center gap-1.5" dir="ltr">
               <Phone className="w-3.5 h-3.5 text-amber-700" />
               <span>{settings.store_phone}</span>
+            </p>
+            <p className="text-slate-600 flex flex-wrap items-center gap-1.5">
+              <Mail className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span>البريد الإلكتروني للتواصل:</span>
+              <a
+                href={`mailto:${contactEmail}`}
+                dir="ltr"
+                className="font-mono font-bold text-slate-900 hover:text-amber-700 hover:underline break-all"
+              >
+                {contactEmail}
+              </a>
             </p>
             {(settings.commercial_register || settings.tax_id || settings.dpo_contact_email) && (
               <p className="text-[11px] text-slate-600 pt-1">
