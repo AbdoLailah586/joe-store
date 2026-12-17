@@ -127,7 +127,7 @@ export const OrderTracking: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-600 mt-1">
-                تاريخ التسجيل: {new Date(searchedOrder.created_at).toLocaleDateString('ar-EG')} • العميل: {searchedOrder.customer_name}
+                تاريخ التسجيل: {new Date(searchedOrder.created_at).toLocaleDateString('ar-EG-u-nu-latn')} • العميل: {searchedOrder.customer_name}
               </p>
               {searchedOrder.order_status === 'cancelled' && (
                 <div className="mt-2 p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-700 text-xs">

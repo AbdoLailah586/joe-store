@@ -219,7 +219,7 @@ export function OverviewPanel({
                   value:
                     log.sent_at || log.created_at
                       ? new Date(log.sent_at || log.created_at).toLocaleString(
-                          "ar-EG",
+                          "ar-EG-u-nu-latn",
                         )
                       : "",
                 })),

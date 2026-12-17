@@ -27,7 +27,7 @@ const field = 'w-full rounded-xl border border-slate-300 bg-white p-3 text-sm te
 const owner = 'abdolailah586@gmail.com';
 type Mode = 'customer' | 'limited' | 'admin';
 const accessMode = (u: User): Mode => (u.role === 'admin' ? 'admin' : u.admin_permissions?.length ? 'limited' : 'customer');
-const formatEgp = (val: number) => `${Number(val || 0).toLocaleString()} ج.م`;
+const formatEgp = (val: number) => `${Number(val || 0).toLocaleString('en-US')} ج.م`;
 
 function formatRelativeSeen(iso?: string): string {
   if (!iso) return 'لا يوجد نشاط مسجل بعد';
@@ -639,7 +639,7 @@ export function UsersTab({ onNavigateSection }: { onNavigateSection?: (section: 
                                     { label: 'البريد', value: u.email },
                                     { label: 'الهاتف', value: u.phone || 'غير مسجل' },
                                     { label: 'نوع الوصول', value: titles[accessMode(u)] },
-                                    { label: 'تاريخ الإنشاء', value: u.created_at ? new Date(u.created_at).toLocaleString('ar-EG') : '' }
+                                    { label: 'تاريخ الإنشاء', value: u.created_at ? new Date(u.created_at).toLocaleString('ar-EG-u-nu-latn') : '' }
                                   ]
                                 })
                               }
@@ -708,11 +708,11 @@ export function UsersTab({ onNavigateSection }: { onNavigateSection?: (section: 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 text-[11px]">
                       <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
                         <span className="text-slate-500 flex items-center gap-1"><Calendar className="w-3 h-3" />تاريخ الإنشاء</span>
-                        <strong className="text-slate-900 block mt-0.5">{u.created_at ? new Date(u.created_at).toLocaleDateString('ar-EG') : '—'}</strong>
+                        <strong className="text-slate-900 block mt-0.5">{u.created_at ? new Date(u.created_at).toLocaleDateString('ar-EG-u-nu-latn') : '—'}</strong>
                       </div>
                       <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
                         <span className="text-slate-500 flex items-center gap-1"><Clock className="w-3 h-3" />آخر ترافيك / أونلاين</span>
-                        <strong className="text-slate-900 block mt-0.5">{seenIso ? new Date(seenIso).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</strong>
+                        <strong className="text-slate-900 block mt-0.5">{seenIso ? new Date(seenIso).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</strong>
                       </div>
                       <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
                         <span className="text-slate-500 flex items-center gap-1"><Eye className="w-3 h-3" />منتجات زارها</span>
@@ -841,7 +841,7 @@ export function UsersTab({ onNavigateSection }: { onNavigateSection?: (section: 
                       </div>
                       <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
                         <span className="text-slate-500 flex items-center gap-1"><Clock className="w-3 h-3" />آخر ترافيك / أونلاين</span>
-                        <strong className="text-slate-900 block mt-0.5">{g.last_seen_at ? new Date(g.last_seen_at).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</strong>
+                        <strong className="text-slate-900 block mt-0.5">{g.last_seen_at ? new Date(g.last_seen_at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</strong>
                       </div>
                       <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
                         <span className="text-slate-500 flex items-center gap-1"><Search className="w-3 h-3" />مشاهدات وبحث</span>
@@ -1003,7 +1003,7 @@ export function UsersTab({ onNavigateSection }: { onNavigateSection?: (section: 
                         <div key={idx} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs">
                           <div>
                             <strong className="text-slate-900 block">{v.name_ar || v.product_id}</strong>
-                            <span className="text-[11px] text-slate-500">{v.brand} • {new Date(v.viewed_at).toLocaleString('ar-EG')}</span>
+                            <span className="text-[11px] text-slate-500">{v.brand} • {new Date(v.viewed_at).toLocaleString('ar-EG-u-nu-latn')}</span>
                           </div>
                           {v.price && <strong className="text-amber-700 font-outfit">{formatEgp(Number(v.price))}</strong>}
                         </div>
@@ -1052,7 +1052,7 @@ export function UsersTab({ onNavigateSection }: { onNavigateSection?: (section: 
                         <div key={o.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex justify-between items-center text-xs">
                           <div>
                             <strong className="font-outfit text-slate-900">#{o.order_number}</strong>
-                            <span className="text-[11px] text-slate-500 block">{o.order_status} • {new Date(o.created_at).toLocaleDateString('ar-EG')}</span>
+                            <span className="text-[11px] text-slate-500 block">{o.order_status} • {new Date(o.created_at).toLocaleDateString('ar-EG-u-nu-latn')}</span>
                           </div>
                           <strong className="text-amber-700 font-outfit">{formatEgp(Number(o.total || 0))}</strong>
                         </div>

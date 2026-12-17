@@ -1191,3 +1191,73 @@ test('Home displays top points banner when enabled and hides it when disabled; P
   assert.match(panelHtml, /data-testid="toggle-points-system-btn"/);
   assert.match(panelHtml, /data-testid="save-points-settings-btn"/);
 });
+
+test('all prices, points, dates, and invoices format numbers strictly in Western/English digits (0-9)', () => {
+  const { LanguageProvider, useLanguage } = compile('src/context/LanguageContext.tsx', {
+    '../utils/browserStorage': { readStorage: () => 'ar', writeStorage: () => {} }
+  });
+  let capturedFormatPrice;
+  const Probe = () => {
+    capturedFormatPrice = useLanguage().formatPrice;
+    return null;
+  };
+  renderToString(React.createElement(LanguageProvider, null, React.createElement(Probe)));
+  assert.equal(capturedFormatPrice(350), '350 ج.م');
+  assert.equal(capturedFormatPrice(1250), '1,250 ج.م');
+  assert.doesNotMatch(capturedFormatPrice(987654), /[٠-٩]/);
+
+  const expansion = compile('src/utils/storeExpansion.ts', { './deliveryAddress': address });
+  const labelsHtml = expansion.priceLabelDocument([{ id: 'p1', name_ar: 'شاحن', sku: 'S1', price: 1500 }], 'جو ستور');
+  assert.match(labelsHtml, /1,500 ج\.م/);
+  assert.doesNotMatch(labelsHtml, /[٠-٩]/);
+
+  const invGen = compile('src/utils/invoiceGenerator.ts', { './deliveryAddress': address });
+  const invData = invGen.buildElectronicInvoiceData(
+    {
+      id: 'ord-latn',
+      order_number: 'JOE-2026',
+      customer_name: 'أحمد',
+      customer_phone: '01012345678',
+      governorate: 'الدقهلية',
+      city: 'المنصورة',
+      address_details: 'شارع الجيش',
+      items: [{ product: { id: 'p1', name_ar: 'شاحن', price: 1250 }, quantity: 2 }],
+      subtotal: 2500,
+      shipping_fee: 35,
+      discount: 0,
+      total: 2535,
+      payment_method: 'cod',
+      payment_status: 'unpaid',
+      order_status: 'pending',
+      created_at: '2026-12-17T16:34:00Z'
+    },
+    { store_name_ar: 'جو ستور' }
+  );
+  assert.doesNotMatch(invData.issuedAt, /[٠-٩]/);
+  assert.match(invData.issuedAt, /2026/);
+
+  const waMsg = whatsappClient.buildOrderConfirmationMessage(
+    {
+      id: 'ord-wa',
+      order_number: 'JOE-99',
+      customer_name: 'عميل',
+      customer_phone: '01012345678',
+      governorate: 'الدقهلية',
+      city: 'المنصورة',
+      address_details: 'وسط البلد',
+      items: [{ product: { id: 'p1', name_ar: 'شاحن', price: 1250, warranty_months: 0 }, quantity: 1 }],
+      subtotal: 1250,
+      shipping_fee: 35,
+      discount: 0,
+      total: 1285,
+      payment_method: 'cod',
+      payment_status: 'unpaid',
+      order_status: 'pending',
+      created_at: '2026-12-17T16:34:00Z'
+    },
+    {}
+  );
+  assert.match(waMsg, /1,250 ج\.م/);
+  assert.match(waMsg, /1,285 ج\.م/);
+  assert.doesNotMatch(waMsg, /[٠-٩]/);
+});

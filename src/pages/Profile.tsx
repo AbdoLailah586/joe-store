@@ -428,7 +428,7 @@ export const Profile: React.FC = () => {
                       {ord.order_status === 'delivered' && 'تم التوصيل بنجاح'}
                     </span>
                     <span className="text-xs text-slate-600 font-outfit">
-                      {new Date(ord.created_at).toLocaleDateString('ar-EG')}
+                      {new Date(ord.created_at).toLocaleDateString('ar-EG-u-nu-latn')}
                     </span>
                   </div>
 

@@ -42,7 +42,7 @@ export function buildInventorySheets(
 
   const summaryRows: (string | number)[][] = [
     ['جو ستور — تقرير المخزون', title],
-    ['وقت استخراج التقرير (القاهرة)', now.toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' })],
+    ['وقت استخراج التقرير (القاهرة)', now.toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo' })],
     ['نطاق التقرير', 'كل النتائج المطابقة للفلاتر؛ من بيانات المخزون المحملة في لوحة الإدارة وقت التصدير'],
     ['عدد الأصناف', summary.count],
     ['إجمالي القطع الموجبة', summary.units],

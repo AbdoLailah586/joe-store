@@ -268,7 +268,7 @@ export const buildOrderConfirmationMessage = (order: Order, settings: StoreSetti
       const warrantyTag = hasWarranty 
         ? ` [ضمان: ${months > 0 ? `${months} شهر` : warrantySpec}]` 
         : '';
-      return `${i + 1}. *${item.product.name_ar}* (${item.selected_storage || item.product.storage || ''} ${item.selected_color || item.product.color_ar || ''}) × ${item.quantity} = ${(item.product.price * item.quantity).toLocaleString()} ج.م${warrantyTag}`;
+      return `${i + 1}. *${item.product.name_ar}* (${item.selected_storage || item.product.storage || ''} ${item.selected_color || item.product.color_ar || ''}) × ${item.quantity} = ${(item.product.price * item.quantity).toLocaleString('en-US')} ج.م${warrantyTag}`;
     })
     .join('\n');
 
@@ -291,7 +291,7 @@ export const buildOrderConfirmationMessage = (order: Order, settings: StoreSetti
 
   const isDeposit = order.payment_scope === 'deposit' && Number(order.deposit_amount || 0) > 0;
   const depositLine = isDeposit
-    ? `\n▫️ *نظام الدفع:* دفع عربون مبدئي (${Number(order.deposit_amount).toLocaleString()} ج.م) — المتبقي عند الاستلام: ${Number(order.remaining_amount ?? Math.max(0, order.total - Number(order.deposit_amount))).toLocaleString()} ج.م`
+    ? `\n▫️ *نظام الدفع:* دفع عربون مبدئي (${Number(order.deposit_amount).toLocaleString('en-US')} ج.م) — المتبقي عند الاستلام: ${Number(order.remaining_amount ?? Math.max(0, order.total - Number(order.deposit_amount))).toLocaleString('en-US')} ج.م`
     : '';
 
   return `*أهلاً بك يا ${order.customer_name} في متجر جو ستور (JOE STORE)*
@@ -300,14 +300,14 @@ export const buildOrderConfirmationMessage = (order: Order, settings: StoreSetti
 
 *تفاصيل الطلب:*
 ▫️ *رقم الطلب:* #${order.order_number}
-▫️ *تاريخ الطلب:* ${new Date(order.created_at).toLocaleDateString('ar-EG')}
+▫️ *تاريخ الطلب:* ${new Date(order.created_at).toLocaleDateString('ar-EG-u-nu-latn')}
 ${phoneSection}
 ▫️ *طريقة الدفع:* ${order.payment_method === 'cod' ? 'الدفع عند الاستلام (مع إمكانية المعاينة والفحص)' : order.payment_method === 'instapay' ? 'إنستاباي (InstaPay)' : order.payment_method === 'vodafone_cash' ? 'المحافظ الإلكترونية (فودافون كاش)' : `بطاقة بنكية (${order.card_last4 || 'Visa/Mastercard'})`}${depositLine}
 
 *المنتجات:*
 ${itemsList}
 
-*الإجمالي النهائي:* *${order.total.toLocaleString()} ج.م* (شامل مصاريف التوصيل: ${order.shipping_fee} ج.م)
+*الإجمالي النهائي:* *${order.total.toLocaleString('en-US')} ج.م* (شامل مصاريف التوصيل: ${order.shipping_fee} ج.م)
 
 *عنوان التوصيل:* ${addressLine}${mapsSection}
 
@@ -319,7 +319,7 @@ export const buildPaymentConfirmedMessage = (order: Order, settings: StoreSettin
   return `*تم تأكيد الدفع لطلبك #${order.order_number} - متجر جو ستور*
 
 عزيزنا العميل *${order.customer_name}*،
-تم مراجعة وتأكيد عملية الدفع بمبلغ *${order.total.toLocaleString()} ج.م* بنجاح.
+تم مراجعة وتأكيد عملية الدفع بمبلغ *${order.total.toLocaleString('en-US')} ج.م* بنجاح.
 طلبك الآن قيد التجهيز والتغليف الآمن لنقله لشركة الشحن.
 
 شكراً لثقتك في جو ستور.`;
@@ -340,7 +340,7 @@ export const buildShippedMessage = (order: Order, courierName: string = 'مند�
 *شركة الشحن / المندوب:* ${courierName}
 ${trackingNumber ? `*رقم بوليصة الشحن:* ${trackingNumber}\n` : ''}
 *العنوان:* ${order.governorate} - ${order.city}
-*المبلغ المطلوب عند الاستلام:* ${order.payment_status === 'paid' ? '0 ج.م (مدفوع بالكامل مسبقاً)' : order.payment_status === 'deposit_paid' && Number(order.remaining_amount) >= 0 ? `${Number(order.remaining_amount).toLocaleString()} ج.م (بعد خصم العربون)` : `${order.total.toLocaleString()} ج.م`}
+*المبلغ المطلوب عند الاستلام:* ${order.payment_status === 'paid' ? '0 ج.م (مدفوع بالكامل مسبقاً)' : order.payment_status === 'deposit_paid' && Number(order.remaining_amount) >= 0 ? `${Number(order.remaining_amount).toLocaleString('en-US')} ج.م (بعد خصم العربون)` : `${order.total.toLocaleString('en-US')} ج.م`}
 
 يرجى إبقاء هاتفك متاحاً للتنسيق مع المندوب. نتمنى لك تجربة ممتعة.`;
 };
@@ -350,7 +350,7 @@ export const buildOutForDeliveryMessage = (order: Order): string => {
 
 عزيزنا *${order.customer_name}*،
 طلبك رقم *#${order.order_number}* مع المندوب الآن وسيصلك خلال ساعات اليوم.
-يرجى التأكد من تجهيز المبلغ المطلوب: *${order.payment_status === 'paid' ? '0 ج.م (مدفوع)' : order.payment_status === 'deposit_paid' && Number(order.remaining_amount) >= 0 ? `${Number(order.remaining_amount).toLocaleString()} ج.م (المتبقي بعد العربون)` : `${order.total.toLocaleString()} ج.م`}*.`;
+يرجى التأكد من تجهيز المبلغ المطلوب: *${order.payment_status === 'paid' ? '0 ج.م (مدفوع)' : order.payment_status === 'deposit_paid' && Number(order.remaining_amount) >= 0 ? `${Number(order.remaining_amount).toLocaleString('en-US')} ج.م (المتبقي بعد العربون)` : `${order.total.toLocaleString('en-US')} ج.م`}*.`;
 };
 
 export const buildDeliveredMessage = (order: Order): string => {

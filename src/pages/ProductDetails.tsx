@@ -322,7 +322,7 @@ export const ProductDetails: React.FC = () => {
           author: r.author_name || r.author,
           location: r.author_phone ? 'مصر' : (r.location || 'مصر'),
           rating: Number(r.rating) || 5,
-          date: r.created_at ? new Date(r.created_at).toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' }) : 'اليوم',
+          date: r.created_at ? new Date(r.created_at).toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: 'short', day: 'numeric' }) : 'اليوم',
           title: r.title || 'تقييم العميل',
           comment: r.comment,
           images: Array.isArray(r.images) ? r.images : [],

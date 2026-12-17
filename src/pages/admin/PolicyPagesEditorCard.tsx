@@ -27,7 +27,7 @@ export const PolicyPagesEditorCard: React.FC<PolicyPagesEditorCardProps> = ({
   const [saving, setSaving] = useState(false);
 
   const freeThreshold = settings.free_shipping_enabled !== false && Number(settings.free_shipping_threshold ?? 2500) > 0
-    ? `${Number(settings.free_shipping_threshold ?? 2500).toLocaleString()} ج.م`
+    ? `${Number(settings.free_shipping_threshold ?? 2500).toLocaleString('en-US')} ج.م`
     : 'تُحتسب حسب المحافظة';
   const storeName = settings.store_name_ar || 'جو ستور - JOE Store';
 

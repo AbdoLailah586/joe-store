@@ -100,7 +100,7 @@ export const SupportPanel: React.FC = () => {
           {detail.ticket.csat_rating && <p className="text-xs text-emerald-700">تقييم العميل: {'⭐'.repeat(detail.ticket.csat_rating)} {detail.ticket.csat_comment}</p>}
           <div className="space-y-2 max-h-[40vh] overflow-auto border-y border-slate-100 py-2">
             {detail.messages.map(entry => <div key={entry.id} className={`text-xs rounded-xl p-2.5 max-w-[80%] ${entry.sender_type === 'staff' ? 'bg-amber-50 mr-auto text-right' : 'bg-slate-100 ml-auto'}`}>
-              <p>{entry.body}</p><span className="text-[10px] text-slate-500 block mt-1">{new Date(entry.created_at).toLocaleString('ar-EG')}</span>
+              <p>{entry.body}</p><span className="text-[10px] text-slate-500 block mt-1">{new Date(entry.created_at).toLocaleString('ar-EG-u-nu-latn')}</span>
             </div>)}
           </div>
           {detail.ticket.status !== 'closed' && <div className="flex gap-2">

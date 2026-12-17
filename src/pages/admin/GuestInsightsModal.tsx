@@ -224,8 +224,8 @@ export const GuestInsightsModal: React.FC<{
                       <div className="flex justify-between gap-2"><dt className="text-slate-500">الشاشة / النافذة:</dt><dd className="font-mono text-slate-700">{[meta.screen_size, meta.viewport].filter(Boolean).join(' / ') || '—'}</dd></div>
                       <div className="flex justify-between gap-2"><dt className="text-slate-500">اللغة والمنطقة الزمنية:</dt><dd className="text-slate-700">{[meta.browser_lang, meta.timezone].filter(Boolean).join(' • ') || '—'}</dd></div>
                       <div className="flex justify-between gap-2"><dt className="text-slate-500">موافقة الكوكيز:</dt><dd className="font-bold text-slate-800">{meta.cookie_consent === 'accepted' ? 'موافق على الكل' : meta.cookie_consent === 'essential' ? 'الضرورية فقط' : 'لم يختر بعد'}</dd></div>
-                      <div className="flex justify-between gap-2"><dt className="text-slate-500">أول ظهور:</dt><dd className="text-slate-700">{visitor.first_seen_at ? new Date(visitor.first_seen_at).toLocaleString('ar-EG') : '—'}</dd></div>
-                      <div className="flex justify-between gap-2"><dt className="text-slate-500">آخر نشاط:</dt><dd className="text-slate-700">{visitor.last_seen_at ? new Date(visitor.last_seen_at).toLocaleString('ar-EG') : '—'}</dd></div>
+                      <div className="flex justify-between gap-2"><dt className="text-slate-500">أول ظهور:</dt><dd className="text-slate-700">{visitor.first_seen_at ? new Date(visitor.first_seen_at).toLocaleString('ar-EG-u-nu-latn') : '—'}</dd></div>
+                      <div className="flex justify-between gap-2"><dt className="text-slate-500">آخر نشاط:</dt><dd className="text-slate-700">{visitor.last_seen_at ? new Date(visitor.last_seen_at).toLocaleString('ar-EG-u-nu-latn') : '—'}</dd></div>
                     </dl>
                     {visitor.user_agent && (
                       <div className="pt-2 border-t border-slate-200">
@@ -260,7 +260,7 @@ export const GuestInsightsModal: React.FC<{
                             <div className="min-w-0">
                               <strong className="text-slate-900 block truncate">{v.name_ar || v.product_id}</strong>
                               <span className="text-[11px] text-slate-500 block">
-                                {[v.brand, v.category].filter(Boolean).join(' • ')} • {new Date(v.viewed_at).toLocaleString('ar-EG')}
+                                {[v.brand, v.category].filter(Boolean).join(' • ')} • {new Date(v.viewed_at).toLocaleString('ar-EG-u-nu-latn')}
                               </span>
                             </div>
                           </div>
@@ -320,7 +320,7 @@ export const GuestInsightsModal: React.FC<{
                       {insights.searches.map((s: any, i: number) => (
                         <div key={i} className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2">
                           <strong className="text-slate-900">{s.query}</strong>
-                          <span className="text-[10px] text-slate-500">{new Date(s.created_at).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                          <span className="text-[10px] text-slate-500">{new Date(s.created_at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' })}</span>
                         </div>
                       ))}
                     </div>
@@ -356,7 +356,7 @@ export const GuestInsightsModal: React.FC<{
                             </div>
                             <span className="text-[11px] text-slate-500 flex items-center gap-1">
                               <Clock className="w-3 h-3" />
-                              {new Date(ev.created_at).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}
+                              {new Date(ev.created_at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' })}
                             </span>
                           </div>
                         );
@@ -401,7 +401,7 @@ export const GuestInsightsModal: React.FC<{
                           </span>
                         </span>
                         <span className="text-[11px] text-slate-500">
-                          آخر تحديث: {new Date(insights.active_cart.last_updated_at).toLocaleString('ar-EG')}
+                          آخر تحديث: {new Date(insights.active_cart.last_updated_at).toLocaleString('ar-EG-u-nu-latn')}
                         </span>
                       </div>
                     </div>
@@ -415,7 +415,7 @@ export const GuestInsightsModal: React.FC<{
                       {insights.cart_events.map((ce: any, i: number) => (
                         <div key={i} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex justify-between">
                           <span>{ce.name_ar} × {ce.quantity || 1}</span>
-                          <span className="text-slate-500">{new Date(ce.created_at).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                          <span className="text-slate-500">{new Date(ce.created_at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' })}</span>
                         </div>
                       ))}
                     </div>
@@ -449,7 +449,7 @@ export const GuestInsightsModal: React.FC<{
                           </div>
                           <div className="text-end">
                             <strong className="text-amber-800 font-outfit block">{formatPrice(Number(o.total || 0))}</strong>
-                            <span className="text-[11px] text-slate-500">{new Date(o.created_at).toLocaleDateString('ar-EG')}</span>
+                            <span className="text-[11px] text-slate-500">{new Date(o.created_at).toLocaleDateString('ar-EG-u-nu-latn')}</span>
                           </div>
                         </div>
                       ))}
@@ -490,7 +490,7 @@ export const GuestInsightsModal: React.FC<{
                             <strong className="text-slate-900 block">{t.subject || 'استفسار عميل'}</strong>
                             <span className="text-[11px] text-slate-500">{t.status}</span>
                           </div>
-                          <span className="text-[11px] text-slate-500">{new Date(t.updated_at).toLocaleString('ar-EG')}</span>
+                          <span className="text-[11px] text-slate-500">{new Date(t.updated_at).toLocaleString('ar-EG-u-nu-latn')}</span>
                         </div>
                       ))}
                     </div>

@@ -159,7 +159,7 @@ export const PointsPage: React.FC = () => {
                 </div>
                 <div className="flex items-baseline gap-2">
                   <span className="text-4xl font-black font-outfit text-white" data-testid="points-active-balance">
-                    {loading ? '...' : (summary?.active_balance ?? 0).toLocaleString()}
+                    {loading ? '...' : (summary?.active_balance ?? 0).toLocaleString('en-US')}
                   </span>
                   <span className="text-sm font-bold text-amber-300">{ar ? 'نقطة' : 'pts'}</span>
                 </div>
@@ -173,7 +173,7 @@ export const PointsPage: React.FC = () => {
                     <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                     <span>
                       {ar
-                        ? `أقرب انتهاء: ${summary.next_expiry.points} نقطة بتاريخ ${new Date(summary.next_expiry.expires_at).toLocaleDateString('ar-EG')}`
+                        ? `أقرب انتهاء: ${summary.next_expiry.points} نقطة بتاريخ ${new Date(summary.next_expiry.expires_at).toLocaleDateString('ar-EG-u-nu-latn')}`
                         : `Next expiry: ${summary.next_expiry.points} pts on ${new Date(summary.next_expiry.expires_at).toLocaleDateString('en-US')}`}
                     </span>
                   </p>
@@ -343,7 +343,7 @@ export const PointsPage: React.FC = () => {
                           {ar ? meta.ar : meta.en}
                         </span>
                         <span className="text-slate-400">
-                          {new Date(row.created_at).toLocaleDateString(ar ? 'ar-EG' : 'en-US')}
+                          {new Date(row.created_at).toLocaleDateString(ar ? 'ar-EG-u-nu-latn' : 'en-US')}
                         </span>
                       </div>
                       {row.note && <p className="text-slate-700 font-semibold">{row.note}</p>}
@@ -355,7 +355,7 @@ export const PointsPage: React.FC = () => {
                       </span>
                       {isGain && row.expires_at && (
                         <span className="block text-[10px] text-slate-500">
-                          {ar ? 'تنتهي:' : 'Exp:'} {new Date(row.expires_at).toLocaleDateString(ar ? 'ar-EG' : 'en-US')}
+                          {ar ? 'تنتهي:' : 'Exp:'} {new Date(row.expires_at).toLocaleDateString(ar ? 'ar-EG-u-nu-latn' : 'en-US')}
                         </span>
                       )}
                     </div>

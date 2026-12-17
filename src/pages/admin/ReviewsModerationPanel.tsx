@@ -326,7 +326,7 @@ export const ReviewsModerationPanel: React.FC<{ onNavigateToProduct?: (productId
                         </span>
                       )}
                       <span className="font-outfit text-slate-400">
-                        {rev.created_at ? new Date(rev.created_at).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }) : 'تاريخ غير محدد'}
+                        {rev.created_at ? new Date(rev.created_at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }) : 'تاريخ غير محدد'}
                       </span>
                     </div>
                   </div>

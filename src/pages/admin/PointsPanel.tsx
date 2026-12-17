@@ -261,24 +261,24 @@ export function PointsPanel() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
           <p className="text-[11px] font-bold text-slate-500">إجمالي النقاط النشطة</p>
-          <p className="text-2xl font-black text-amber-600 font-outfit mt-1">{summary.total_active_points.toLocaleString()}</p>
+          <p className="text-2xl font-black text-amber-600 font-outfit mt-1">{summary.total_active_points.toLocaleString('en-US')}</p>
           <p className="text-[11px] text-slate-500 mt-0.5">
             تساوي {formatPrice(Math.round(summary.total_active_points * (cfg.egp_per_point || 1)))}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
           <p className="text-[11px] font-bold text-slate-500">النقاط الممنوحة</p>
-          <p className="text-2xl font-black text-emerald-600 font-outfit mt-1">{summary.total_earned_points.toLocaleString()}</p>
+          <p className="text-2xl font-black text-emerald-600 font-outfit mt-1">{summary.total_earned_points.toLocaleString('en-US')}</p>
           <p className="text-[11px] text-slate-500 mt-0.5">ترحيب + طلبات + تقييمات</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
           <p className="text-[11px] font-bold text-slate-500">النقاط المستبدلة بخصومات</p>
-          <p className="text-2xl font-black text-purple-600 font-outfit mt-1">{summary.total_redeemed_points.toLocaleString()}</p>
+          <p className="text-2xl font-black text-purple-600 font-outfit mt-1">{summary.total_redeemed_points.toLocaleString('en-US')}</p>
           <p className="text-[11px] text-slate-500 mt-0.5">تم استخدامها في طلبات</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
           <p className="text-[11px] font-bold text-slate-500">العملاء أصحاب النقاط</p>
-          <p className="text-2xl font-black text-slate-900 font-outfit mt-1">{summary.participating_users.toLocaleString()}</p>
+          <p className="text-2xl font-black text-slate-900 font-outfit mt-1">{summary.participating_users.toLocaleString('en-US')}</p>
           <p className="text-[11px] text-slate-500 mt-0.5">حساب مسجل في السجل</p>
         </div>
       </div>
@@ -532,7 +532,7 @@ export function PointsPanel() {
                       <td className="py-3 px-3 text-slate-600 font-outfit">{Number(c.total_earned || 0)}</td>
                       <td className="py-3 px-3 text-slate-600 font-outfit">{Number(c.total_redeemed || 0)}</td>
                       <td className="py-3 px-3 text-slate-500">
-                        {c.next_expiry_at ? new Date(c.next_expiry_at).toLocaleDateString('ar-EG') : '—'}
+                        {c.next_expiry_at ? new Date(c.next_expiry_at).toLocaleDateString('ar-EG-u-nu-latn') : '—'}
                       </td>
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-1.5">
@@ -598,7 +598,7 @@ export function PointsPanel() {
                   <div className="flex items-center gap-3">
                     {entry.expires_at && (
                       <span className="text-[11px] text-slate-500">
-                        تنتهي: {new Date(entry.expires_at).toLocaleDateString('ar-EG')}
+                        تنتهي: {new Date(entry.expires_at).toLocaleDateString('ar-EG-u-nu-latn')}
                       </span>
                     )}
                     <span className={`font-black font-outfit text-sm ${isPos ? 'text-emerald-600' : 'text-rose-600'}`}>

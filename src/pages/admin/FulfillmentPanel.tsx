@@ -100,7 +100,7 @@ export const FulfillmentPanel: React.FC = () => {
         printOrderDocument(ord, effectiveSettings, { useIframe: !forceManual });
         await neonDb.markOrderPrinted(ord.id, 'printed');
         setRecentPrintedLog(prev => [
-          { id: ord.id, order_number: ord.order_number, at: new Date().toLocaleTimeString('ar-EG') },
+          { id: ord.id, order_number: ord.order_number, at: new Date().toLocaleTimeString('ar-EG-u-nu-latn') },
           ...prev.filter(x => x.id !== ord.id)
         ].slice(0, 8));
         await new Promise(resolve => setTimeout(resolve, 450));
@@ -331,7 +331,7 @@ export const FulfillmentPanel: React.FC = () => {
         {!refusals.length ? <p className="text-slate-500 text-sm">لا توجد حالات رفض مسجلة.</p> : <table className="w-full text-right text-xs">
           <thead className="text-slate-500 border-b border-slate-200"><tr><th className="p-2">التاريخ</th><th className="p-2">الطلب</th><th className="p-2">الهاتف</th><th className="p-2">السبب</th><th className="p-2">المندوب</th></tr></thead>
           <tbody className="divide-y divide-slate-100">{refusals.map(row => <tr key={row.id}>
-            <td className="p-2 whitespace-nowrap text-slate-500">{new Date(row.created_at).toLocaleString('ar-EG')}</td>
+            <td className="p-2 whitespace-nowrap text-slate-500">{new Date(row.created_at).toLocaleString('ar-EG-u-nu-latn')}</td>
             <td className="p-2 font-outfit">#{row.order_id}</td>
             <td className="p-2 font-outfit">{row.customer_phone}</td>
             <td className="p-2">{REASONS[row.reason] || row.reason}</td>

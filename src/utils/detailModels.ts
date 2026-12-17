@@ -91,7 +91,7 @@ export function orderDetail(
       },
       {
         label: "تاريخ الطلب",
-        value: new Date(order.created_at).toLocaleString("ar-EG"),
+        value: new Date(order.created_at).toLocaleString("ar-EG-u-nu-latn"),
       },
       { label: "العميل", value: order.customer_name },
       {

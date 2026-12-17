@@ -174,7 +174,7 @@ export default async function handler(req, res) {
 
   // Format product title and price
   const title = `${product.name_ar} | متجر جو ستور`;
-  const formattedPrice = product.price ? `${Number(product.price).toLocaleString('ar-EG')} ج.م` : '';
+  const formattedPrice = product.price ? `${Number(product.price).toLocaleString('en-US')} ج.م` : '';
   const desc = `السعر: ${formattedPrice} - ${product.description_ar || product.name_ar} - متوفر الآن لدى متجر جو ستور بالمنصورة مع ضمان معتمد.`;
 
   // Select primary image

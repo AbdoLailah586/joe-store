@@ -193,7 +193,7 @@ export const CustomerCrmTab: React.FC<{ onNavigateSection?: (section: AdminSecti
                           </td>
                           <td className="py-3 px-3"><strong className="text-amber-700 font-outfit font-black text-sm block">{formatPrice(cart.subtotal)}</strong></td>
                           <td className="py-3 px-3 text-slate-600 text-[11px]">
-                            <span className="flex items-center gap-1"><Clock className="w-3 h-3 text-slate-500" /><span>{new Date(cart.last_updated_at).toLocaleTimeString('ar-EG')}</span></span>
+                            <span className="flex items-center gap-1"><Clock className="w-3 h-3 text-slate-500" /><span>{new Date(cart.last_updated_at).toLocaleTimeString('ar-EG-u-nu-latn')}</span></span>
                           </td>
                           <td className="py-3 px-3 text-center">
                             {cart.is_abandoned ? (
@@ -269,10 +269,10 @@ export const CustomerCrmTab: React.FC<{ onNavigateSection?: (section: AdminSecti
                   </div>
                   <p className="text-slate-500">
                     {g.customer_phone ? `📞 ${g.customer_phone} • ` : ''}
-                    أول صفحة: <span dir="ltr">{g.landing_path || '/'}</span> • آخر ظهور: {new Date(g.last_seen_at).toLocaleString('ar-EG')}
+                    أول صفحة: <span dir="ltr">{g.landing_path || '/'}</span> • آخر ظهور: {new Date(g.last_seen_at).toLocaleString('ar-EG-u-nu-latn')}
                   </p>
                   <p className="text-slate-600">
-                    شاهد {g.views_count || 0} منتجات • بحث {g.searches_count || 0} مرات • السلة: {Number(g.cart_subtotal || 0).toLocaleString()} ج.م
+                    شاهد {g.views_count || 0} منتجات • بحث {g.searches_count || 0} مرات • السلة: {Number(g.cart_subtotal || 0).toLocaleString('en-US')} ج.م
                   </p>
                 </div>
 

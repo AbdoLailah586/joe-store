@@ -131,7 +131,7 @@ export const SecurityPanel: React.FC = () => {
                   {a.order_number && <span className="font-mono">#{a.order_number}</span>}
                 </div>
                 <p>{a.message}</p>
-                <p className="text-[10px] opacity-75">{new Date(a.created_at).toLocaleString('ar-EG')}</p>
+                <p className="text-[10px] opacity-75">{new Date(a.created_at).toLocaleString('ar-EG-u-nu-latn')}</p>
               </div>
               {!a.resolved ? (
                 <button
@@ -171,7 +171,7 @@ export const SecurityPanel: React.FC = () => {
                   <span dir="ltr" className="font-mono text-[11px] text-slate-600">{rep.reporter_email}</span>
                 </div>
                 <p>{rep.description}</p>
-                <p className="text-[10px] opacity-75">الموعد الأقصى للاستجابة (48h): {new Date(rep.report_deadline_at).toLocaleString('ar-EG')}</p>
+                <p className="text-[10px] opacity-75">الموعد الأقصى للاستجابة (48h): {new Date(rep.report_deadline_at).toLocaleString('ar-EG-u-nu-latn')}</p>
               </div>
               {rep.status !== 'resolved' ? (
                 <button
@@ -200,9 +200,9 @@ export const SecurityPanel: React.FC = () => {
           <table className="w-full text-right text-xs">
             <thead className="text-slate-500 border-b border-slate-200"><tr><th className="p-2">الوقت</th><th className="p-2">الموظف</th><th className="p-2">العملية</th><th className="p-2">العنصر</th><th className="p-2">السبب</th></tr></thead>
             <tbody className="divide-y divide-slate-100">{auditRows.map(row => <tr key={row.id}>
-              <td className="p-2 text-slate-500 whitespace-nowrap">{new Date(row.created_at).toLocaleString('ar-EG')}</td>
+              <td className="p-2 text-slate-500 whitespace-nowrap">{new Date(row.created_at).toLocaleString('ar-EG-u-nu-latn')}</td>
               <td className="p-2">{row.actor_name || row.actor_id || '-'}</td>
-              <td className="p-2 font-mono"><InfoButton details={{ title: 'تفاصيل عملية في سجل المراجعة', description: 'السجل يوثق عملية سابقة. عرض التفاصيل لا يعيد تنفيذها ولا يتراجع عنها.', facts: [{ label: 'العملية', value: row.action }, { label: 'المنفذ', value: row.actor_name || row.actor_id || '—' }, { label: 'العنصر', value: `${row.entity} ${row.entity_id || ''}` }, { label: 'التاريخ', value: new Date(row.created_at).toLocaleString('ar-EG') }, { label: 'السبب المسجل', value: row.reason || 'غير مسجل' }] }}>{row.action}</InfoButton></td>
+              <td className="p-2 font-mono"><InfoButton details={{ title: 'تفاصيل عملية في سجل المراجعة', description: 'السجل يوثق عملية سابقة. عرض التفاصيل لا يعيد تنفيذها ولا يتراجع عنها.', facts: [{ label: 'العملية', value: row.action }, { label: 'المنفذ', value: row.actor_name || row.actor_id || '—' }, { label: 'العنصر', value: `${row.entity} ${row.entity_id || ''}` }, { label: 'التاريخ', value: new Date(row.created_at).toLocaleString('ar-EG-u-nu-latn') }, { label: 'السبب المسجل', value: row.reason || 'غير مسجل' }] }}>{row.action}</InfoButton></td>
               <td className="p-2">{row.entity}{row.entity_id ? ` #${String(row.entity_id).slice(0, 8)}` : ''}</td>
               <td className="p-2 text-slate-500">{row.reason || '-'}</td>
             </tr>)}</tbody>

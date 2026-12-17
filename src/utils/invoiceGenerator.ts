@@ -64,7 +64,7 @@ export function buildElectronicInvoiceData(
 ): ElectronicInvoiceData {
   const invoiceNumber = order.invoice_number || `INV-${order.order_number}`;
   const issuedIso = order.created_at || new Date().toISOString();
-  const issuedAt = new Date(issuedIso).toLocaleString('ar-EG', {
+  const issuedAt = new Date(issuedIso).toLocaleString('ar-EG-u-nu-latn', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',

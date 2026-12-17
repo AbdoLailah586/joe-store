@@ -463,7 +463,7 @@ export const WhatsAppCrmAdminSection: React.FC = () => {
                     <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold">{log.notification_type}</span>
                     {log.order_number && <span className="text-[11px] font-mono text-slate-500">#{log.order_number}</span>}
                   </div>
-                  <span className="text-[11px] text-slate-500">{new Date(log.created_at).toLocaleString('ar-EG')}</span>
+                  <span className="text-[11px] text-slate-500">{new Date(log.created_at).toLocaleString('ar-EG-u-nu-latn')}</span>
                 </div>
                 <pre className="text-[11px] text-slate-700 font-cairo whitespace-pre-wrap bg-white p-3 rounded-xl border border-slate-200">{log.message_text}</pre>
                 <div className="flex items-center justify-between text-[10px]">

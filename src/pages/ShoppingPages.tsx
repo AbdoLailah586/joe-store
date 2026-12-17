@@ -98,7 +98,7 @@ export function ShoppingPages({ mode }: { mode: 'brands' | 'finder' | 'help' | '
           <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-3">تم إرسال رسالتك. سيردّ عليكِ فريق المحل هنا قريبًا.</p>
           <div className="space-y-2 max-h-72 overflow-auto border-y border-slate-100 py-2">
             {ticketThread.messages.map(entry => <div key={entry.id} className={`text-xs rounded-xl p-2.5 max-w-[85%] ${entry.sender_type === 'staff' ? 'bg-amber-50 mr-auto' : 'bg-slate-100 ml-auto text-right'}`}>
-              <p>{entry.body}</p><span className="text-[10px] text-slate-500 block mt-1">{new Date(entry.created_at).toLocaleString('ar-EG')}</span>
+              <p>{entry.body}</p><span className="text-[10px] text-slate-500 block mt-1">{new Date(entry.created_at).toLocaleString('ar-EG-u-nu-latn')}</span>
             </div>)}
           </div>
           {ticketThread.ticket.status !== 'closed' ? <div className="flex gap-2">

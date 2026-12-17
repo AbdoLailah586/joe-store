@@ -54,31 +54,31 @@ html.dark[data-theme="royal_gold"] {
   --joe-accent-soft: rgba(245, 158, 11, 0.14);
 }
 
-/* Theme 1: monochrome_noir (Balanced Black, White & Gray + Tactile Macro Leather/Weave Micro-Grain) */
+/* Theme 1: monochrome_noir (Crisp Pearl-Platinum Canvas, Pure White Cards, Graphite Charcoal Accents) */
 html[data-theme="monochrome_noir"] {
-  --joe-paper: #e8eaef;
-  --joe-surface: #f8f9fb;
-  --joe-surface-alt: #dde0e7;
-  --joe-surface-soft: #e5e7ed;
-  --joe-ink: #18191e;
-  --joe-ink-muted: #464954;
-  --joe-ink-subtle: #6b707d;
-  --joe-line: #cfd3dc;
-  --joe-line-strong: #a3a8b6;
+  --joe-paper: #eaeef4;
+  --joe-surface: #ffffff;
+  --joe-surface-alt: #f2f5fa;
+  --joe-surface-soft: #f6f8fc;
+  --joe-ink: #0f172a;
+  --joe-ink-muted: #334155;
+  --joe-ink-subtle: #526075;
+  --joe-line: #cbd4e1;
+  --joe-line-strong: #94a3b8;
 
-  --joe-accent: #2f323b;
-  --joe-accent-strong: #1d1f26;
-  --joe-accent-text: #282b33;
-  --joe-accent-soft: #dadde6;
-  --joe-accent-border: #7c818f;
-  --joe-accent-contrast: #f7f8fa;
+  --joe-accent: #1f2430;
+  --joe-accent-strong: #11151f;
+  --joe-accent-text: #1e293b;
+  --joe-accent-soft: #edf1f7;
+  --joe-accent-border: #64748b;
+  --joe-accent-contrast: #ffffff;
 
-  --joe-focus-ring: #383b45;
-  --joe-selection-bg: #2f323b;
-  --joe-selection-text: #f7f8fa;
-  --joe-scroll-track: #dcdfe6;
-  --joe-scroll-thumb: #7b808e;
-  --joe-scroll-hover: #2f323b;
+  --joe-focus-ring: #1f2430;
+  --joe-selection-bg: #1f2430;
+  --joe-selection-text: #ffffff;
+  --joe-scroll-track: #dfe4ed;
+  --joe-scroll-thumb: #7b8494;
+  --joe-scroll-hover: #1f2430;
 
   --joe-btn-radius: 10px;
 
@@ -525,24 +525,27 @@ html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-product-
 
 /* --- Theme 1: Monochrome Noir Balanced Gunmetal/Silver + Soft Leather Grain + Spot-UV --- */
 html[data-theme="monochrome_noir"] .joe-button-primary,
-html[data-theme="monochrome_noir"] .joe-buy-box > button:first-of-type {
-  background-color: #2c2f38;
+html[data-theme="monochrome_noir"] .joe-buy-box > button:first-of-type,
+html[data-theme="monochrome_noir"] .joe-storefront .joe-cta-cart {
+  background-color: #1c202a !important;
   background-image:
-    linear-gradient(135deg, rgba(44, 48, 58, 0.08) 0%, rgba(32, 35, 42, 0.85) 68%, rgba(24, 26, 33, 0.96) 100%),
+    linear-gradient(135deg, rgba(44, 48, 58, 0.08) 0%, rgba(28, 32, 42, 0.85) 68%, rgba(16, 20, 28, 0.96) 100%),
     var(--joe-leather-dark),
-    linear-gradient(135deg, #3c404b 0%, #242730 58%, #1a1c23 100%);
-  background-size: 100% 100%, 11px 11px, 100% 100%;
-  color: #f8f9fb;
-  border: 1px solid #565b69;
-  box-shadow: 0 10px 24px -8px rgba(24, 25, 30, 0.42);
+    linear-gradient(135deg, #323746 0%, #1d212b 58%, #13161e 100%) !important;
+  background-size: 100% 100%, 11px 11px, 100% 100% !important;
+  color: #ffffff !important;
+  border: 1px solid #3f4656 !important;
+  box-shadow: 0 10px 24px -8px rgba(15, 23, 42, 0.45) !important;
 }
 html[data-theme="monochrome_noir"] .joe-button-primary:hover,
-html[data-theme="monochrome_noir"] .joe-buy-box > button:first-of-type:hover {
+html[data-theme="monochrome_noir"] .joe-buy-box > button:first-of-type:hover,
+html[data-theme="monochrome_noir"] .joe-storefront .joe-cta-cart:hover {
   background-image:
-    linear-gradient(135deg, rgba(58, 63, 76, 0.05) 0%, rgba(38, 41, 50, 0.8) 70%, rgba(28, 30, 38, 0.94) 100%),
+    linear-gradient(135deg, rgba(58, 63, 76, 0.08) 0%, rgba(36, 40, 50, 0.82) 70%, rgba(22, 25, 34, 0.96) 100%),
     var(--joe-leather-dark),
-    linear-gradient(135deg, #4a4f5c 0%, #2c303a 100%);
-  border-color: #707687;
+    linear-gradient(135deg, #434a5c 0%, #242934 100%) !important;
+  border-color: #5c6478 !important;
+  transform: translateY(-1px);
 }
 html[data-theme="monochrome_noir"] .joe-button-primary::after,
 html[data-theme="monochrome_noir"] .joe-product-actions > button::after {
@@ -559,24 +562,25 @@ html[data-theme="monochrome_noir"] .joe-product-actions > button:not(:disabled):
   transform: translateX(120%);
 }
 html[data-theme="monochrome_noir"] .joe-button-dark,
-html[data-theme="monochrome_noir"] .joe-buy-box > button:nth-of-type(2) {
-  background-color: #dfe2ea;
-  background-image:
-    linear-gradient(135deg, rgba(235, 238, 244, 0.12) 0%, rgba(223, 226, 234, 0.88) 70%, rgba(214, 218, 228, 0.98) 100%),
-    var(--joe-leather-light),
-    linear-gradient(135deg, #f2f4f8 0%, #d8dce5 100%);
-  background-size: 100% 100%, 11px 11px, 100% 100%;
-  color: #1c1e24;
-  border: 1.5px solid #8c92a2;
+html[data-theme="monochrome_noir"] .joe-buy-box > button:nth-of-type(2),
+html[data-theme="monochrome_noir"] .joe-storefront .joe-cta-buy {
+  background-color: #ffffff !important;
+  background-image: linear-gradient(135deg, #ffffff 0%, #eef2f8 100%) !important;
+  background-size: 100% 100% !important;
+  color: #0f172a !important;
+  border: 2px solid #1e2430 !important;
+  box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.2) !important;
+}
+html[data-theme="monochrome_noir"] .joe-storefront .joe-cta-buy svg {
+  color: #d97706 !important;
+  fill: #f59e0b !important;
 }
 html[data-theme="monochrome_noir"] .joe-button-dark:hover,
-html[data-theme="monochrome_noir"] .joe-buy-box > button:nth-of-type(2):hover {
-  background-image:
-    linear-gradient(135deg, rgba(44, 48, 58, 0.1) 0%, rgba(30, 33, 40, 0.88) 72%, rgba(22, 24, 30, 0.98) 100%),
-    var(--joe-leather-dark),
-    linear-gradient(135deg, #353843 0%, #22252c 100%);
-  color: #f8f9fb;
-  border-color: #4d5260;
+html[data-theme="monochrome_noir"] .joe-buy-box > button:nth-of-type(2):hover,
+html[data-theme="monochrome_noir"] .joe-storefront .joe-cta-buy:hover {
+  background-image: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%) !important;
+  color: #0f172a !important;
+  border-color: #d97706 !important;
 }
 html[data-theme="monochrome_noir"] .joe-product-actions > button {
   background-color: #e4e7ee;
@@ -607,15 +611,16 @@ html.dark[data-theme="monochrome_noir"] .joe-buy-box > button:first-of-type {
   box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.45);
 }
 html.dark[data-theme="monochrome_noir"] .joe-button-dark,
-html.dark[data-theme="monochrome_noir"] .joe-buy-box > button:nth-of-type(2) {
-  background-color: #252831;
+html.dark[data-theme="monochrome_noir"] .joe-buy-box > button:nth-of-type(2),
+html.dark[data-theme="monochrome_noir"] .joe-storefront .joe-cta-buy {
+  background-color: #252831 !important;
   background-image:
     linear-gradient(135deg, rgba(40, 44, 54, 0.12) 0%, rgba(30, 33, 40, 0.88) 70%, rgba(24, 26, 32, 0.98) 100%),
     var(--joe-leather-dark),
-    linear-gradient(135deg, #2d303b 0%, #1e2027 100%);
-  background-size: 100% 100%, 11px 11px, 100% 100%;
-  color: #eff1f6;
-  border-color: #5b6172;
+    linear-gradient(135deg, #2d303b 0%, #1e2027 100%) !important;
+  background-size: 100% 100%, 11px 11px, 100% 100% !important;
+  color: #eff1f6 !important;
+  border-color: #5b6172 !important;
 }
 html.dark[data-theme="monochrome_noir"] .joe-product-actions > button {
   background-color: #262933;
@@ -645,17 +650,27 @@ html[data-theme="vanilla_espresso"] .joe-button-primary:hover,
 html[data-theme="vanilla_espresso"] .joe-buy-box > button:first-of-type:hover {
   background: linear-gradient(135deg, #6d422f 0%, #4a2a1c 100%);
 }
+html[data-theme="vanilla_espresso"] .joe-button-primary,
+html[data-theme="vanilla_espresso"] .joe-buy-box > button:first-of-type,
+html[data-theme="vanilla_espresso"] .joe-storefront .joe-cta-cart {
+  background: linear-gradient(135deg, #5b3525 0%, #3a1f14 100%) !important;
+  color: #faf5ee !important;
+  border: 1px solid rgba(250, 245, 238, 0.22) !important;
+  box-shadow: 0 10px 22px -8px rgba(58, 31, 20, 0.45);
+}
 html[data-theme="vanilla_espresso"] .joe-button-dark,
-html[data-theme="vanilla_espresso"] .joe-buy-box > button:nth-of-type(2) {
-  background: #efe3d4;
-  color: #3a1f14;
-  border: 1.5px solid #c5a88a;
+html[data-theme="vanilla_espresso"] .joe-buy-box > button:nth-of-type(2),
+html[data-theme="vanilla_espresso"] .joe-storefront .joe-cta-buy {
+  background: #efe3d4 !important;
+  color: #3a1f14 !important;
+  border: 1.5px solid #c5a88a !important;
 }
 html[data-theme="vanilla_espresso"] .joe-button-dark:hover,
-html[data-theme="vanilla_espresso"] .joe-buy-box > button:nth-of-type(2):hover {
-  background: #4a2c20;
-  color: #faf5ee;
-  border-color: #4a2c20;
+html[data-theme="vanilla_espresso"] .joe-buy-box > button:nth-of-type(2):hover,
+html[data-theme="vanilla_espresso"] .joe-storefront .joe-cta-buy:hover {
+  background: #4a2c20 !important;
+  color: #faf5ee !important;
+  border-color: #4a2c20 !important;
 }
 html[data-theme="vanilla_espresso"] .joe-product-actions > button {
   background: #f2e7d9;
@@ -693,27 +708,31 @@ html.dark[data-theme="vanilla_espresso"] .joe-product-actions > button:not(:disa
 
 /* --- Theme 3: Vanilla Latte + Espresso + 24K Gold Foil Buttons --- */
 html[data-theme="vanilla_espresso_gold"] .joe-button-primary,
-html[data-theme="vanilla_espresso_gold"] .joe-buy-box > button:first-of-type {
-  background: linear-gradient(135deg, #f7e29c 0%, #d4af37 52%, #b5891a 100%);
-  color: #23130d;
-  border: 1px solid rgba(255, 243, 190, 0.75);
+html[data-theme="vanilla_espresso_gold"] .joe-buy-box > button:first-of-type,
+html[data-theme="vanilla_espresso_gold"] .joe-storefront .joe-cta-cart {
+  background: linear-gradient(135deg, #f7e29c 0%, #d4af37 52%, #b5891a 100%) !important;
+  color: #23130d !important;
+  border: 1px solid rgba(255, 243, 190, 0.75) !important;
   box-shadow: 0 10px 26px -6px rgba(212, 175, 55, 0.45);
   font-weight: 800;
 }
 html[data-theme="vanilla_espresso_gold"] .joe-button-primary:hover,
-html[data-theme="vanilla_espresso_gold"] .joe-buy-box > button:first-of-type:hover {
-  background: linear-gradient(135deg, #fef0b8 0%, #e5c158 50%, #c59b27 100%);
+html[data-theme="vanilla_espresso_gold"] .joe-buy-box > button:first-of-type:hover,
+html[data-theme="vanilla_espresso_gold"] .joe-storefront .joe-cta-cart:hover {
+  background: linear-gradient(135deg, #fef0b8 0%, #e5c158 50%, #c59b27 100%) !important;
 }
 html[data-theme="vanilla_espresso_gold"] .joe-button-dark,
-html[data-theme="vanilla_espresso_gold"] .joe-buy-box > button:nth-of-type(2) {
-  background: linear-gradient(135deg, #321d14 0%, #1e100b 100%);
-  color: #f7e29c;
-  border: 1.5px solid #d4af37;
+html[data-theme="vanilla_espresso_gold"] .joe-buy-box > button:nth-of-type(2),
+html[data-theme="vanilla_espresso_gold"] .joe-storefront .joe-cta-buy {
+  background: linear-gradient(135deg, #321d14 0%, #1e100b 100%) !important;
+  color: #f7e29c !important;
+  border: 1.5px solid #d4af37 !important;
 }
 html[data-theme="vanilla_espresso_gold"] .joe-button-dark:hover,
-html[data-theme="vanilla_espresso_gold"] .joe-buy-box > button:nth-of-type(2):hover {
-  background: #46281c;
-  color: #fff3c4;
+html[data-theme="vanilla_espresso_gold"] .joe-buy-box > button:nth-of-type(2):hover,
+html[data-theme="vanilla_espresso_gold"] .joe-storefront .joe-cta-buy:hover {
+  background: #46281c !important;
+  color: #fff3c4 !important;
 }
 html[data-theme="vanilla_espresso_gold"] .joe-product-actions > button {
   background: linear-gradient(180deg, #fdfaf4 0%, #f3e8d5 100%);
@@ -873,10 +892,11 @@ html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-product-
   border-color: var(--joe-line);
   color: var(--joe-ink);
   border-radius: calc(var(--joe-btn-radius) + 4px);
+  box-shadow: 0 6px 20px -10px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.05);
 }
 html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-product-card:hover {
   border-color: var(--joe-line-strong);
-  box-shadow: 0 14px 32px -18px color-mix(in srgb, var(--joe-ink) 32%, transparent);
+  box-shadow: 0 18px 34px -14px rgba(15, 23, 42, 0.22);
 }
 html[data-theme="vanilla_espresso_gold"] .joe-product-card:hover {
   border-color: #d4af37;
@@ -886,8 +906,8 @@ html[data-theme="vanilla_espresso_gold"] .joe-product-card:hover {
 /* Keep media pedestal bright enough for multiply blend on product cutouts */
 html[data-theme="monochrome_noir"] .joe-product-media,
 html[data-theme="monochrome_noir"] .joe-detail-gallery {
-  background: #eef0f5;
-  border-color: var(--joe-line);
+  background: radial-gradient(circle at center, #ffffff 55%, #f2f5fa 100%);
+  border-color: #cbd4e1;
 }
 html[data-theme="vanilla_espresso"] .joe-product-media,
 html[data-theme="vanilla_espresso"] .joe-detail-gallery,
@@ -1356,6 +1376,11 @@ html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-detail-d
   background-color: var(--joe-surface) !important;
   color: var(--joe-ink);
 }
+html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-product-page .bg-white,
+html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-product-page .joe-buy-box {
+  box-shadow: 0 8px 26px -12px rgba(15, 23, 42, 0.14), 0 1px 4px rgba(15, 23, 42, 0.06);
+  border-color: #c5cedc !important;
+}
 html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-slate-50,
 html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-slate-100,
 html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-slate-100\/50,
@@ -1394,34 +1419,34 @@ html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefro
 }
 
 /* Primary Tailwind Amber -> Theme Accent CTAs & Surfaces */
-html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-amber-500,
-html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-amber-400,
+html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-amber-500:not(.joe-rating-fill),
+html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-amber-400:not(.joe-rating-fill):not(.joe-cta-buy),
 html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-amber-300,
-html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-gradient-to-r.from-amber-500 {
+html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-gradient-to-r.from-amber-500:not(.joe-cta-buy) {
   background-image: none !important;
   background-color: var(--joe-accent) !important;
   color: var(--joe-accent-contrast) !important;
   border-color: var(--joe-accent) !important;
   border-radius: var(--joe-btn-radius);
 }
-html[data-theme="vanilla_espresso_gold"] .joe-storefront .bg-amber-500,
-html[data-theme="vanilla_espresso_gold"] .joe-storefront .bg-gradient-to-r.from-amber-500 {
+html[data-theme="vanilla_espresso_gold"] .joe-storefront .bg-amber-500:not(.joe-rating-fill),
+html[data-theme="vanilla_espresso_gold"] .joe-storefront .bg-gradient-to-r.from-amber-500:not(.joe-cta-buy) {
   background-image: linear-gradient(135deg, #f7e29c 0%, #d4af37 52%, #b5891a 100%) !important;
   color: #23130d !important;
 }
-html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-amber-500,
-html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-gradient-to-r.from-amber-500 {
-  background-color: #2c2f38 !important;
+html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-amber-500:not(.joe-rating-fill),
+html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-gradient-to-r.from-amber-500:not(.joe-cta-buy) {
+  background-color: #1c202a !important;
   background-image:
-    linear-gradient(135deg, rgba(44, 48, 58, 0.08) 0%, rgba(32, 35, 42, 0.85) 68%, rgba(24, 26, 33, 0.96) 100%),
+    linear-gradient(135deg, rgba(44, 48, 58, 0.08) 0%, rgba(28, 32, 42, 0.85) 68%, rgba(16, 20, 28, 0.96) 100%),
     var(--joe-leather-dark),
-    linear-gradient(135deg, #3c404b 0%, #242730 58%, #1a1c23 100%) !important;
+    linear-gradient(135deg, #323746 0%, #1d212b 58%, #13161e 100%) !important;
   background-size: 100% 100%, 11px 11px, 100% 100% !important;
-  color: #f8f9fb !important;
-  border-color: #565b69 !important;
+  color: #ffffff !important;
+  border-color: #3f4656 !important;
 }
-html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-amber-500,
-html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-gradient-to-r.from-amber-500 {
+html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-amber-500:not(.joe-rating-fill),
+html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-gradient-to-r.from-amber-500:not(.joe-cta-buy) {
   background-color: #c8cdd8 !important;
   background-image:
     linear-gradient(135deg, rgba(220, 224, 234, 0.1) 0%, rgba(202, 207, 219, 0.84) 68%, rgba(188, 194, 208, 0.96) 100%),
@@ -1432,8 +1457,8 @@ html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-stor
   border-color: #eff1f6 !important;
 }
 
-html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-amber-500:hover,
-html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .hover\:bg-amber-400:hover {
+html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-amber-500:not(.joe-rating-fill):hover,
+html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .hover\:bg-amber-400:not(.joe-cta-buy):hover {
   background-color: var(--joe-accent-strong) !important;
 }
 
@@ -1477,10 +1502,26 @@ html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-detail-d
 html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-detail-dialog .text-amber-700 {
   color: var(--joe-accent-text) !important;
 }
-/* Ensure white/contrast text inside solid accent buttons isn't overwritten by text-amber-* */
+/* Ensure white/contrast text inside solid accent buttons & discount badges isn't overwritten */
 html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-amber-500.text-black,
 html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-amber-500.text-slate-950 {
   color: var(--joe-accent-contrast) !important;
+}
+html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .joe-discount-badge {
+  color: #ffffff !important;
+}
+html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .joe-star-icon.fill-amber-400 {
+  color: #f59e0b !important;
+  fill: #f59e0b !important;
+}
+html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .joe-rating-fill {
+  background-color: #f59e0b !important;
+}
+html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .joe-option-selected {
+  background-color: var(--joe-accent-soft) !important;
+  border-color: var(--joe-accent) !important;
+  color: var(--joe-ink) !important;
+  box-shadow: 0 0 0 1px var(--joe-accent), 0 4px 12px -6px color-mix(in srgb, var(--joe-accent) 45%, transparent) !important;
 }
 
 html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-storefront .bg-amber-50,
@@ -1927,25 +1968,23 @@ html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-bran
   border-color: #464b5b;
 }
 
-/* Alternating Product Cards (Odd Card = Gray + Soft Masked Leather/Weave Grain, Even Card = Clean Smooth Matte) */
+/* Alternating Product Cards (Odd Card = Subtle Pearl Mist Card, Even Card = Pure Crisp White Card) */
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-product-grid > .joe-product-card:nth-child(odd),
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > .joe-product-card:nth-child(odd),
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > div:nth-child(odd) > .joe-product-card {
-  background-color: #e2e5ed !important;
+  background-color: #f5f7fb !important;
   background-image:
-    radial-gradient(ellipse 88% 65% at 78% 70%, rgba(225, 228, 237, 0.02) 0%, rgba(224, 227, 236, 0.62) 55%, rgba(220, 224, 233, 0.97) 86%),
-    var(--joe-micro-dimple-light),
-    var(--joe-leather-light),
-    linear-gradient(165deg, #edeff5 0%, #d8dce6 100%) !important;
-  background-size: 100% 100%, 10px 17.5px, 14px 14px, 100% 100% !important;
-  border-color: #aeb4c4 !important;
+    radial-gradient(ellipse 88% 65% at 78% 70%, rgba(240, 243, 249, 0.1) 0%, rgba(244, 247, 252, 0.72) 55%, rgba(250, 251, 254, 0.98) 86%),
+    linear-gradient(165deg, #ffffff 0%, #eff2f8 100%) !important;
+  background-size: 100% 100%, 100% 100% !important;
+  border-color: #bcc6d6 !important;
 }
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-product-grid > .joe-product-card:nth-child(odd) .joe-product-media,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > .joe-product-card:nth-child(odd) .joe-product-media,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > div:nth-child(odd) > .joe-product-card .joe-product-media {
-  background-color: #f4f5f8;
-  background-image: radial-gradient(circle at center, rgba(248, 249, 251, 0.96) 58%, rgba(228, 231, 239, 0.85) 100%);
-  border-color: #c2c7d4;
+  background-color: #ffffff;
+  background-image: radial-gradient(circle at center, #ffffff 62%, #f1f4f9 100%);
+  border-color: #cfd6e3;
 }
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-product-grid > .joe-product-card:nth-child(odd) .joe-product-actions > button,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > .joe-product-card:nth-child(odd) .joe-product-actions > button,

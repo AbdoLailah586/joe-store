@@ -253,7 +253,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const formatPrice = (amount: number): string => {
-    const formatted = new Intl.NumberFormat(language === 'ar' ? 'ar-EG' : 'en-US').format(amount);
+    const formatted = new Intl.NumberFormat('en-US').format(amount);
     return language === 'ar' ? `${formatted} ج.م` : `${formatted} EGP`;
   };
 

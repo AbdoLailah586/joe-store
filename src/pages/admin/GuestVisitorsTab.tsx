@@ -539,7 +539,7 @@ export const GuestVisitorsTab: React.FC<{
                   <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
                     <span className="text-slate-500 flex items-center gap-1"><Clock className="w-3 h-3" />الزيارات والظهور</span>
                     <strong className="text-slate-900 block mt-0.5">
-                      {Number(g.visit_count || 1)} زيارة • {g.last_seen_at ? new Date(g.last_seen_at).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }) : '—'}
+                      {Number(g.visit_count || 1)} زيارة • {g.last_seen_at ? new Date(g.last_seen_at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' }) : '—'}
                     </strong>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">

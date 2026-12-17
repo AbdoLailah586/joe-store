@@ -1257,7 +1257,7 @@ export const AdminDashboard: React.FC = () => {
                         {ord.order_status}
                       </span>
                       <span className="text-xs text-slate-600">
-                        {new Date(ord.created_at).toLocaleString('ar-EG')}
+                        {new Date(ord.created_at).toLocaleString('ar-EG-u-nu-latn')}
                       </span>
                     </div>
 
