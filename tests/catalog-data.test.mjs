@@ -263,3 +263,22 @@ test('bulkInsertProducts avoids Apple fallback and retains explicit empty condit
   assert.equal(products[0].description_ar, '');
   assert.deepEqual(products[0].available_colors, []);
 });
+
+test('catalog storage filter options reflect active product inventory and hide when empty', () => {
+  const { getAvailableStorageOptions } = compile('src/utils/storeExpansion.ts', { './deliveryAddress': deliveryHelpers });
+  assert.deepEqual(getAvailableStorageOptions([
+    { is_active: true, storage: '', available_storages: [] },
+    { is_active: false, storage: '128GB', available_storages: ['128GB'] },
+  ]), []);
+
+  assert.deepEqual(getAvailableStorageOptions([
+    { is_active: true, storage: '512GB', available_storages: ['512GB', '256GB'] },
+    { is_active: true, storage: '128GB', available_storages: [] },
+    { is_active: false, storage: '1TB', available_storages: ['1TB'] },
+  ]), ['all', '128GB', '256GB', '512GB']);
+
+  const catalogSrc = fs.readFileSync(path.join(root, 'src/pages/Catalog.tsx'), 'utf8');
+  assert.doesNotMatch(catalogSrc, /const\s+storages\s*=\s*\['all',\s*'128GB'/);
+  assert.match(catalogSrc, /getAvailableStorageOptions\(products\)/);
+  assert.match(catalogSrc, /renderStorageFilter/);
+});

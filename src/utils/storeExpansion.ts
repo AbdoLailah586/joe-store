@@ -1,6 +1,37 @@
 import type { Product, Order } from '../types';
 import { normalizePhone } from './deliveryAddress';
 
+const PREFERRED_STORAGE_ORDER = ['64GB', '128GB', '256GB', '512GB', '1TB', '2TB'];
+
+export function getAvailableStorageOptions(
+  products: Pick<Product, 'is_active' | 'storage' | 'available_storages'>[]
+): string[] {
+  const options = new Set<string>();
+  products.forEach((product) => {
+    if (product.is_active === false) return;
+    if (typeof product.storage === 'string' && product.storage.trim()) {
+      options.add(product.storage.trim());
+    }
+    if (Array.isArray(product.available_storages)) {
+      product.available_storages.forEach((st) => {
+        if (typeof st === 'string' && st.trim()) {
+          options.add(st.trim());
+        }
+      });
+    }
+  });
+  if (options.size === 0) return [];
+  const sorted = Array.from(options).sort((a, b) => {
+    const ia = PREFERRED_STORAGE_ORDER.indexOf(a);
+    const ib = PREFERRED_STORAGE_ORDER.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b, 'en-US', { numeric: true });
+  });
+  return ['all', ...sorted];
+}
+
 export function orderBelongsToAccount(order: Pick<Order, 'customer_email' | 'customer_phone'>, account: { email?: string; phone?: string }) {
   const email = order.customer_email?.trim().toLowerCase();
   if (email) return !!account.email && email === account.email.trim().toLowerCase();

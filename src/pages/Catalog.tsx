@@ -17,7 +17,7 @@ import { ProductCard } from '../components/ProductCard';
 import { ProductGridSkeleton } from '../components/Skeletons';
 import { CategoryKey, ProductCondition } from '../types';
 import { Pagination } from '../components/Pagination';
-import { pageSlice } from '../utils/storeExpansion';
+import { getAvailableStorageOptions, pageSlice } from '../utils/storeExpansion';
 import { readStoredArray } from '../utils/browserStorage';
 import { AnimateStorefront } from '../components/motion/AnimateStorefront';
 import { useDetails } from '../components/DetailsDialog';
@@ -134,7 +134,13 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
     return ['all', ...list];
   }, [products]);
 
-  const storages = ['all', '128GB', '256GB', '512GB', '1TB'];
+  const storages = useMemo(() => getAvailableStorageOptions(products), [products]);
+
+  useEffect(() => {
+    if (!isCatalogLoading && selectedStorage !== 'all' && !storages.includes(selectedStorage)) {
+      setSelectedStorage('all');
+    }
+  }, [isCatalogLoading, selectedStorage, storages]);
 
   const activeFilterCount = useMemo(() => {
     return (selectedCategory !== 'all' ? 1 : 0) +
@@ -143,12 +149,12 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
       (selectedDeviceModel !== 'all' ? 1 : 0) +
       (selectedCondition !== 'all' ? 1 : 0) +
       (minBatteryHealth > 0 ? 1 : 0) +
-      (selectedStorage !== 'all' ? 1 : 0) +
+      (storages.length > 0 && selectedStorage !== 'all' ? 1 : 0) +
       (selectedBrand !== 'all' ? 1 : 0) +
       (Number.isFinite(maxPrice) && maxPrice < priceCeiling ? 1 : 0) +
       (availableOnly ? 1 : 0) +
       (searchQuery.trim() ? 1 : 0);
-  }, [selectedCategory, selectedSubSection, selectedDeviceBrand, selectedDeviceModel, selectedCondition, minBatteryHealth, selectedStorage, selectedBrand, maxPrice, priceCeiling, availableOnly, searchQuery]);
+  }, [selectedCategory, selectedSubSection, selectedDeviceBrand, selectedDeviceModel, selectedCondition, minBatteryHealth, storages.length, selectedStorage, selectedBrand, maxPrice, priceCeiling, availableOnly, searchQuery]);
 
   // Dynamic Categories list from settings or curated taxonomy
   const categoriesList = useMemo(() => {
@@ -249,7 +255,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
       // Price
       if (p.price > maxPrice) return false;
       // Storage
-      if (selectedStorage !== 'all' && p.storage !== selectedStorage && !p.available_storages?.includes(selectedStorage)) return false;
+      if (storages.length > 0 && selectedStorage !== 'all' && p.storage !== selectedStorage && !p.available_storages?.includes(selectedStorage)) return false;
       // Search
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -302,7 +308,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
     if (selectedCondition !== 'all') q.set('condition', selectedCondition);
     if (minBatteryHealth) q.set('battery', String(minBatteryHealth));
     if (Number.isFinite(maxPrice) && maxPrice < priceCeiling) q.set('max', String(maxPrice));
-    if (selectedStorage !== 'all') q.set('storage', selectedStorage);
+    if (storages.length > 0 && selectedStorage !== 'all') q.set('storage', selectedStorage);
     if (sortBy !== 'newest') q.set('sort', sortBy);
     if (availableOnly) q.set('stock', 'available');
     if (slice.page > 1) q.set('page', String(slice.page));
@@ -317,6 +323,35 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
     catalogTitle.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   const displayedProducts = slice.rows;
+
+  const renderStorageFilter = (variant: 'desktop' | 'mobile') => {
+    if (storages.length === 0) return null;
+    const isDesktop = variant === 'desktop';
+    return (
+      <div className="pt-3 border-t border-slate-200">
+        <h4 className={`text-xs font-bold mb-2 ${isDesktop ? 'text-slate-600 font-cairo' : 'text-slate-700'}`}>
+          {t('storage')}
+        </h4>
+        <div className="flex flex-wrap gap-1.5">
+          {storages.map(st => (
+            <button
+              key={st}
+              onClick={() => setSelectedStorage(st)}
+              className={`${isDesktop ? 'px-2.5 py-1' : 'px-3 py-1.5'} rounded-lg text-xs font-bold font-outfit border transition-all ${
+                selectedStorage === st
+                  ? 'bg-amber-500 text-black border-amber-400'
+                  : isDesktop
+                    ? 'bg-slate-100 text-slate-600 border-slate-200 hover:border-slate-200'
+                    : 'bg-slate-50 text-slate-600 border-slate-200'
+              }`}
+            >
+              {st === 'all' ? (isAr ? 'الكل' : 'All') : st}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   useEffect(() => {
     registerActiveListingPage?.(mode, slice.page);
@@ -554,26 +589,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
           </div>
 
           {/* Storage Filter */}
-          <div className="pt-3 border-t border-slate-200">
-            <h4 className="text-xs font-bold text-slate-600 mb-2 font-cairo">
-              {t('storage')}
-            </h4>
-            <div className="flex flex-wrap gap-1.5">
-              {storages.map(st => (
-                <button
-                  key={st}
-                  onClick={() => setSelectedStorage(st)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold font-outfit border transition-all ${
-                    selectedStorage === st
-                      ? 'bg-amber-500 text-black border-amber-400'
-                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:border-slate-200'
-                  }`}
-                >
-                  {st === 'all' ? (language === 'ar' ? 'الكل' : 'All') : st}
-                </button>
-              ))}
-            </div>
-          </div>
+          {renderStorageFilter('desktop')}
 
           {/* Brand Filter */}
           <div className="pt-3 border-t border-slate-200">
@@ -1035,24 +1051,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
               </div>
 
               {/* Storage */}
-              <div className="pt-3 border-t border-slate-200">
-                <h4 className="text-xs font-bold text-slate-700 mb-2">{t('storage')}</h4>
-                <div className="flex flex-wrap gap-1.5">
-                  {storages.map(st => (
-                    <button
-                      key={st}
-                      onClick={() => setSelectedStorage(st)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold font-outfit border transition-all ${
-                        selectedStorage === st
-                          ? 'bg-amber-500 text-black border-amber-400'
-                          : 'bg-slate-50 text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {st === 'all' ? (isAr ? 'الكل' : 'All') : st}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {renderStorageFilter('mobile')}
 
               {/* Brands */}
               <div className="pt-3 border-t border-slate-200">
