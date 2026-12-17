@@ -21,6 +21,13 @@ export function normalizePhone(value: string) {
   if (/^20\d{10}$/.test(phone)) return '0' + phone.slice(2);
   return phone;
 }
+export function buildPhoneCustomerEmail(phone: string) {
+  const clean = normalizePhone(phone).replace(/\D/g, '');
+  return clean ? `${clean}@customer.joestore.eg` : '';
+}
+export function isSyntheticPhoneEmail(email?: string | null) {
+  return typeof email === 'string' && /@customer\.joestore\.eg$/i.test(email.trim());
+}
 export function isEgyptianPhone(value: string) {
   return /^0(?:1[0125]\d{8}|[2-9]\d{7,9})$/.test(normalizePhone(value));
 }

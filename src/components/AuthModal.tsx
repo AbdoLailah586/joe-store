@@ -70,12 +70,9 @@ export const AuthModal: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [loading, setLoading] = useState(false);
-  const [acceptedPolicies, setAcceptedPolicies] = useState(false);
   const [parentalConfirmed, setParentalConfirmed] = useState(false);
   const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [aiTrainingOptIn, setAiTrainingOptIn] = useState(false);
-  const acceptedPoliciesRef = useRef(false);
-  acceptedPoliciesRef.current = acceptedPolicies;
   const [googleStatus, setGoogleStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [googleError, setGoogleError] = useState('');
   const [googleRetry, setGoogleRetry] = useState(0);
@@ -156,10 +153,6 @@ export const AuthModal: React.FC = () => {
   // Send the signed credential to the server for verification.
   const handleGoogleCredentialResponse = async (response: any) => {
     if (!response || !response.credential) return;
-    if (!acceptedPoliciesRef.current) {
-      setErrorMsg('يرجى وضع علامة الموافقة على الشروط وسياسة الخصوصية قبل تسجيل الدخول بحساب Google.');
-      return;
-    }
     setLoading(true);
     setErrorMsg('');
 
@@ -184,10 +177,6 @@ export const AuthModal: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    if (!acceptedPolicies) {
-      setErrorMsg('يجب الموافقة على جميع شروط الاستخدام وسياسة الخصوصية للمتابعة.');
-      return;
-    }
     if (mode === 'register' && !parentalConfirmed) {
       setErrorMsg('يرجى الإقرار بأن عمرك 18 عاماً فأكثر أو الحصول على موافقة ولي الأمر لإنشاء الحساب.');
       return;
@@ -451,15 +440,7 @@ export const AuthModal: React.FC = () => {
             {/* 1. Google One-Click Button */}
             <div className="space-y-2">
               <div className="relative flex justify-center w-full min-h-[44px]">
-                <div ref={googleBtnContainerRef} className={`flex justify-center w-full min-h-[44px] ${loading || !acceptedPolicies ? 'opacity-65' : ''}`} />
-                {!acceptedPolicies && (
-                  <button
-                    type="button"
-                    aria-label="يجب الموافقة على الشروط وسياسة الخصوصية قبل تسجيل الدخول بحساب Google"
-                    onClick={() => setErrorMsg('يرجى وضع علامة الموافقة على الشروط والسياسات أولاً قبل تسجيل الدخول عبر Google.')}
-                    className="absolute inset-0 z-10 cursor-pointer rounded-full bg-white/35"
-                  />
-                )}
+                <div ref={googleBtnContainerRef} className={`flex justify-center w-full min-h-[44px] ${loading ? 'opacity-65' : ''}`} />
               </div>
               {googleStatus === 'loading' && <p role="status" className="text-center text-xs text-slate-600">جاري تجهيز تسجيل الدخول باستخدام Google…</p>}
               {googleStatus === 'error' && (
@@ -579,56 +560,6 @@ export const AuthModal: React.FC = () => {
                 </div>
               )}
 
-              {/* Policies, Privacy & Cookies Consent Checkbox */}
-              <div
-                data-testid="auth-policy-consent"
-                className={`p-3 rounded-xl border text-[11px] leading-relaxed transition-colors ${
-                  acceptedPolicies
-                    ? 'bg-emerald-50/70 border-emerald-300 text-slate-800'
-                    : 'bg-amber-50/70 border-amber-300/80 text-slate-800'
-                }`}
-              >
-                <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    data-testid="auth-policy-checkbox"
-                    checked={acceptedPolicies}
-                    onChange={(e) => {
-                      setAcceptedPolicies(e.target.checked);
-                      if (e.target.checked && errorMsg.includes('الموافقة')) setErrorMsg('');
-                    }}
-                    className="mt-0.5 w-4 h-4 accent-amber-600 shrink-0"
-                  />
-                  <span>
-                    أوافق على{' '}
-                    <button
-                      type="button"
-                      onClick={() => { closeAuthModal(); navigate('terms'); }}
-                      className="text-amber-700 font-bold underline hover:text-amber-800"
-                    >
-                      شروط الاستخدام
-                    </button>
-                    ، و{' '}
-                    <button
-                      type="button"
-                      onClick={() => { closeAuthModal(); navigate('privacy'); }}
-                      className="text-amber-700 font-bold underline hover:text-amber-800"
-                    >
-                      سياسة الخصوصية
-                    </button>
-                    ، و{' '}
-                    <button
-                      type="button"
-                      onClick={() => { closeAuthModal(); navigate('refund'); }}
-                      className="text-amber-700 font-bold underline hover:text-amber-800"
-                    >
-                      الاستبدال والضمان والشحن
-                    </button>
-                    .
-                  </span>
-                </label>
-              </div>
-
               {mode === 'register' && (
                 <div className="space-y-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700">
                   <label className="flex items-start gap-2 cursor-pointer font-semibold text-slate-900">
@@ -683,6 +614,39 @@ export const AuthModal: React.FC = () => {
                   <span>متابعة وإرسال كود التأكيد</span>
                 )}
               </button>
+
+              <p
+                data-testid="auth-policy-notice"
+                className="text-[11px] text-slate-500 text-center leading-relaxed pt-1"
+              >
+                {mode === 'login'
+                  ? 'بمجرد الضغط على زر «تسجيل الدخول» أو المتابعة بحساب Google، فإنك توافق على '
+                  : 'بمتابعة إنشاء الحساب، فإنك توافق على '}
+                <button
+                  type="button"
+                  onClick={() => { closeAuthModal(); navigate('terms'); }}
+                  className="text-amber-700 font-bold hover:underline"
+                >
+                  شروط الاستخدام
+                </button>
+                ،{' '}
+                <button
+                  type="button"
+                  onClick={() => { closeAuthModal(); navigate('privacy'); }}
+                  className="text-amber-700 font-bold hover:underline"
+                >
+                  سياسة الخصوصية
+                </button>
+                ، و
+                <button
+                  type="button"
+                  onClick={() => { closeAuthModal(); navigate('refund'); }}
+                  className="text-amber-700 font-bold hover:underline"
+                >
+                  الاستبدال والضمان والشحن
+                </button>
+                .
+              </p>
             </form>
 
             {/* Toggle Mode */}

@@ -3,6 +3,7 @@ import { ChevronDown, User, LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
+import { isSyntheticPhoneEmail } from '../utils/deliveryAddress';
 export function AccountMenu() {
   const { user, canAccessAdmin: isAdmin, logout, openAuthModal } = useAuth();
   const { navigate } = useStore();
@@ -22,7 +23,7 @@ export function AccountMenu() {
   return <div className="relative" ref={root}>
     <button ref={trigger} onClick={() => setOpen(v => !v)} aria-expanded={open} aria-controls="account-options" aria-label={ar ? 'قائمة حسابي' : 'My account menu'} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 sm:px-3 text-sm"><span className="w-8 h-8 rounded-full bg-amber-100 text-amber-900 font-bold flex items-center justify-center">{user.name?.slice(0, 1) || 'J'}</span><span className="hidden md:block max-w-24 truncate">{user.name?.split(' ')[0]}</span><ChevronDown className="w-3 h-3" /></button>
     {open && <nav id="account-options" aria-label={ar ? 'خيارات الحساب' : 'Account options'} className="absolute end-0 mt-2 w-64 max-w-[90vw] bg-white border border-slate-200 rounded-2xl shadow-xl p-2 z-50">
-      <p className="px-3 py-2 text-xs text-slate-500 truncate border-b border-slate-100 mb-1">{user.email}</p>
+      <p className="px-3 py-2 text-xs text-slate-500 truncate border-b border-slate-100 mb-1">{isSyntheticPhoneEmail(user.email) ? (user.phone || user.name) : user.email}</p>
       {([['personal', 'الملف الشخصي', 'Profile'], ['orders', 'سجل المشتريات', 'Purchase history'], ['addresses', 'عناويني', 'Addresses'], ['payments', 'مدفوعاتي', 'My payments'], ['preferences', 'اللغة والتفضيلات', 'Language & preferences'], ['security', 'الأمان', 'Security']] as const).map(([key, a, en]) => <button key={key} onClick={() => go('profile', key)} className="block w-full text-start rounded-xl px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50">{ar ? a : en}</button>)}
       <button onClick={() => go('finder')} className="block w-full text-start px-3 py-2.5 text-sm hover:bg-slate-50 rounded-xl">{ar ? 'اختياراتي ومساعد الشراء' : 'My picks & buying assistant'}</button>
       <button onClick={() => go('wishlist')} className="block w-full text-start px-3 py-2.5 text-sm hover:bg-slate-50 rounded-xl">{ar ? 'المفضلة' : 'Wishlist'}</button>

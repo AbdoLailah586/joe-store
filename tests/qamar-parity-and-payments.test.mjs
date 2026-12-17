@@ -539,10 +539,13 @@ test('smooth image and banner transitions are configured across Home hero, Produ
   assert.match(qvSrc, /cubic-bezier\(0\.22,1,0\.36,1\)/);
 });
 
-test('AuthModal requires explicit policy acceptance while Checkout shows compact policy notice below confirm without checkbox gate', () => {
+test('AuthModal and Checkout show compact policy notices below submit buttons without policy checkbox gate', () => {
   const authSrc = fs.readFileSync(new URL('../src/components/AuthModal.tsx', import.meta.url), 'utf8');
-  assert.match(authSrc, /auth-policy-checkbox/);
-  assert.match(authSrc, /if \(!acceptedPolicies\)/);
+  assert.match(authSrc, /auth-policy-notice/);
+  assert.doesNotMatch(authSrc, /auth-policy-checkbox/);
+  assert.doesNotMatch(authSrc, /acceptedPolicies/);
+  assert.match(authSrc, /navigate\('terms'\)/);
+  assert.match(authSrc, /navigate\('privacy'\)/);
 
   const checkoutSrc = fs.readFileSync(new URL('../src/pages/Checkout.tsx', import.meta.url), 'utf8');
   assert.match(checkoutSrc, /checkout-policy-notice/);
@@ -550,6 +553,8 @@ test('AuthModal requires explicit policy acceptance while Checkout shows compact
   assert.doesNotMatch(checkoutSrc, /marketing_opt_in/);
   assert.doesNotMatch(checkoutSrc, /DetailedAddressFields/);
   assert.doesNotMatch(checkoutSrc, /customerWhatsApp/);
+  assert.doesNotMatch(checkoutSrc, /if \(!isAuthenticated\)/);
+  assert.match(checkoutSrc, /checkout-submit-button/);
   assert.match(checkoutSrc, /navigate\('terms'\)/);
   assert.match(checkoutSrc, /navigate\('privacy'\)/);
 
@@ -683,4 +688,170 @@ test('store_email defaults to abdolailah586@gmail.com, renders dynamically in Fo
     execute({}, { setHeader() {} }, { method: 'updateStoreSettings', args: [{ store_email: 'not-an-email' }] }, { user: adminUser, sql: async () => [], store: storeMock }),
     err => err.status === 400
   );
+});
+
+test('Guest createOrder auto-provisions customer account & session on first phone order, and protects existing accounts', async () => {
+  const issuedFor = [];
+  const insertedUsers = [];
+  const updatedOrders = [];
+  let existingMatch = [];
+
+  const { execute } = compile('api/store.ts', {
+    '../server/store.js': { neonDb: {}, mapRowToOrder: r => r, logAudit: async () => {} },
+    '../server/whatsappCrm.js': whatsappCrm,
+    '../server/paymentGateway.js': paymentGateway,
+    '../server/monitoring.js': monMock,
+    '../server/pricing.js': { sanitizeUploadedImage: x => x, calculateServerShippingFee: ({ subtotal }) => (subtotal >= 2500 ? 0 : 35), validateAndComputeCouponDiscount: () => ({ discount: 0 }) },
+    '../server/rateLimit.js': { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': { saveOrder: async () => true, cancelOrder: async () => true },
+    '../lib/totp.js': totp,
+    '../lib/session.js': {
+      database: () => ({}),
+      currentUser: () => null,
+      passwordMatches,
+      passwordHash,
+      pendingSecondFactor: async () => null,
+      issueSession: async (_req, _res, uid) => { issuedFor.push(uid); }
+    }
+  });
+
+  const sql = Object.assign(
+    async (strings, ...params) => {
+      const q = strings.join('?');
+      if (/FROM users[\s\S]*WHERE lower\(email\)/i.test(q)) {
+        return existingMatch;
+      }
+      if (/INSERT INTO users/i.test(q)) {
+        const created = {
+          id: params[0],
+          name: params[1],
+          email: params[2],
+          phone: params[3],
+          role: 'customer',
+          provider: 'phone',
+          email_verified: false,
+          addresses: JSON.parse(params[5] || '[]'),
+          created_at: new Date().toISOString(),
+          admin_permissions: []
+        };
+        insertedUsers.push(created);
+        return [created];
+      }
+      if (/UPDATE orders[\s\S]*SET customer_id/i.test(q)) {
+        updatedOrders.push({ id: params[2], customer_id: params[0], customer_email: params[1] });
+        return [];
+      }
+      return [];
+    },
+    { query: async () => [] }
+  );
+
+  const guestOrder = {
+    id: 'ord-guest-1',
+    order_number: 'JOE-33221',
+    customer_name: 'محمد أحمد',
+    customer_phone: '01012345678',
+    governorate: 'الدقهلية',
+    city: 'المنصورة',
+    address_details: 'شارع الجيش',
+    items: [{ product: { id: 'p1', name_ar: 'شاحن', price: 300 }, quantity: 1 }],
+    subtotal: 300,
+    shipping_fee: 35,
+    discount: 0,
+    total: 335,
+    payment_method: 'instapay'
+  };
+
+  // First order for this phone creates account, links order, and issues session
+  const res1 = await execute(
+    { headers: { host: 'www.joestore-eg.com' } },
+    { setHeader() {} },
+    { method: 'createOrder', args: [guestOrder] },
+    { user: null, sql, store: { getStoreSettings: async () => ({ store_name_ar: 'جو ستور' }) } }
+  );
+  assert.equal(res1.success, true);
+  assert.equal(insertedUsers.length, 1);
+  assert.equal(res1.user.name, 'محمد أحمد');
+  assert.equal(res1.user.phone, '01012345678');
+  assert.equal(res1.user.provider, 'phone');
+  assert.equal(res1.user.addresses[0].governorate, 'الدقهلية');
+  assert.equal(res1.user.addresses[0].city, 'المنصورة');
+  assert.equal(issuedFor.length, 1);
+  assert.equal(issuedFor[0], res1.user.id);
+  assert.equal(updatedOrders[0].customer_id, res1.user.id);
+
+  // Subsequent unauthenticated checkout with an already-existing phone must NOT auto-sign into existing account
+  existingMatch = [{ id: res1.user.id, email: res1.user.email, role: 'customer', provider: 'phone', admin_permissions: [] }];
+  const res2 = await execute(
+    { headers: { host: 'www.joestore-eg.com' } },
+    { setHeader() {} },
+    { method: 'createOrder', args: [{ ...guestOrder, id: 'ord-guest-2', order_number: 'JOE-33222' }] },
+    { user: null, sql, store: { getStoreSettings: async () => ({ store_name_ar: 'جو ستور' }) } }
+  );
+  assert.equal(res2.success, true);
+  assert.equal(res2.user, undefined);
+  assert.equal(issuedFor.length, 1);
+  assert.equal(insertedUsers.length, 1);
+});
+
+test('CartDrawer renders as a compact floating bottom box with Continue, Preview, and Checkout actions', () => {
+  const iconsMod = new Proxy({}, { get: (_, name) => name === '__esModule' ? true : () => React.createElement('svg') });
+  const sampleItem = {
+    product: {
+      id: 'prod-1',
+      name_ar: 'سوار ساعة أبل',
+      name_en: 'Apple Watch Strap',
+      price: 120,
+      stock: 5,
+      images: ['/product-placeholder.svg']
+    },
+    quantity: 1,
+    selected_color: 'أسود'
+  };
+
+  const { CartDrawer } = compile('src/components/CartDrawer.tsx', {
+    'lucide-react': iconsMod,
+    '../context/StoreContext': {
+      useStore: () => ({
+        cart: [sampleItem],
+        isCartOpen: true,
+        setIsCartOpen: () => {},
+        removeFromCart: () => {},
+        updateCartQuantity: () => {},
+        cartSubtotal: 120,
+        clearCart: () => {},
+        navigate: () => {},
+        currentTab: 'catalog',
+        settings: { free_shipping_threshold: 2500, shipping_fee_default: 35 }
+      })
+    },
+    '../context/LanguageContext': {
+      useLanguage: () => ({
+        t: (k) => k,
+        language: 'ar',
+        formatPrice: (v) => `${v} ج.م`,
+        isRTL: true
+      })
+    },
+    './DetailsDialog': { InfoButton: ({ children }) => React.createElement('span', null, children) },
+    '../utils/detailModels': { productDetail: () => ({ title: 'x', description: 'y' }) },
+    '../utils/imageUrl': { getOptimizedImageUrl: (u) => u, getImageFallbackUrl: () => '/product-placeholder.svg' },
+    './ProductWatermark': { ProductWatermark: () => null }
+  });
+
+  const html = renderToString(React.createElement(CartDrawer));
+  assert.match(html, /data-testid="floating-cart-box"/);
+  assert.match(html, /data-testid="floating-cart-checkout"/);
+  assert.match(html, /data-testid="floating-cart-preview"/);
+  assert.match(html, /data-testid="floating-cart-continue"/);
+  assert.match(html, /تمت الإضافة إلى السلة \(1\)/);
+  assert.match(html, /إتمام الطلب/);
+  assert.match(html, /معاينة السلة/);
+  assert.match(html, /استمرار/);
+  assert.doesNotMatch(html, /bg-black\/75/);
 });

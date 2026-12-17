@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { X, Trash2, ShoppingBag, ArrowRight, ArrowLeft, Plus, Minus, Truck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, Trash2, ShoppingBag, Plus, Minus, Truck, CheckCircle2 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { InfoButton } from './DetailsDialog';
@@ -17,15 +17,44 @@ export const CartDrawer: React.FC = () => {
     cartSubtotal,
     clearCart,
     navigate,
+    currentTab,
     settings
   } = useStore();
 
   const { t, language, formatPrice, isRTL } = useLanguage();
-  const estimatedShipping = cartSubtotal >= (settings.free_shipping_threshold ?? 2500) ? 0 : (settings.shipping_fee_default ?? 35);
-  const basketDetails = { title: language === 'ar' ? 'تفاصيل قيمة السلة' : 'Basket breakdown', description: language === 'ar' ? 'المجموع الفرعي هو مجموع أسعار القطع × الكميات. رسوم الشحن هنا مبدئية، وتتحدد حسب المحافظة في صفحة إتمام الطلب.' : 'Subtotal is the sum of item prices multiplied by quantities. Shipping shown here is provisional; the exact fee depends on your governorate at checkout.', facts: [{ label: language === 'ar' ? 'قيمة المنتجات' : 'Subtotal', value: formatPrice(cartSubtotal) }, { label: language === 'ar' ? 'الشحن المبدئي' : 'Provisional shipping', value: formatPrice(estimatedShipping) }, { label: language === 'ar' ? 'الإجمالي المبدئي' : 'Provisional total', value: formatPrice(cartSubtotal + estimatedShipping) }, { label: language === 'ar' ? 'حد الشحن المجاني' : 'Free-delivery threshold', value: formatPrice(settings.free_shipping_threshold ?? 2500) }], rows: cart.map((item, i) => ({ id: String(i), label: item.product.name_ar, value: formatPrice(item.product.price * item.quantity), facts: [{ label: language === 'ar' ? 'الكمية' : 'Quantity', value: item.quantity }] })) };
+  const [showSummary, setShowSummary] = useState(false);
+
+  const totalCount = cart.reduce((s, i) => s + i.quantity, 0);
+  const freeShippingThreshold = settings.free_shipping_threshold ?? 2500;
+  const remainingForFreeShipping = Math.max(0, freeShippingThreshold - cartSubtotal);
+  const estimatedShipping = remainingForFreeShipping === 0 ? 0 : (settings.shipping_fee_default ?? 35);
+  const progressPercent = Math.min(100, Math.round((cartSubtotal / Math.max(1, freeShippingThreshold)) * 100));
+
+  const basketDetails = {
+    title: language === 'ar' ? 'تفاصيل قيمة السلة' : 'Basket breakdown',
+    description:
+      language === 'ar'
+        ? 'المجموع الفرعي هو مجموع أسعار القطع × الكميات. رسوم الشحن هنا مبدئية، وتتحدد حسب المحافظة في صفحة إتمام الطلب.'
+        : 'Subtotal is the sum of item prices multiplied by quantities. Shipping shown here is provisional; the exact fee depends on your governorate at checkout.',
+    facts: [
+      { label: language === 'ar' ? 'قيمة المنتجات' : 'Subtotal', value: formatPrice(cartSubtotal) },
+      { label: language === 'ar' ? 'الشحن المبدئي' : 'Provisional shipping', value: formatPrice(estimatedShipping) },
+      { label: language === 'ar' ? 'الإجمالي المبدئي' : 'Provisional total', value: formatPrice(cartSubtotal + estimatedShipping) },
+      { label: language === 'ar' ? 'حد الشحن المجاني' : 'Free-delivery threshold', value: formatPrice(freeShippingThreshold) }
+    ],
+    rows: cart.map((item, i) => ({
+      id: String(i),
+      label: item.product.name_ar,
+      value: formatPrice(item.product.price * item.quantity),
+      facts: [{ label: language === 'ar' ? 'الكمية' : 'Quantity', value: item.quantity }]
+    }))
+  };
 
   useEffect(() => {
-    if (!isCartOpen) return;
+    if (!isCartOpen) {
+      setShowSummary(false);
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setIsCartOpen(false);
     };
@@ -33,98 +62,127 @@ export const CartDrawer: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isCartOpen, setIsCartOpen]);
 
-  if (!isCartOpen) return null;
+  if (!isCartOpen || currentTab === 'checkout' || currentTab === 'admin') return null;
 
-  const freeShippingThreshold = settings.free_shipping_threshold ?? 2500;
-  const progressPercent = Math.min(100, Math.round((cartSubtotal / freeShippingThreshold) * 100));
-  const remainingForFreeShipping = Math.max(0, freeShippingThreshold - cartSubtotal);
+  const positionClass = isRTL
+    ? 'md:right-5 md:left-auto'
+    : 'md:left-5 md:right-auto';
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
-      {/* Backdrop */}
-      <div
-        aria-label="إغلاق" onClick={() => setIsCartOpen(false)}
-        className="absolute inset-0 bg-black/75 backdrop-blur-sm transition-opacity"
-      />
-
-      <div className={`fixed inset-y-0 ${isRTL ? 'left-0' : 'right-0'} max-w-full flex pl-0`}>
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('cart')}
-          className="w-screen max-w-md bg-white dark:bg-slate-900 border-r border-amber-500/20 shadow-2xl flex flex-col justify-between text-slate-900 dark:text-slate-100"
-        >
-
-          {/* Header */}
-          <div className="p-4 bg-white border-b border-slate-200 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <ShoppingBag className="w-5 h-5 text-amber-700" />
-              <h2 className="font-bold text-base font-cairo text-slate-900">
-                {t('cart')} ({cart.reduce((s, i) => s + i.quantity, 0)})
-              </h2>
-            </div>
-            <button
-              aria-label="إغلاق" onClick={() => setIsCartOpen(false)}
-              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-100 text-slate-600 hover:text-slate-900"
-            >
-              <X className="w-5 h-5" />
-            </button>
+    <div
+      className={`fixed inset-x-3 bottom-[calc(86px+env(safe-area-inset-bottom))] md:bottom-5 ${positionClass} md:w-[400px] z-50 pointer-events-none flex justify-center md:block`}
+    >
+      <section
+        role="dialog"
+        aria-modal="false"
+        aria-label={t('cart')}
+        data-testid="floating-cart-box"
+        className="pointer-events-auto w-full max-w-[420px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.28)] overflow-hidden text-slate-900 dark:text-slate-100 animate-in fade-in slide-in-from-bottom-4 duration-200 font-cairo"
+      >
+        {/* Compact Header */}
+        <div className="px-3.5 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {cart.length > 0 ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <ShoppingBag className="w-4 h-4 text-amber-700 shrink-0" />
+            )}
+            <h2 className="font-bold text-xs sm:text-sm text-slate-900 truncate">
+              {cart.length > 0
+                ? language === 'ar'
+                  ? `تمت الإضافة إلى السلة (${totalCount})`
+                  : `Added to cart (${totalCount})`
+                : t('cart')}
+            </h2>
           </div>
 
-          {/* Free Shipping Progress Indicator */}
-          <div className="px-4 py-3 bg-amber-500/10 border-b border-amber-500/20 text-xs">
-            <div className="flex items-center justify-between font-cairo mb-1.5">
-              <span className="flex items-center gap-1.5 text-amber-700 font-semibold">
-                <Truck className="w-4 h-4 text-amber-700" />
+          <div className="flex items-center gap-2 shrink-0">
+            {cart.length > 0 && (
+              <InfoButton
+                details={basketDetails}
+                className="font-outfit font-extrabold text-xs sm:text-sm text-amber-700"
+              >
+                {formatPrice(cartSubtotal)}
+              </InfoButton>
+            )}
+            <button
+              type="button"
+              aria-label={language === 'ar' ? 'إغلاق السلة' : 'Close cart'}
+              onClick={() => setIsCartOpen(false)}
+              className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Slim Free-Shipping Progress */}
+        {cart.length > 0 && (
+          <div className="px-3.5 py-1.5 bg-amber-500/10 border-b border-amber-500/20 text-[11px]">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="flex items-center gap-1.5 text-amber-800 font-semibold truncate">
+                <Truck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                 {remainingForFreeShipping === 0 ? (
-                  <span className="text-emerald-700 font-bold">
-                    {language === 'ar' ? 'مبروك! حصلت على شحن مجاني لطلبك' : 'Congrats! Free shipping unlocked'}
+                  <span className="text-emerald-700 font-bold truncate">
+                    {language === 'ar' ? 'مبروك! حصلت على شحن مجاني' : 'Free shipping unlocked!'}
                   </span>
                 ) : (
-                  <span>
+                  <span className="truncate">
                     {language === 'ar' ? (
-                      <>تبقّى <strong className="text-slate-900 font-outfit">{formatPrice(remainingForFreeShipping)}</strong> للحصول على شحن مجاني</>
+                      <>تبقّى <strong className="font-outfit text-slate-900">{formatPrice(remainingForFreeShipping)}</strong> للشحن المجاني</>
                     ) : (
-                      <>Add <strong className="text-slate-900 font-outfit">{formatPrice(remainingForFreeShipping)}</strong> for free shipping</>
+                      <>Add <strong className="font-outfit text-slate-900">{formatPrice(remainingForFreeShipping)}</strong> for free shipping</>
                     )}
                   </span>
                 )}
               </span>
-              <span className="text-slate-600 font-outfit">{progressPercent}%</span>
+              <span className="text-[10px] text-slate-600 font-outfit shrink-0">{progressPercent}%</span>
             </div>
-            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+            <div className="w-full h-1 bg-slate-200/80 rounded-full overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-300"
+                className="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
           </div>
+        )}
 
-          {/* Cart Items List */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 divide-y divide-slate-200">
-            {cart.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-4">
-                <div className="w-20 h-20 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200">
-                  <ShoppingBag className="w-9 h-9 text-slate-400" />
-                </div>
-                <h3 className="font-bold text-base text-slate-800 font-cairo">{t('emptyCart')}</h3>
-                <p className="text-xs text-slate-600 max-w-xs leading-relaxed font-cairo">
-                  {t('emptyCartSub')}
-                </p>
-                <button
-                  onClick={() => {
-                    setIsCartOpen(false);
-                    navigate('catalog');
-                  }}
-                  className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-glow-gold transition-all"
-                >
-                  {language === 'ar' ? 'استكشف المنتجات الآن' : 'Explore Products Now'}
-                </button>
-              </div>
-            ) : (
-              cart.map((item, idx) => (
-                <div key={`${item.product.id}-${idx}`} className="pt-3 flex gap-3 items-center">
-                  <div className="relative w-16 h-16 flex-shrink-0 rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
+        {/* Items List / Empty State */}
+        {cart.length === 0 ? (
+          <div className="p-4 text-center space-y-3">
+            <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200 mx-auto">
+              <ShoppingBag className="w-5 h-5 text-slate-400" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-bold text-sm text-slate-800">{t('emptyCart')}</h3>
+              <p className="text-[11px] text-slate-600 leading-relaxed">{t('emptyCartSub')}</p>
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCartOpen(false);
+                  navigate('catalog');
+                }}
+                className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-glow-gold transition-all"
+              >
+                {language === 'ar' ? 'تصفح المنتجات' : 'Browse Products'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCartOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-200 transition-all"
+              >
+                {language === 'ar' ? 'استمرار' : 'Continue'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="max-h-[168px] sm:max-h-[210px] overflow-y-auto px-3.5 divide-y divide-slate-100 dark:divide-slate-800">
+              {cart.map((item, idx) => (
+                <div key={`${item.product.id}-${item.selected_storage || ''}-${item.selected_color || ''}-${idx}`} className="py-2.5 flex items-center gap-2.5">
+                  <div className="relative w-11 h-11 shrink-0 rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
                     <img
                       src={getOptimizedImageUrl(item.product.images[0], 'thumb')}
                       onError={e => {
@@ -139,75 +197,72 @@ export const CartDrawer: React.FC = () => {
                     />
                     <ProductWatermark size="xs" />
                   </div>
+
                   <div className="flex-1 min-w-0">
                     <h4 className="text-xs font-bold text-slate-900 line-clamp-1">
-                      <InfoButton details={productDetail(item.product, language, formatPrice)}>{language === 'ar' ? item.product.name_ar : item.product.name_en}</InfoButton>
+                      <InfoButton details={productDetail(item.product, language, formatPrice)}>
+                        {language === 'ar' ? item.product.name_ar : item.product.name_en}
+                      </InfoButton>
                     </h4>
-
-                    {/* Selected Options (Storage & Color) */}
-                    <div className="flex items-center gap-2 text-[10px] text-slate-600 mt-0.5">
+                    <div className="flex items-center flex-wrap gap-x-1.5 text-[11px] text-slate-600 mt-0.5">
                       {item.selected_storage && (
-                        <span className="font-outfit font-semibold text-amber-700">
-                          {item.selected_storage}
-                        </span>
+                        <span className="font-outfit font-semibold text-amber-700">{item.selected_storage}</span>
                       )}
-                      {item.selected_color && (
-                        <span>• {item.selected_color}</span>
-                      )}
-                      {item.product.battery_health && (
-                        <span className="text-emerald-700">بطارية {item.product.battery_health}%</span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between mt-2">
-                      <span className="text-xs font-bold text-amber-700 font-outfit">
+                      {item.selected_color && <span>• {item.selected_color}</span>}
+                      <span className="font-outfit font-bold text-slate-800">
                         {formatPrice(item.product.price)}
                       </span>
-
-                      {/* Quantity Controls */}
-                      <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-lg p-0.5">
-                        <button
-                          onClick={() => updateCartQuantity(item.product.id, item.quantity - 1, item.selected_storage, item.selected_color)}
-                          className="w-5 h-5 rounded flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-                        >
-                          <Minus className="w-3 h-3" />
-                        </button>
-                        <span className="text-xs font-bold px-1.5 font-outfit text-slate-900">
-                          {item.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => updateCartQuantity(item.product.id, item.quantity + 1, item.selected_storage, item.selected_color)}
-                          disabled={item.quantity >= item.product.stock}
-                          className="w-5 h-5 rounded flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed"
-                          title={item.quantity >= item.product.stock ? `الحد الأقصى للمخزون (${item.product.stock})` : undefined}
-                        >
-                          <Plus className="w-3 h-3" />
-                        </button>
-                      </div>
-
-                      {/* Remove Button */}
-                      <button
-                        onClick={() => removeFromCart(item.product.id, item.selected_storage, item.selected_color)}
-                        className="text-slate-500 hover:text-rose-700 transition-colors p-1"
-                        title={language === 'ar' ? 'حذف من السلة' : 'Remove from cart'}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </div>
                   </div>
-                </div>
-              ))
-            )}
-          </div>
 
-          {/* Footer & Checkout Action */}
-          {cart.length > 0 && (
-            <div className="p-4 bg-white border-t border-slate-200 space-y-3">
-              <div className="space-y-1.5 text-xs font-cairo">
+                  <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-lg p-0.5">
+                      <button
+                        type="button"
+                        aria-label={language === 'ar' ? 'تقليل الكمية' : 'Decrease quantity'}
+                        onClick={() => updateCartQuantity(item.product.id, item.quantity - 1, item.selected_storage, item.selected_color)}
+                        className="w-5 h-5 rounded flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-white transition-colors"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="text-xs font-bold px-1 font-outfit text-slate-900 min-w-[16px] text-center">
+                        {item.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={language === 'ar' ? 'زيادة الكمية' : 'Increase quantity'}
+                        onClick={() => updateCartQuantity(item.product.id, item.quantity + 1, item.selected_storage, item.selected_color)}
+                        disabled={item.quantity >= item.product.stock}
+                        className="w-5 h-5 rounded flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        title={item.quantity >= item.product.stock ? `الحد الأقصى للمخزون (${item.product.stock})` : undefined}
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-label={language === 'ar' ? 'حذف من السلة' : 'Remove from cart'}
+                      onClick={() => removeFromCart(item.product.id, item.selected_storage, item.selected_color)}
+                      className="text-slate-400 hover:text-rose-700 transition-colors p-1"
+                      title={language === 'ar' ? 'حذف من السلة' : 'Remove from cart'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Expandable Cart Breakdown */}
+            {showSummary && (
+              <div
+                data-testid="floating-cart-summary"
+                className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-700 space-y-1.5 text-[11px]"
+              >
                 <div className="flex justify-between text-slate-600">
                   <span>{t('subtotal')}</span>
-                  <InfoButton details={basketDetails} className="font-outfit font-semibold text-slate-900">{formatPrice(cartSubtotal)}</InfoButton>
+                  <span className="font-outfit font-semibold text-slate-900">{formatPrice(cartSubtotal)}</span>
                 </div>
                 <div className="flex justify-between text-slate-600">
                   <span>{t('shippingFee')}</span>
@@ -215,31 +270,66 @@ export const CartDrawer: React.FC = () => {
                     {remainingForFreeShipping === 0 ? (
                       <span className="text-emerald-700 font-bold">{t('freeShipping')}</span>
                     ) : (
-                      <span>{formatPrice(settings.shipping_fee_default ?? 35)}</span>
+                      <span>{formatPrice(estimatedShipping)}</span>
                     )}
                   </span>
                 </div>
-                <div className="flex justify-between text-sm font-bold text-slate-900 pt-2 border-t border-slate-200">
-                  <span>{t('total')}</span>
-                  <InfoButton details={basketDetails} className="font-outfit text-amber-700 text-base">{formatPrice(cartSubtotal + (remainingForFreeShipping === 0 ? 0 : (settings.shipping_fee_default ?? 35)))}</InfoButton>
+                <div className="flex items-center justify-between pt-1.5 border-t border-slate-200 dark:border-slate-700">
+                  <span className="font-bold text-xs text-slate-900">
+                    {t('total')}: <span className="font-outfit text-amber-700">{formatPrice(cartSubtotal + estimatedShipping)}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearCart}
+                    className="text-[11px] font-bold text-rose-700 hover:underline"
+                  >
+                    {language === 'ar' ? 'إفراغ السلة' : 'Clear cart'}
+                  </button>
                 </div>
               </div>
+            )}
 
-              {/* Checkout Button */}
+            {/* Compact Footer Actions */}
+            <div className="px-3.5 py-2.5 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2">
               <button
+                type="button"
+                data-testid="floating-cart-checkout"
                 onClick={() => {
                   setIsCartOpen(false);
                   navigate('checkout');
                 }}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-sm flex items-center justify-center gap-2 shadow-glow-gold active:scale-95 transition-all"
+                className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-glow-gold active:scale-95 transition-all"
               >
-                <span>{t('proceedToCheckout')}</span>
-                {isRTL ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
+                <span>{language === 'ar' ? 'إتمام الطلب' : 'Checkout'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="floating-cart-preview"
+                aria-expanded={showSummary}
+                onClick={() => setShowSummary(prev => !prev)}
+                className={`py-2 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all ${
+                  showSummary
+                    ? 'border-amber-500 bg-amber-50 text-amber-800'
+                    : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>{language === 'ar' ? 'معاينة السلة' : 'Preview'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="floating-cart-continue"
+                onClick={() => setIsCartOpen(false)}
+                className="py-2 px-3 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-all"
+              >
+                {language === 'ar' ? 'استمرار' : 'Continue'}
               </button>
             </div>
-          )}
-        </div>
-      </div>
+          </>
+        )}
+      </section>
     </div>
   );
 };

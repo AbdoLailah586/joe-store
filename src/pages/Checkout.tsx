@@ -30,7 +30,7 @@ import confetti from 'canvas-confetti';
 import { InfoButton, useDetails } from '../components/DetailsDialog';
 import { productDetail } from '../utils/detailModels';
 import { normalizeProductImage, compressImageFile } from '../utils/imageUrl';
-import { normalizePhone, isEgyptianPhone, isGoogleMapsUrl, coordsToGoogleMapsUrl } from '../utils/deliveryAddress';
+import { normalizePhone, isEgyptianPhone, isGoogleMapsUrl, coordsToGoogleMapsUrl, isSyntheticPhoneEmail } from '../utils/deliveryAddress';
 import { calculateDepositAmount, resolveClientDepositSettings } from '../utils/deposit';
 import { reverseGeocodeCoords } from '../utils/egyptLocation';
 import { initMetaPixel, trackMetaEvent } from '../utils/metaPixel';
@@ -441,22 +441,6 @@ export const Checkout: React.FC = () => {
       setErrorMsg(language==='ar'?'اتصل بالإنترنت وحدّث الكتالوج قبل تأكيد الطلب. سلتك محفوظة.':'Reconnect and refresh the catalog before confirming. Your cart is saved.');return;
     }
 
-    // Strict Requirement: User MUST be signed in to place an order
-    if (!isAuthenticated) {
-      openAuthModal(
-        language === 'ar'
-          ? 'تسجيل الدخول مطلوب لإتمام طلبك وحفظ بيانات الشحن والضمان المعتمد.'
-          : 'Sign in is required to complete your order and activate warranty.',
-        'checkout'
-      );
-      setErrorMsg(
-        language === 'ar'
-          ? 'يرجى تسجيل الدخول أو المتابعة بحساب Google لإتمام الطلب.'
-          : 'Please sign in or continue with Google to place your order.'
-      );
-      return;
-    }
-
     if (!customerName.trim()) {
       setErrorMsg(language === 'ar' ? 'يرجى كتابة الاسم بالكامل.' : 'Please enter your full name.');
       return;
@@ -484,7 +468,7 @@ export const Checkout: React.FC = () => {
 
     try {
       const cleanAddressDetails = addressDetails.trim();
-      if (saveAddress && selectedAddressId === 'new') {
+      if (user && saveAddress && selectedAddressId === 'new') {
         const saved = await addAddress({
           address_type: 'home',
           extra_details: cleanAddressDetails,
@@ -581,51 +565,27 @@ export const Checkout: React.FC = () => {
       </div>
 
       <form onSubmit={handleSubmitOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* VIP Auth Requirement Banner */}
+        {/* Optional Returning Customer Hint / Active Account Banner */}
         {!isAuthenticated ? (
-          <div className="lg:col-span-12 p-6 rounded-3xl bg-gradient-to-r from-amber-500/15 via-white to-amber-500/10 border-2 border-amber-500/40 shadow-xl space-y-4 font-cairo">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <Lock className="w-5 h-5 text-amber-700" />
-                  <h3 className="font-extrabold text-slate-900 text-sm sm:text-base">
-                    {language === 'ar' ? 'تسجيل الدخول مطلوب لإتمام هذا الطلب' : 'Sign in required to place this order'}
-                  </h3>
-                  <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-700 text-[10px] font-bold">
-                    {language === 'ar' ? 'حفظ الضمان والبيانات' : 'Warranty & Invoices'}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600">
-                  {language === 'ar'
-                    ? 'تسجيل الدخول يتيح لك تفعيل شهادة الضمان المعتمدة لجهازك، متابعة حالة الشحنة بالواتساب، واسترجاع عناوينك المحفوظة.'
-                    : 'Signing in secures your warranty certificate, automated WhatsApp tracking, and saves your delivery address.'}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => openAuthModal(undefined, 'checkout')}
-                  className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs flex items-center gap-2 shadow-md transition-all active:scale-95 border border-slate-200"
-                >
-                  <svg className="w-4 h-4" viewBox="0 0 24 24">
-                    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.65v3.03h3.88c2.27-2.09 3.665-5.17 3.665-9.12z" />
-                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.03c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.26v3.13C3.26 21.36 7.33 24 12 24z" />
-                    <path fill="#FBBC05" d="M5.28 14.29c-.25-.72-.38-1.49-.38-2.29s.13-1.57.38-2.29V6.58H1.26C.46 8.18 0 9.98 0 12s.46 3.82 1.26 5.42l4.02-3.13z" />
-                    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.26 6.58l4.02 3.13c.95-2.83 3.6-4.96 6.72-4.96z" />
-                  </svg>
-                  <span>{language === 'ar' ? 'المتابعة بحساب Google' : 'Continue with Google'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openAuthModal(undefined, 'checkout')}
-                  className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-glow-gold transition-all"
-                >
-                  {language === 'ar' ? 'تسجيل بالبريد الإلكتروني' : 'Sign in with Email'}
-                </button>
-              </div>
+          <div
+            data-testid="guest-checkout-banner"
+            className="lg:col-span-12 px-5 py-3.5 rounded-2xl bg-slate-100/80 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs font-cairo"
+          >
+            <div className="flex items-center gap-2 text-slate-700">
+              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span>
+                {language === 'ar'
+                  ? 'يمكنك إتمام الطلب مباشرة دون تسجيل دخول — سيتم فتح حساب لك تلقائياً ببيانات الطلب لمتابعة الشحنة والضمان.'
+                  : 'Order directly without signing in — an account will be created automatically from your order details.'}
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={() => openAuthModal(undefined, 'checkout')}
+              className="text-amber-700 hover:underline font-bold shrink-0 text-start sm:text-end"
+            >
+              {language === 'ar' ? 'لديك حساب مسجل؟ تسجيل الدخول' : 'Have an account? Sign in'}
+            </button>
           </div>
         ) : (
           <div className="lg:col-span-12 p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-xs font-cairo">
@@ -633,7 +593,11 @@ export const Checkout: React.FC = () => {
               <CheckCircle className="w-5 h-5 text-emerald-700" />
               <div>
                 <span className="text-slate-900 font-bold">{language === 'ar' ? 'طلبك مسجل باسم العميل:' : 'Order registered to:'} {user?.name}</span>
-                <span className="text-slate-600 text-[11px] block">{user?.email} • {user?.phone}</span>
+                <span className="text-slate-600 text-[11px] block">
+                  {isSyntheticPhoneEmail(user?.email)
+                    ? user?.phone
+                    : [user?.email, user?.phone].filter(Boolean).join(' • ')}
+                </span>
               </div>
             </div>
             <button
@@ -1372,38 +1336,28 @@ export const Checkout: React.FC = () => {
             )}
 
             {/* Confirm & Submit Button */}
-            {!isAuthenticated ? (
-              <button
-                type="button"
-                onClick={() => openAuthModal(language === 'ar' ? 'تسجيل الدخول مطلوب لإتمام طلبك وحفظ بيانات الشحن والضمان.' : 'Sign in is required to complete your order and secure warranty.', 'checkout')}
-                className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-black text-sm flex items-center justify-center gap-2 shadow-glow-gold transition-all active:scale-95 cursor-pointer font-cairo"
-              >
-                <Lock className="w-5 h-5" />
-                <span>{language === 'ar' ? 'تسجيل الدخول لإتمام الطلب وتفعيل الضمان' : 'Sign In to Complete Order & Warranty'}</span>
-              </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={isSubmitting || isOfflineCatalog}
-                className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-black text-sm flex items-center justify-center gap-2 shadow-glow-gold transition-all active:scale-95 disabled:opacity-50 cursor-pointer font-cairo"
-              >
-                {isSubmitting ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                    <span>{language === 'ar' ? 'جاري تسجيل الطلب...' : 'Placing order...'}</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle className="w-5 h-5" />
-                    <span>
-                      {language === 'ar'
-                        ? `تأكيد الطلب الآن (${formatPrice(amountDueNow)})`
-                        : `Confirm Order Now (${formatPrice(amountDueNow)})`}
-                    </span>
-                  </>
-                )}
-              </button>
-            )}
+            <button
+              type="submit"
+              disabled={isSubmitting || isOfflineCatalog}
+              data-testid="checkout-submit-button"
+              className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-black text-sm flex items-center justify-center gap-2 shadow-glow-gold transition-all active:scale-95 disabled:opacity-50 cursor-pointer font-cairo"
+            >
+              {isSubmitting ? (
+                <>
+                  <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
+                  <span>{language === 'ar' ? 'جاري تسجيل الطلب...' : 'Placing order...'}</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle className="w-5 h-5" />
+                  <span>
+                    {language === 'ar'
+                      ? `تأكيد الطلب الآن (${formatPrice(amountDueNow)})`
+                      : `Confirm Order Now (${formatPrice(amountDueNow)})`}
+                  </span>
+                </>
+              )}
+            </button>
 
             {/* Compact legal notice below button (no checkbox gate) */}
             <p

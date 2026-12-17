@@ -320,7 +320,7 @@ export function UsersTab({ onNavigateSection }: { onNavigateSection?: (section: 
     subtitle: [u.email, u.phone, u.source_label, formatRelativeSeen(u.last_seen_at || u.last_activity_at)].filter(Boolean).join(' • '),
     value: Number(u.total_spent || 0) > 0 ? `${Number(u.completed_orders_count || 0)} طلب • ${formatEgp(Number(u.total_spent))}` : Number(u.cart_items_count || 0) > 0 ? `سلة: ${formatEgp(Number(u.cart_subtotal || 0))}` : undefined,
     facts: [
-      { label: 'طريقة الدخول', value: u.provider === 'google' ? 'Google' : 'Email' },
+      { label: 'طريقة الدخول', value: u.provider === 'google' ? 'Google' : u.provider === 'phone' ? 'طلب سريع (هاتف)' : 'Email' },
       ...(accessMode(u) === 'limited'
         ? [{ label: 'الأقسام المسموحة', value: (u.admin_permissions || []).map((k: string) => sectionTitles[k] || k).join('، ') }]
         : []),
@@ -648,7 +648,7 @@ export function UsersTab({ onNavigateSection }: { onNavigateSection?: (section: 
                             </button>
                           </h2>
                           <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600 uppercase">
-                            {u.provider === 'google' ? 'GOOGLE' : 'EMAIL'}
+                            {u.provider === 'google' ? 'GOOGLE' : u.provider === 'phone' ? 'PHONE' : 'EMAIL'}
                           </span>
                           {u.email?.toLowerCase() === owner && (
                             <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">

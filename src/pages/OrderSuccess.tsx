@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 import { InfoButton } from '../components/DetailsDialog';
 import { orderDetail, productDetail } from '../utils/detailModels';
 import { generateWhatsAppWebLink, buildOrderConfirmationMessage } from '../utils/whatsappService';
@@ -25,6 +26,7 @@ import { hasAnalyticsConsent, initGa4, trackGa4Purchase } from '../utils/analyti
 
 export const OrderSuccess: React.FC = () => {
   const { currentOrder, navigate, settings } = useStore();
+  const { user } = useAuth();
   const { t, formatPrice } = useLanguage();
   const [copied, setCopied] = React.useState(false);
   const [showInvoice, setShowInvoice] = React.useState(false);
@@ -143,6 +145,12 @@ export const OrderSuccess: React.FC = () => {
         {gatewayStatus === 'paid' && (
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
             ✓ تم التحقق من الدفع الإلكتروني وحماية المعاملة
+          </div>
+        )}
+
+        {user && (
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+            ✓ تم ربط الطلب وتوثيق بياناتك بحسابك ({user.name}) لمتابعته في أي وقت
           </div>
         )}
 

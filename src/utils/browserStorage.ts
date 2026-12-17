@@ -81,7 +81,7 @@ export interface StoredUser {
   email: string;
   phone: string;
   role: 'customer' | 'admin';
-  provider: 'google' | 'email';
+  provider: 'google' | 'email' | 'phone';
   addresses: any[];
   created_at: string;
   [key: string]: any;
@@ -90,7 +90,7 @@ export interface StoredUser {
 export const isStoredUser = (value: unknown): value is StoredUser =>
   isRecord(value) && ['id', 'name', 'email', 'phone', 'created_at'].every(key => typeof value[key] === 'string')
   && (value.role === 'customer' || value.role === 'admin')
-  && (value.provider === 'google' || value.provider === 'email')
+  && (value.provider === 'google' || value.provider === 'email' || value.provider === 'phone')
   && Array.isArray(value.addresses) && value.addresses.every(address => isRecord(address)
     && ['id', 'title', 'governorate', 'city', 'details'].every(key => typeof address[key] === 'string'));
 

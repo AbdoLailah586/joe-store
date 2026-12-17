@@ -7,7 +7,7 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { canAccessSection, isFullAdmin, normalizePermissions, publicUser, OWNER_EMAIL } from '../lib/access.js';
-import { normalizePhone } from '../src/utils/deliveryAddress.js';
+import { normalizePhone, buildPhoneCustomerEmail } from '../src/utils/deliveryAddress.js';
 import { saveOrder, cancelOrder as cancelStoredOrder } from '../server/orderWrites.js';
 import { buildServerOrderWhatsAppMessage, dispatchWhatsAppViaCrm, resolveCrmConfig } from '../server/whatsappCrm.js';
 import {
@@ -273,6 +273,122 @@ function extractMetaTrackingCookies(req: any): { fbp?: string; fbc?: string } {
   } catch {
     return {};
   }
+}
+
+async function autoProvisionCheckoutAccount(
+  sql: any,
+  req: any,
+  res: any,
+  params: {
+    name: string;
+    phone: string;
+    governorate?: string;
+    city?: string;
+    address_details?: string;
+    google_maps_url?: string;
+    latitude?: number;
+    longitude?: number;
+    sessionId?: string;
+    orderId: string;
+  }
+): Promise<any | null> {
+  if (typeof sql !== 'function') return null;
+  const cleanPhone = normalizePhone(String(params.phone || ''));
+  if (cleanPhone.length !== 11) return null;
+  const autoEmail =
+    typeof buildPhoneCustomerEmail === 'function'
+      ? buildPhoneCustomerEmail(cleanPhone)
+      : `${cleanPhone}@customer.joestore.eg`;
+  if (!autoEmail) return null;
+  const phoneTail = cleanPhone.slice(-10);
+
+  const existingRows = await sql`
+    SELECT id, email, role, provider, admin_permissions
+    FROM users
+    WHERE lower(email) = ${autoEmail}
+       OR (NULLIF(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g'), '') IS NOT NULL
+           AND RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g'), 10) = ${phoneTail})
+    LIMIT 1;
+  `.catch(() => null);
+  if (!Array.isArray(existingRows)) return null;
+
+  if (existingRows.length > 0) {
+    const existing = existingRows[0];
+    if (
+      existing.role !== 'admin' &&
+      (!Array.isArray(existing.admin_permissions) || existing.admin_permissions.length === 0) &&
+      existing.provider === 'phone' &&
+      existing.email
+    ) {
+      await sql`
+        UPDATE orders
+        SET customer_id = ${existing.id}, customer_email = ${existing.email}
+        WHERE id = ${params.orderId} AND customer_email IS NULL;
+      `.catch(() => {});
+    }
+    return null;
+  }
+
+  const cleanDetails = String(params.address_details || '').trim();
+  const initialAddress = {
+    id: `addr-${Date.now()}`,
+    address_type: 'home',
+    title: 'عنوان التوصيل',
+    governorate: String(params.governorate || '').trim(),
+    city: String(params.city || '').trim(),
+    details: cleanDetails,
+    extra_details: cleanDetails,
+    ...(params.google_maps_url ? { google_maps_url: String(params.google_maps_url) } : {}),
+    ...(Number.isFinite(Number(params.latitude)) ? { latitude: Number(params.latitude) } : {}),
+    ...(Number.isFinite(Number(params.longitude)) ? { longitude: Number(params.longitude) } : {}),
+    isDefault: true
+  };
+
+  const newUserId = `usr-${Date.now()}-${randomBytes(4).toString('hex')}`;
+  const cleanName = String(params.name || '').trim().slice(0, 150) || 'عميل جو ستور';
+  const insertedRows = await sql`
+    INSERT INTO users (id, name, email, phone, password_hash, role, provider, email_verified, addresses, created_at, updated_at)
+    VALUES (
+      ${newUserId},
+      ${cleanName},
+      ${autoEmail},
+      ${cleanPhone},
+      ${''},
+      'customer',
+      'phone',
+      false,
+      ${JSON.stringify([initialAddress])}::jsonb,
+      NOW(),
+      NOW()
+    )
+    ON CONFLICT (email) DO NOTHING
+    RETURNING id, name, email, phone, avatar, role, provider, email_verified, addresses, created_at, admin_permissions, marketing_opt_in, ai_training_opt_in, parental_consent_at;
+  `.catch(() => []);
+
+  const created = Array.isArray(insertedRows) ? insertedRows[0] : null;
+  if (!created) return null;
+
+  await sql`
+    UPDATE orders
+    SET customer_id = ${created.id}, customer_email = ${created.email}
+    WHERE id = ${params.orderId};
+  `.catch(() => {});
+
+  if (params.sessionId) {
+    await sql`
+      UPDATE visitor_sessions
+      SET customer_id = ${created.id},
+          customer_name = COALESCE(NULLIF(customer_name, ''), ${cleanName}),
+          customer_phone = COALESCE(NULLIF(customer_phone, ''), ${cleanPhone}),
+          customer_email = COALESCE(NULLIF(customer_email, ''), ${created.email})
+      WHERE session_id = ${String(params.sessionId).slice(0, 160)} AND customer_id IS NULL;
+    `.catch(() => {});
+  }
+
+  if (typeof issueSession === 'function') {
+    await issueSession(req, res, created.id, sql, true);
+  }
+  return publicUser(created);
 }
 
 export async function execute(req: any,res: any,body: any,deps?: any) {
@@ -1136,6 +1252,27 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const saved = await saveOrder(sql, fullOrder);
     if (!saved) return saved;
 
+    let autoAccount: any = null;
+    if (!user) {
+      try {
+        autoAccount = await autoProvisionCheckoutAccount(sql, req, res, {
+          name: order.customer_name,
+          phone,
+          governorate: order.governorate,
+          city: order.city,
+          address_details: order.address_details,
+          google_maps_url: order.google_maps_url,
+          latitude: order.latitude,
+          longitude: order.longitude,
+          sessionId: order.session_id,
+          orderId: safeOrderId
+        });
+        if (autoAccount?.email) {
+          fullOrder.customer_email = autoAccount.email;
+        }
+      } catch {}
+    }
+
     // Server-side coupon redemption persistence so customers cannot tamper or fail settings ACL
     if (couponResult.couponCode && Array.isArray(orderSettings?.coupons) && store.updateStoreSettings) {
       try {
@@ -1218,7 +1355,8 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           mode: gatewaySession.mode,
           transactionId: gatewaySession.transactionId
         },
-        checkout_url: gatewaySession.checkoutUrl
+        checkout_url: gatewaySession.checkoutUrl,
+        ...(autoAccount ? { user: autoAccount } : {})
       };
     }
     try {
@@ -1280,10 +1418,10 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           value: serverTotal,
           orderNumber: safeOrderNumber,
           phone,
-          email: user?.email || undefined,
+          email: user?.email || autoAccount?.email || undefined,
           city: order.city || order.governorate,
           country: 'eg',
-          externalId: user?.id || undefined,
+          externalId: user?.id || autoAccount?.id || undefined,
           fbp: metaCookies.fbp,
           fbc: metaCookies.fbc,
           clientIp: serverMeta.ip_address,
@@ -1310,7 +1448,8 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       subtotal,
       discount: serverDiscount,
       shipping_fee: serverShipping,
-      total: serverTotal
+      total: serverTotal,
+      ...(autoAccount ? { user: autoAccount } : {})
     };
   }
   if(method==='getCoverOverrides') {

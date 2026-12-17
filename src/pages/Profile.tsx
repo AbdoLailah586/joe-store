@@ -29,7 +29,7 @@ import {
 import { useAuth, UserAddress } from '../context/AuthContext';
 import { DetailedAddressFields } from '../components/DetailedAddressFields';
 import type { DeliveryAddressFields, Order } from '../types';
-import { buildAddressDetails, formatDeliveryAddress, normalizeDigits, isGoogleMapsUrl } from '../utils/deliveryAddress';
+import { buildAddressDetails, formatDeliveryAddress, normalizeDigits, isGoogleMapsUrl, isSyntheticPhoneEmail } from '../utils/deliveryAddress';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { egyptianGovernorates } from '../data/governorates';
@@ -341,16 +341,24 @@ export const Profile: React.FC = () => {
               )}
 
               <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-outfit">
-                {user.provider === 'google' ? 'Google Auth' : 'Verified Email'}
+                {user.provider === 'google'
+                  ? 'Google Auth'
+                  : (user.provider === 'phone' || isSyntheticPhoneEmail(user.email))
+                    ? 'حساب سريع برقم الهاتف'
+                    : 'Verified Email'}
               </span>
             </div>
 
             <p className="text-xs text-slate-600 mt-2 flex flex-wrap items-center justify-center sm:justify-start gap-3 font-outfit">
-              <span className="flex items-center gap-1">
-                <Mail className="w-3.5 h-3.5 text-amber-700" />
-                <span>{user.email}</span>
-              </span>
-              <span>•</span>
+              {!isSyntheticPhoneEmail(user.email) && (
+                <>
+                  <span className="flex items-center gap-1">
+                    <Mail className="w-3.5 h-3.5 text-amber-700" />
+                    <span>{user.email}</span>
+                  </span>
+                  <span>•</span>
+                </>
+              )}
               <span className="flex items-center gap-1">
                 <Phone className="w-3.5 h-3.5 text-emerald-700" />
                 <span>{user.phone || 'لم يسجل هاتف'}</span>
@@ -691,6 +699,37 @@ export const Profile: React.FC = () => {
       {/* TAB 5: SECURITY (CHANGE EMAIL & PASSWORD) */}
       {activeTab === 'security' && (
         <div className="space-y-6">
+          {(user.provider === 'phone' || isSyntheticPhoneEmail(user.email)) ? (
+            <div className="p-6 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-xl space-y-4">
+              <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-700">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">حساب تلقائي برقم الهاتف</h3>
+                  <p className="text-[11px] text-slate-600">
+                    تم فتح هذا الحساب تلقائياً ببيانات طلبك ({user.phone}) دون الحاجة إلى كلمة مرور أو بريد إلكتروني.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await logoutAll();
+                  if (res.success) {
+                    showToast('success', 'تم تسجيل الخروج من جميع الأجهزة المفتوحة بنجاح.');
+                    navigate('home');
+                  } else {
+                    showToast('error', res.error || 'تعذر تنفيذ الخروج من الأجهزة.');
+                  }
+                }}
+                className="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-xs transition-all"
+              >
+                تسجيل الخروج من جميع الأجهزة
+              </button>
+            </div>
+          ) : (
+          <>
           {/* Card A: Change Email */}
           <div className="p-6 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-xl space-y-4">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
@@ -800,6 +839,8 @@ export const Profile: React.FC = () => {
               </div>
             </form>
           </div>
+          </>
+          )}
         </div>
       )}
 

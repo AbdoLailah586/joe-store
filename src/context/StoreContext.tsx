@@ -252,7 +252,7 @@ export const parseRouteFromLocation = (customUrl?: string): ParsedRoute => {
 };
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user: account, sessionReady, adminSections: accountSections = [] } = useAuth();
+  const { user: account, sessionReady, adminSections: accountSections = [], adoptSessionUser } = useAuth();
   const accountAccessKey = `${account?.id || ''}:${account?.role || ''}:${accountSections.join(',')}`;
   const CURRENT_VERSION = 'v15_ac_202_cases_and_device_filters';
   const productCacheDirty = useRef(false);
@@ -917,6 +917,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       targetPath = queryStr ? `/${tab}?${queryStr}` : `/${tab}`;
     } else if (tab === 'checkout') {
       targetPath = '/checkout';
+      setIsCartOpen(false);
     } else if (tab === 'order-success') {
       targetPath = '/order-success';
     } else if (tab === 'track-order') {
@@ -1416,6 +1417,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (Number.isFinite(persisted.deposit_amount)) newOrder.deposit_amount = persisted.deposit_amount;
       if (Number.isFinite(persisted.remaining_amount)) newOrder.remaining_amount = persisted.remaining_amount;
       if (persisted.checkout_url) newOrder.checkout_url = persisted.checkout_url;
+      if (persisted.user) {
+        adoptSessionUser?.(persisted.user);
+      }
     }
 
     // Deduct stock

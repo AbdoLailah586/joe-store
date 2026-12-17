@@ -21,7 +21,7 @@ export interface User {
   avatar?: string;
   role: 'customer' | 'admin';
   admin_permissions?: string[];
-  provider: 'google' | 'email';
+  provider: 'google' | 'email' | 'phone';
   email_verified?: boolean;
   addresses: UserAddress[];
   created_at: string;
@@ -69,6 +69,7 @@ interface AuthContextType {
   deleteAccount: () => Promise<{ success: boolean; error?: string }>;
   addAddress: (address: Omit<UserAddress, 'id'>) => Promise<{ success: boolean; error?: string }>;
   deleteAddress: (id: string) => Promise<{ success: boolean; error?: string }>;
+  adoptSessionUser?: (nextUser: User) => void;
   redirectAfterLogin: string | null;
 }
 
@@ -184,6 +185,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsAuthModalOpen(false);
     setAuthMessage('');
   };
+
+  const adoptSessionUser = useCallback((nextUser: User) => {
+    if (!nextUser?.id) return;
+    const sanitized: User = {
+      ...nextUser,
+      role: isAccountAdmin(nextUser) ? 'admin' : 'customer',
+      admin_permissions: Array.isArray(nextUser.admin_permissions) ? nextUser.admin_permissions : [],
+      addresses: Array.isArray(nextUser.addresses) ? nextUser.addresses : []
+    };
+    activeUserId.current = sanitized.id;
+    setSessionReady(true);
+    setPendingSecondFactor(false);
+    setUser(sanitized);
+    writeStoredJson('joe_store_user', sanitized);
+  }, []);
 
   // Compute strict Admin status
   const isAdmin = isAccountAdmin(user);
@@ -375,6 +391,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         deleteAccount,
         addAddress,
         deleteAddress,
+        adoptSessionUser,
         redirectAfterLogin
       }}
     >
