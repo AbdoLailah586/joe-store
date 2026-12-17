@@ -35,7 +35,9 @@ import {
   Eye,
   Award,
   Camera,
-  Upload
+  Upload,
+  Coins,
+  Tag
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useStore } from '../context/StoreContext';
@@ -564,7 +566,7 @@ export const ProductDetails: React.FC = () => {
     <div ref={detailRoot} className="joe-product-page w-full bg-slate-50 text-slate-900 font-cairo">
       <AnimateStorefront root={detailRoot} motionKey={`${product.id}-${language}`} />
       {/* 1. Amazon Top Breadcrumbs & Brand Store Strip */}
-      <div className="bg-white border-b border-slate-200 py-2.5 px-4 sm:px-6 text-xs text-slate-600">
+      <div className="bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs py-3 px-4 sm:px-6 text-xs text-slate-600">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           {/* Back button & Breadcrumbs */}
           <div className="flex items-center gap-2.5 flex-wrap">
@@ -572,7 +574,7 @@ export const ProductDetails: React.FC = () => {
               type="button"
               onClick={handleBackToCatalog}
               data-testid="product-back-button"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-300 text-slate-800 hover:text-amber-800 font-bold transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-400 text-slate-900 hover:text-amber-800 font-extrabold shadow-xs transition-all cursor-pointer shrink-0"
             >
               {isRTL ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
               <span>
@@ -582,44 +584,42 @@ export const ProductDetails: React.FC = () => {
               </span>
             </button>
             <nav className="flex items-center gap-1.5 flex-wrap">
-              <button onClick={() => navigate('home')} className="hover:text-amber-700 transition-colors">الرئيسية</button>
-              <span className="text-slate-600">/</span>
+              <button onClick={() => navigate('home')} className="hover:text-amber-700 font-semibold transition-colors">الرئيسية</button>
+              <span className="text-slate-400">/</span>
               <button
                 onClick={() => (listingReturn && ['catalog', 'wishlist', 'deals', 'recent'].includes(listingReturn.tab) ? handleBackToCatalog() : navigate('catalog'))}
-                className="hover:text-amber-700 transition-colors"
+                className="hover:text-amber-700 font-semibold transition-colors"
               >
                 الهواتف والإكسسوارات
               </button>
-              <span className="text-slate-600">/</span>
+              <span className="text-slate-400">/</span>
               {product.brand && (
                 <>
-                  <button type="button" className="text-amber-700 hover:text-amber-800 font-semibold hover:underline cursor-pointer" onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand, search: '' })}>{product.brand}</button>
-                  <span className="text-slate-600">/</span>
+                  <button type="button" className="text-amber-700 hover:text-amber-800 font-bold hover:underline cursor-pointer" onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand, search: '' })}>{product.brand}</button>
+                  <span className="text-slate-400">/</span>
                 </>
               )}
-              <span className="text-slate-800 truncate max-w-xs">{product.name_ar}</span>
+              <span className="text-slate-900 font-bold truncate max-w-xs">{product.name_ar}</span>
             </nav>
           </div>
 
           {/* Jump Links & Store Banner */}
-          <div className="flex items-center gap-4 text-[11px]">
+          <div className="flex items-center gap-2 text-[11px]">
             <a
               href="#about-item"
-              className="text-slate-600 hover:text-amber-700 hidden md:inline transition-colors"
+              className="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-slate-700 hover:border-amber-400 hover:text-amber-800 font-bold hidden md:inline-flex transition-colors"
             >
               عن السلعة
             </a>
-            <span className="text-slate-700 hidden md:inline">|</span>
             <a
               href="#features-showcase"
-              className="text-slate-600 hover:text-amber-700 hidden md:inline transition-colors"
+              className="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-slate-700 hover:border-amber-400 hover:text-amber-800 font-bold hidden md:inline-flex transition-colors"
             >
               ميزات المنتج
             </a>
-            <span className="text-slate-700 hidden md:inline">|</span>
             <a
               href="#customer-reviews"
-              className="text-slate-600 hover:text-amber-700 transition-colors flex items-center gap-1"
+              className="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-slate-700 hover:border-amber-400 hover:text-amber-800 font-bold transition-colors inline-flex items-center gap-1"
             >
               <span>التقييمات ({product.reviews_count})</span>
             </a>
@@ -638,52 +638,53 @@ export const ProductDetails: React.FC = () => {
              ------------------------------------------------------------ */}
           <div className="lg:col-span-5 flex flex-col gap-4 items-start lg:sticky self-start" style={{ top: 'calc(var(--store-header-height, 150px) + 16px)' }}>
 
-            {/* Gallery Wrapper (Thumbnails + Main Image with Mobile Touch Swipe) */}
-            <div className="w-full flex flex-col md:flex-row gap-4 items-start">
-              {/* Vertical Thumbnails (Desktop/Tablet) */}
-              {galleryImages.length > 1 && (
-                <div className="flex md:flex-col gap-2.5 overflow-x-auto md:overflow-y-auto max-h-[480px] scrollbar-none order-2 md:order-1 flex-shrink-0">
-                  {galleryImages.map((img, idx) => (
-                    <button
-                      key={idx}
-                      onMouseEnter={() => setSelectedImage(idx)}
-                      onClick={() => setSelectedImage(idx)}
-                      className={`w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-2 bg-slate-100 transition-all flex-shrink-0 relative ${
-                        selectedImage === idx
-                          ? 'border-amber-400 shadow-glow-gold scale-105'
-                          : 'border-slate-200 opacity-70 hover:opacity-100 hover:border-slate-500'
-                      }`}
-                    >
-                      <img
-                        src={getOptimizedImageUrl(img, 'thumb')}
-                        onError={e => {
-                          const next = getImageFallbackUrl(e.currentTarget.src, img);
-                          if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
-                          e.currentTarget.src = next;
-                        }}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                  ))}
-                </div>
-              )}
+            {/* Gallery Wrapper (Unified Elevated Studio Card) */}
+            <div className="w-full rounded-3xl bg-white border border-slate-200/90 p-3.5 sm:p-5 shadow-md space-y-3.5">
+              <div className="w-full flex flex-col md:flex-row gap-3.5 items-start">
+                {/* Vertical Thumbnails (Desktop/Tablet) */}
+                {galleryImages.length > 1 && (
+                  <div className="flex md:flex-col gap-2.5 overflow-x-auto md:overflow-y-auto max-h-[480px] scrollbar-none order-2 md:order-1 flex-shrink-0">
+                    {galleryImages.map((img, idx) => (
+                      <button
+                        key={idx}
+                        onMouseEnter={() => setSelectedImage(idx)}
+                        onClick={() => setSelectedImage(idx)}
+                        className={`w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-2 bg-slate-50 transition-all flex-shrink-0 relative ${
+                          selectedImage === idx
+                            ? 'border-amber-500 shadow-glow-gold scale-105'
+                            : 'border-slate-200 opacity-75 hover:opacity-100 hover:border-slate-400'
+                        }`}
+                      >
+                        <img
+                          src={getOptimizedImageUrl(img, 'thumb')}
+                          onError={e => {
+                            const next = getImageFallbackUrl(e.currentTarget.src, img);
+                            if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
+                            e.currentTarget.src = next;
+                          }}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
 
-              {/* Main Image with Zoom Magnifier & Mobile Swipe */}
-              <div className="flex-1 w-full order-1 md:order-2 space-y-3">
-                <div
-                  ref={imageContainerRef}
-                  onTouchStart={handleTouchStart}
-                  onTouchMove={handleTouchMove}
-                  onTouchEnd={handleTouchEnd}
-                  onMouseEnter={() => setIsZooming(true)}
-                  onMouseLeave={() => setIsZooming(false)}
-                  onMouseMove={handleMouseMove}
-                  onClick={() => setLightboxOpen(true)}
-                  className="joe-detail-gallery aspect-square w-full rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 relative cursor-crosshair group select-none shadow-xl touch-pan-y"
-                >
+                {/* Main Image with Zoom Magnifier & Mobile Swipe */}
+                <div className="flex-1 w-full order-1 md:order-2 space-y-3">
+                  <div
+                    ref={imageContainerRef}
+                    onTouchStart={handleTouchStart}
+                    onTouchMove={handleTouchMove}
+                    onTouchEnd={handleTouchEnd}
+                    onMouseEnter={() => setIsZooming(true)}
+                    onMouseLeave={() => setIsZooming(false)}
+                    onMouseMove={handleMouseMove}
+                    onClick={() => setLightboxOpen(true)}
+                    className="joe-detail-gallery aspect-square w-full rounded-2xl overflow-hidden bg-slate-50 border border-slate-200 relative cursor-crosshair group select-none shadow-sm touch-pan-y"
+                  >
                   {galleryImages.map((img, idx) => {
                     const n = galleryImages.length;
                     const shouldRenderImg = idx === selectedImage || idx === (selectedImage + 1) % n || idx === (selectedImage - 1 + n) % n;
@@ -730,13 +731,13 @@ export const ProductDetails: React.FC = () => {
                   {/* Badges on Main Image */}
                   <div className="absolute top-3 right-3 flex flex-col gap-1.5 pointer-events-none z-10">
                     {product.discount_percentage > 0 && (
-                      <span className="px-2.5 py-1 rounded-lg bg-rose-600/90 text-slate-900 font-extrabold text-[11px] backdrop-blur-md shadow-md">
+                      <span className="joe-discount-badge px-3 py-1 rounded-xl bg-gradient-to-l from-rose-600 to-rose-500 text-white font-black text-[11px] shadow-md tracking-tight">
                         خصم {product.discount_percentage}%
                       </span>
                     )}
                     {product.is_best_seller && (
-                      <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-black font-extrabold text-[11px] shadow-md flex items-center gap-1">
-                        <Flame className="w-3.5 h-3.5 fill-black" />
+                      <span className="px-3 py-1 rounded-xl bg-amber-500 text-black font-extrabold text-[11px] shadow-md flex items-center gap-1">
+                        <Flame className="w-3.5 h-3.5 fill-current" />
                         الأكثر مبيعاً
                       </span>
                     )}
@@ -810,10 +811,10 @@ export const ProductDetails: React.FC = () => {
                 </div>
 
                 {/* Share and Wishlist below image */}
-                <div className="flex items-center justify-between text-xs text-slate-600 px-1">
+                <div className="grid grid-cols-2 gap-2.5 text-xs pt-1">
                   <button
                     onClick={handleShareProduct}
-                    className="flex items-center gap-1.5 hover:text-amber-700 transition-colors py-1 px-2 rounded-lg hover:bg-slate-100"
+                    className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50/90 hover:bg-white hover:border-amber-400 text-slate-700 hover:text-amber-700 font-bold shadow-xs transition-all cursor-pointer"
                   >
                     <Share2 className="w-4 h-4" />
                     <span>مشاركة رابط السلعة</span>
@@ -821,7 +822,11 @@ export const ProductDetails: React.FC = () => {
 
                   <button
                     onClick={() => toggleWishlist(product.id)}
-                    className="flex items-center gap-1.5 hover:text-rose-700 transition-colors py-1 px-2 rounded-lg hover:bg-slate-100"
+                    className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border font-bold shadow-xs transition-all cursor-pointer ${
+                      isLiked
+                        ? 'border-rose-300 bg-rose-50 text-rose-700'
+                        : 'border-slate-200 bg-slate-50/90 hover:bg-white hover:border-rose-300 text-slate-700 hover:text-rose-700'
+                    }`}
                   >
                     <Heart className={`w-4 h-4 ${isLiked ? 'fill-rose-500 text-rose-700' : ''}`} />
                     <span>{isLiked ? 'في قائمة الرغبات' : 'إضافة للرغبات'}</span>
@@ -829,9 +834,10 @@ export const ProductDetails: React.FC = () => {
                 </div>
               </div>
             </div>
+            </div>
 
-            {/* MOBILE ONLY: Brand Link, Title, Rating, Social Proof (Now placed directly under Gallery) */}
-            <div className="lg:hidden space-y-2 mb-1 w-full">
+            {/* MOBILE ONLY: Brand Link, Title, Rating, Social Proof */}
+            <div className="lg:hidden rounded-3xl bg-white border border-slate-200/90 p-4 shadow-sm space-y-2.5 w-full">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 {product.brand ? (
                   <button
@@ -897,20 +903,26 @@ export const ProductDetails: React.FC = () => {
             </div>
 
             {/* MOBILE ONLY: Price + Stock + Action Buttons (Directly attached under image, Amazon-style) */}
-            <div className="lg:hidden w-full mt-1 p-4 rounded-2xl bg-white border border-amber-500/30 space-y-3.5 shadow-md">
+            <div className="lg:hidden w-full mt-1 p-4 rounded-3xl bg-white border border-slate-200 space-y-3.5 shadow-md">
               {/* Price row */}
               <div className="space-y-2">
-                <div className="flex items-baseline gap-2.5 flex-wrap">
+                <div className="flex items-center gap-2.5 flex-wrap">
                   {product.discount_percentage > 0 && (
-                    <span className="text-xl font-black text-rose-700 font-outfit">
+                    <span className="joe-discount-badge px-2.5 py-0.5 rounded-lg bg-rose-600 text-white text-sm font-black font-outfit">
                       -{product.discount_percentage}%
                     </span>
                   )}
-                  <span className="text-2xl font-black text-amber-700 font-outfit">{displayedPrice}</span>
+                  <span className="text-2xl font-black text-slate-900 font-outfit">{displayedPrice}</span>
                   {product.original_price > product.price && product.price > 0 && (
-                    <span className="text-xs text-slate-500 line-through font-outfit">
-                      سعر القائمة: {formatPrice(product.original_price)}
-                    </span>
+                    <>
+                      <span className="text-xs text-slate-500 line-through font-outfit">
+                        سعر القائمة: {formatPrice(product.original_price)}
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
+                        <Tag className="w-3 h-3" />
+                        <span>وفر {formatPrice(product.original_price - product.price)}</span>
+                      </span>
+                    </>
                   )}
                 </div>
                 {hasWarranty && (
@@ -987,24 +999,24 @@ export const ProductDetails: React.FC = () => {
               </div>
 
               {/* Action Buttons: Add to Cart & Buy Now */}
-              <div className="space-y-2 pt-1">
-                {/* Add to Cart (Amazon Yellow) */}
+              <div className="space-y-2.5 pt-1">
+                {/* Add to Cart (Primary Action) */}
                 <button
                   onClick={handleAddToCart}
                   disabled={!canPurchase}
-                  className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-sm flex items-center justify-center gap-2 shadow-glow-gold transition-all active:scale-95"
+                  className="joe-cta-cart w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-sm flex items-center justify-center gap-2 shadow-glow-gold transition-all active:scale-95 cursor-pointer"
                 >
                   <ShoppingCart className="w-4 h-4" />
                   <span>أضف إلى عربة التسوق</span>
                 </button>
 
-                {/* Buy Now (Amazon Gold) */}
+                {/* Buy Now (Instant Checkout - Distinct Secondary CTA) */}
                 <button
                   onClick={handleBuyNow}
                   disabled={!canPurchase}
-                  className="w-full py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-sm flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md"
+                  className="joe-cta-buy w-full py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-sm flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md cursor-pointer"
                 >
-                  <Zap className="w-4 h-4 fill-black" />
+                  <Zap className="w-4 h-4 fill-current" />
                   <span>شراء الآن (إتمام فوري)</span>
                 </button>
 
@@ -1029,103 +1041,129 @@ export const ProductDetails: React.FC = () => {
           </div>
 
           {/* ------------------------------------------------------------
-              COLUMN 2: Center Product Details (4.5 cols on lg)
+              COLUMN 2: Center Product Details (4 cols on lg — Modular Elevated Cards)
              ------------------------------------------------------------ */}
-          <div className="lg:col-span-4 space-y-5">
-            {/* DESKTOP ONLY: Brand Store Link, Title, SKU, Rating, Price Box */}
-            <div className="hidden lg:block space-y-5">
-              {/* Brand Store Link */}
+          <div className="lg:col-span-4 space-y-4">
+            {/* DESKTOP ONLY: Card 2A — Brand, Title, SKU & Social Proof */}
+            <div className="hidden lg:block rounded-3xl bg-white border border-slate-200/90 p-5 shadow-md space-y-4">
+              {/* Brand Store Pill + SKU Chip */}
               <div>
-                {product.brand && (
-                  <div className="flex items-center gap-2 mb-1">
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
+                  {product.brand ? (
                     <button
                       type="button"
                       onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand, search: '' })}
-                      className="text-xs font-bold text-amber-700 hover:text-amber-600 hover:underline cursor-pointer flex items-center gap-1 transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-50 border border-slate-200 hover:border-amber-400 text-xs font-extrabold text-slate-800 hover:text-amber-700 cursor-pointer transition-all shadow-xs"
                       title={`عرض جميع منتجات ماركة ${product.brand}`}
                     >
-                      <Award className="w-3.5 h-3.5 text-amber-700" />
+                      <Award className="w-3.5 h-3.5 text-amber-600" />
                       <span>{product.brand}</span>
                     </button>
-                  </div>
-                )}
+                  ) : (
+                    <span />
+                  )}
 
-                {/* Amazon Detailed Title */}
-                <h1 key={`${product.id}-${language}`} data-split-title className="text-lg sm:text-2xl font-black text-slate-900 font-cairo leading-relaxed">
+                  <div className="flex items-center gap-2 text-[11px] font-outfit">
+                    {enriched.asin && (
+                      <span className="px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 font-semibold">
+                        ASIN: <strong className="text-slate-900">{enriched.asin}</strong>
+                      </span>
+                    )}
+                    <span className="px-2.5 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 font-semibold">
+                      SKU: <strong className="text-slate-900">{product.sku || product.id}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Detailed Title */}
+                <h1 key={`${product.id}-${language}`} data-split-title className="text-xl xl:text-[22px] font-black text-slate-900 font-cairo leading-snug">
                   {language === 'ar' ? enriched.detailed_title_ar : enriched.detailed_title_en}
                 </h1>
-                {notice && <p role="note" className="mt-3 p-3 rounded-xl border border-amber-500/50 bg-amber-500/10 text-xs leading-relaxed text-amber-700 font-bold">{notice}</p>}
-                {!!product.data_sources?.length && <div className="mt-2 text-[11px] text-slate-600 flex flex-wrap gap-2">
+                {notice && <p role="note" className="mt-3 p-3 rounded-xl border border-amber-500/50 bg-amber-500/10 text-xs leading-relaxed text-amber-800 font-bold">{notice}</p>}
+                {!!product.data_sources?.length && <div className="mt-2.5 text-[11px] text-slate-600 flex flex-wrap gap-2">
                   <span>{language === 'ar' ? 'مصادر معلومات المنتج:' : 'Product sources:'}</span>
                   {product.data_sources.filter(source => /^https?:\/\//.test(source.url)).map(source =>
-                    <a key={source.url} href={source.url} target="_blank" rel="noopener noreferrer" className="text-amber-700 underline">{source.title || source.url}</a>)}
+                    <a key={source.url} href={source.url} target="_blank" rel="noopener noreferrer" className="text-amber-700 font-bold underline">{source.title || source.url}</a>)}
                 </div>}
-
-                {/* ASIN / SKU */}
-                <div className="flex items-center gap-3 text-[11px] text-slate-600 mt-1 font-outfit">
-                  {enriched.asin && <span>ASIN: <strong className="text-slate-600">{enriched.asin}</strong></span>}
-                  <span>SKU: <strong className="text-slate-600">{product.sku || product.id}</strong></span>
-                </div>
               </div>
 
               {/* Ratings & Social Proof Strip */}
-              <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200 text-xs">
-                {/* Star Rating */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200/80 text-xs">
                 {product.reviews_count > 0 && product.rating > 0 ? (
-                  <a href="#customer-reviews" className="flex items-center gap-1 text-amber-700 hover:underline">
+                  <a href="#customer-reviews" className="flex items-center gap-1.5 hover:underline">
                     <span className="font-extrabold font-outfit text-sm text-slate-900">{product.rating}</span>
                     <div className="flex">
                       {[...Array(5)].map((_, i) => (
                         <Star
                           key={i}
-                          className={`w-3.5 h-3.5 ${i < Math.floor(product.rating) ? 'fill-amber-400 text-amber-700' : 'text-slate-300'}`}
+                          className={`joe-star-icon w-4 h-4 ${i < Math.floor(product.rating) ? 'fill-amber-400 text-amber-500' : 'text-slate-300'}`}
                         />
                       ))}
                     </div>
-                    <span className="text-slate-600 text-[11px] mr-1">({product.reviews_count} تقييم)</span>
+                    <span className="text-slate-600 text-[11px] font-bold mr-1">({product.reviews_count} تقييم)</span>
                   </a>
                 ) : (
-                  <a href="#customer-reviews" className="flex items-center gap-1 text-slate-500 hover:text-slate-700 text-xs">
+                  <a href="#customer-reviews" className="flex items-center gap-2 text-slate-600 hover:text-slate-900 text-xs font-semibold">
                     <div className="flex">
                       {[...Array(5)].map((_, i) => (
                         <Star key={i} className="w-3.5 h-3.5 text-slate-300" />
                       ))}
                     </div>
-                    <span className="text-[11px] mr-1">لا توجد تقييمات بعد</span>
+                    <span className="text-[11px]">لا توجد تقييمات بعد</span>
                   </a>
                 )}
 
-                {/* Amazon's Choice Badge */}
-                {product.is_featured && <span className="px-2 py-0.5 rounded bg-white border border-amber-500/40 text-[11px] font-bold text-amber-700 flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-amber-700" />
-                  <span>اختيار جو ستور</span>
-                </span>}
+                {product.is_featured && (
+                  <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-300 text-[11px] font-extrabold text-amber-800 flex items-center gap-1 shadow-xs">
+                    <Sparkles className="w-3 h-3 text-amber-600" />
+                    <span>اختيار جو ستور</span>
+                  </span>
+                )}
               </div>
+            </div>
 
-              {/* Price Box */}
-              <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3">
-                <div className="flex items-baseline gap-3 flex-wrap">
+            {/* DESKTOP ONLY: Card 2B — Price, Savings, Rewards, Options & Payment Strip */}
+            <div className="hidden lg:block rounded-3xl bg-white border border-slate-200/90 p-5 shadow-md space-y-4">
+              <div className="space-y-3">
+                <div className="flex items-center gap-2.5 flex-wrap">
                   {product.discount_percentage > 0 && (
-                    <span className="text-2xl font-black text-rose-700 font-outfit">
+                    <span className="joe-discount-badge px-2.5 py-1 rounded-xl bg-rose-600 text-white text-sm font-black font-outfit shadow-xs">
                       -{product.discount_percentage}%
                     </span>
                   )}
-                  <span className="text-3xl font-black text-amber-700 font-outfit">{displayedPrice}</span>
+                  <span className="text-3xl font-black text-slate-900 font-outfit tracking-tight">{displayedPrice}</span>
                   {product.original_price > product.price && product.price > 0 && (
-                    <span className="text-xs text-slate-500 line-through font-outfit">
-                      سعر القائمة: {formatPrice(product.original_price)}
-                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs text-slate-500 line-through font-outfit">
+                        سعر القائمة: {formatPrice(product.original_price)}
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
+                        <Tag className="w-3 h-3" />
+                        <span>وفر {formatPrice(product.original_price - product.price)}</span>
+                      </span>
+                    </div>
                   )}
                 </div>
 
-                {hasWarranty && (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
-                    <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
-                    <span>{language === 'ar' ? `ضمان معتمد: ${warrantyText}` : `Certified warranty: ${warrantyText}`}</span>
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasWarranty && (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
+                      <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span>{language === 'ar' ? `ضمان معتمد: ${warrantyText}` : `Certified warranty: ${warrantyText}`}</span>
+                    </div>
+                  )}
 
-                <p className="text-[11px] text-slate-600">
+                  {product.price > 0 && canPurchase && settings.points_settings?.enabled !== false && (settings.points_settings?.points_per_100_egp ?? 5) > 0 && product.price >= Number(settings.points_settings?.min_order_amount_for_points ?? 0) && Math.floor((product.price / 100) * Number(settings.points_settings?.points_per_100_egp ?? 5)) > 0 && (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-extrabold">
+                      <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>
+                        +{Math.floor((product.price / 100) * Number(settings.points_settings?.points_per_100_egp ?? 5))} نقطة مكافأة
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <p className="text-[11px] text-slate-600 font-medium">
                   {hasWarranty
                     ? (language === 'ar'
                       ? 'تأكد من الملحقات والضمان والتوافق مع المحل قبل الشراء.'
@@ -1136,130 +1174,170 @@ export const ProductDetails: React.FC = () => {
                 </p>
 
                 {/* Live Animated Payment Options */}
-                <div className="pt-2 border-t border-slate-200">
+                <div className="pt-2.5 border-t border-slate-200/80">
                   <PaymentMethodsStrip language={language} />
                 </div>
               </div>
             </div>
 
-            {/* Model Variants (if applicable) */}
-            {product.model_variants && product.model_variants.length > 0 && (
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-600">
-                  الطراز المختار: <strong className="text-amber-700">{product.model_name || 'النموذج القياسي'}</strong>
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {product.model_variants.map((v, i) => (
-                    <button
-                      key={i}
-                      onClick={() => {
-                        if (v.id) navigate('product', v.id);
-                      }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
-                        v.id === product.id
-                          ? 'border-amber-400 bg-amber-500/15 text-slate-900 shadow-sm'
-                          : 'border-slate-200 bg-slate-100 text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <span>{v.name}</span>
-                      {v.price && <span className="text-[10px] text-amber-700/90 mr-1.5 font-outfit">({formatPrice(v.price)})</span>}
-                    </button>
-                  ))}
-                </div>
+            {/* Variants / Colors / Storage Container (Shown cleanly on Desktop & Mobile inside crisp Card when options exist) */}
+            {((product.model_variants && product.model_variants.length > 0) ||
+              (product.available_colors && product.available_colors.length > 0) ||
+              (product.available_storages && product.available_storages.length > 0)) && (
+              <div className="rounded-3xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-md space-y-4">
+                {/* Model Variants */}
+                {product.model_variants && product.model_variants.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-700">الطراز المختار:</span>
+                      <strong className="text-slate-900 font-extrabold px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200">
+                        {product.model_name || 'النموذج القياسي'}
+                      </strong>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {product.model_variants.map((v, i) => (
+                        <button
+                          key={i}
+                          onClick={() => {
+                            if (v.id) navigate('product', v.id);
+                          }}
+                          className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            v.id === product.id
+                              ? 'joe-option-selected border-amber-500 bg-amber-50 text-slate-900 shadow-xs'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span>{v.name}</span>
+                          {v.price && <span className="text-[10px] text-amber-700/90 mr-1.5 font-outfit">({formatPrice(v.price)})</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Colors Selection Swatches */}
+                {product.available_colors && product.available_colors.length > 0 && (
+                  <div className={`${product.model_variants?.length ? 'pt-3 border-t border-slate-200/80' : ''} space-y-2`}>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-700">اللون:</span>
+                      {selectedColor && (
+                        <strong className="text-slate-900 font-extrabold px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200">
+                          {selectedColor}
+                        </strong>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {product.available_colors.map((c, i) => {
+                        const colorLabel = (language === 'ar' ? (c.name_ar || c.name_en) : (c.name_en || c.name_ar)) || c.hex || `لون ${i + 1}`;
+                        const matchKey = c.name_ar || c.name_en || c.hex || '';
+                        const isActive = selectedColor === matchKey || selectedColor === c.name_ar;
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => setSelectedColor(matchKey)}
+                            className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                              isActive
+                                ? 'joe-option-selected border-amber-500 bg-amber-50 text-slate-900 ring-1 ring-amber-400 shadow-xs'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span
+                              style={{ backgroundColor: c.hex || '#64748b' }}
+                              className="w-4 h-4 rounded-full border border-slate-900/25 shadow-inner shrink-0"
+                            />
+                            <span>{colorLabel}</span>
+                            {isActive && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Storages Selection (for phones) */}
+                {product.available_storages && product.available_storages.length > 0 && (
+                  <div className={`${(product.model_variants?.length || product.available_colors?.length) ? 'pt-3 border-t border-slate-200/80' : ''} space-y-2`}>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-700">سعة التخزين:</span>
+                      {selectedStorage && (
+                        <strong className="text-slate-900 font-extrabold px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 font-outfit">
+                          {selectedStorage}
+                        </strong>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {product.available_storages.map(st => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setSelectedStorage(st)}
+                          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold font-outfit transition-all border cursor-pointer ${
+                            selectedStorage === st
+                              ? 'joe-option-selected bg-amber-500 text-black border-amber-500 shadow-xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400 hover:bg-slate-50'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Colors Selection Swatches */}
-            {product.available_colors && product.available_colors.length > 0 && (
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-600">
-                  اللون: <strong className="text-amber-700">{selectedColor}</strong>
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {product.available_colors.map((c, i) => (
-                    <button
-                      key={i}
-                      onClick={() => setSelectedColor(c.name_ar)}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all ${
-                        selectedColor === c.name_ar
-                          ? 'border-amber-400 bg-amber-500/15 text-slate-900 ring-1 ring-amber-400'
-                          : 'border-slate-200 bg-slate-100 text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <span
-                        style={{ backgroundColor: c.hex }}
-                        className="w-3.5 h-3.5 rounded-full border border-slate-200 shadow-sm"
-                      />
-                      <span>{language === 'ar' ? c.name_ar : c.name_en}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Storages Selection (for phones) */}
-            {product.available_storages && product.available_storages.length > 0 && (
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-600">
-                  سعة التخزين: <strong className="text-amber-700">{selectedStorage}</strong>
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {product.available_storages.map(st => (
-                    <button
-                      key={st}
-                      onClick={() => setSelectedStorage(st)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold font-outfit transition-all border ${
-                        selectedStorage === st
-                          ? 'bg-amber-500 text-black border-amber-400 shadow-glow-gold'
-                          : 'bg-slate-100 text-slate-600 border-slate-200 hover:border-slate-200'
-                      }`}
-                    >
-                      {st}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Quick Specs Attribute Table */}
+            {/* Card 2C — Quick Specs Attribute Card */}
             {displayedQuickSpecs.length > 0 && (
-              <div className="pt-2 border-t border-slate-200 space-y-2">
-                <h3 className="text-xs font-bold text-slate-600">المواصفات الأساسية:</h3>
-                <div className="rounded-xl border border-slate-200 bg-slate-100/60 overflow-hidden divide-y divide-slate-200 text-xs">
-                  {displayedQuickSpecs.map(([key, val]) => (
-                    <div key={key} className="w-full text-start grid grid-cols-12 px-3 py-2">
-                      <span className="col-span-5 text-slate-600 font-medium">{key}</span>
-                      <span className="col-span-7 text-slate-900 font-bold">{val}</span>
+              <div className="rounded-3xl border border-slate-200/90 bg-white shadow-md overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50/90 border-b border-slate-200 flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-xs">
+                    <Layers className="w-3.5 h-3.5 text-amber-700" />
+                  </span>
+                  <h3 className="text-xs font-black text-slate-900">المواصفات الأساسية</h3>
+                </div>
+                <div className="divide-y divide-slate-200/80 text-xs">
+                  {displayedQuickSpecs.map(([key, val], idx) => (
+                    <div
+                      key={key}
+                      className={`w-full text-start grid grid-cols-12 px-4 py-2.5 items-center ${
+                        idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'
+                      }`}
+                    >
+                      <span className="col-span-5 text-slate-600 font-semibold">{key}</span>
+                      <span className="col-span-7 text-slate-900 font-extrabold">{val}</span>
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* About This Item (Amazon Bullet Points) */}
-            <div id="about-item" className="pt-4 border-t border-slate-200 space-y-3">
-              <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                <Info className="w-4 h-4 text-amber-700" />
-                <span>عن هذه السلعة:</span>
-              </h3>
-              <ul className="space-y-2 text-xs text-slate-600 leading-relaxed pr-2 list-none">
+            {/* Card 2D — About This Item (Bullet Points inside crisp Card) */}
+            <div id="about-item" className="rounded-3xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-md space-y-3">
+              <div className="flex items-center gap-2 pb-2.5 border-b border-slate-200/80">
+                <span className="w-7 h-7 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center">
+                  <Info className="w-4 h-4 text-amber-700" />
+                </span>
+                <h3 className="text-sm font-black text-slate-900">عن هذه السلعة</h3>
+              </div>
+              <ul className="space-y-2 text-xs text-slate-700 leading-relaxed list-none">
                 {enriched.about_item.map((bullet, idx) => {
                   const parts = bullet.split(']:');
                   if (parts.length === 2) {
                     return (
-                      <li key={idx} className="flex items-start gap-2">
-                        <span className="text-amber-700 font-bold mt-0.5">•</span>
+                      <li key={idx} className="flex items-start gap-2.5 p-2.5 rounded-2xl bg-slate-50/80 border border-slate-200/70">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                         <div>
-                          <strong className="text-amber-700 font-bold">{parts[0].replace('[', '')}:</strong>
-                          <span className="text-slate-600 mr-1">{parts[1]}</span>
+                          <strong className="text-slate-900 font-extrabold">{parts[0].replace('[', '')}:</strong>
+                          <span className="text-slate-700 mr-1">{parts[1]}</span>
                         </div>
                       </li>
                     );
                   }
                   return (
-                    <li key={idx} className="flex items-start gap-2">
-                      <span className="text-amber-700 font-bold mt-0.5">•</span>
-                      <span>{bullet}</span>
+                    <li key={idx} className="flex items-start gap-2.5 p-2.5 rounded-2xl bg-slate-50/80 border border-slate-200/70">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span className="text-slate-700 font-medium">{bullet}</span>
                     </li>
                   );
                 })}
@@ -1268,61 +1346,73 @@ export const ProductDetails: React.FC = () => {
           </div>
 
           {/* ------------------------------------------------------------
-              COLUMN 3: Right Amazon Buy Box (2.5 cols on lg - Desktop Only)
+              COLUMN 3: Right Amazon Buy Box (3 cols on lg - Desktop Only)
              ------------------------------------------------------------ */}
           <div className="hidden lg:block lg:col-span-3 lg:sticky self-start" style={{ top: 'calc(var(--store-header-height, 150px) + 16px)' }}>
-            <div className="joe-buy-box rounded-2xl bg-white border border-amber-500/30 p-5 space-y-4 shadow-xl relative">
-              {/* Price inside Buy Box */}
-              <div>
-                <div className="text-2xl font-black text-amber-700 font-outfit">
-                  {displayedPrice}
+            <div className="joe-buy-box rounded-3xl bg-white border border-slate-200/95 p-5 space-y-4 shadow-lg relative overflow-hidden">
+              {/* Price & Availability Header inside Buy Box */}
+              <div className="pb-3.5 border-b border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-2xl font-black text-slate-900 font-outfit">
+                    {displayedPrice}
+                  </span>
+                  {product.discount_percentage > 0 && (
+                    <span className="joe-discount-badge px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[11px] font-black font-outfit">
+                      -{product.discount_percentage}%
+                    </span>
+                  )}
                 </div>
-                <p className="text-[11px] text-slate-600 mt-0.5">
+                <p className="text-[11px] text-slate-600 font-medium">
                   {language === 'ar' ? 'سعر البيع المسجل لدى المحل' : 'Store-listed selling price'}
                 </p>
               </div>
 
               {/* Delivery info */}
-              <div className="space-y-1.5 text-xs border-t border-slate-200 pt-3">
-                <div className="flex items-start gap-2 text-slate-800">
+              <div className="space-y-2 text-xs">
+                <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-slate-800">
                   <Truck className="w-4 h-4 text-emerald-700 mt-0.5 flex-shrink-0" />
-                  <div>
-                    <span className="font-bold text-emerald-700">{language === 'ar' ? 'التوصيل حسب المحافظة' : 'Delivery depends on your location'}</span>
+                  <div className="space-y-0.5">
+                    <span className="font-extrabold text-emerald-700 block">{language === 'ar' ? 'التوصيل حسب المحافظة' : 'Delivery depends on your location'}</span>
                     <p className="text-[11px] text-slate-600">
                       {language === 'ar' ? 'التكلفة والموعد عند تأكيد الطلب' : 'Cost and timing are confirmed with your order'}
                     </p>
+                    <div className="text-[11px] text-slate-600 flex items-center gap-1 pt-0.5">
+                      <span>التوصيل إلى:</span>
+                      <strong className="text-slate-900">مصر (كافة المحافظات)</strong>
+                    </div>
                   </div>
-                </div>
-
-                <div className="text-[11px] text-slate-600 flex items-center gap-1.5 pr-6">
-                  <span>التوصيل إلى:</span>
-                  <strong className="text-slate-900">مصر (كافة المحافظات)</strong>
                 </div>
               </div>
 
-              {/* Stock status */}
-              <div className="space-y-1">
-                <div className="text-emerald-700 font-black text-sm flex items-center gap-1.5">
-                  <CheckCircle className="w-4 h-4" />
-                  <span>{product.stock > 0 && product.in_stock !== false ? (language === 'ar' ? 'متوفر في المخزون' : 'In stock') : (language === 'ar' ? 'غير متوفر حالياً' : 'Out of stock')}</span>
+              {/* Stock status Pill */}
+              <div className="space-y-1.5">
+                <div
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-black w-full ${
+                    product.stock > 0 && product.in_stock !== false
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
+                  <CheckCircle className="w-4 h-4 shrink-0" />
+                  <span>{product.stock > 0 && product.in_stock !== false ? (language === 'ar' ? 'متوفر في المخزون وجاهز للشحن' : 'In stock & ready') : (language === 'ar' ? 'غير متوفر حالياً' : 'Out of stock')}</span>
                 </div>
                 {product.stock > 0 && product.stock <= 20 && (
-                  <p className="text-[11px] text-amber-700 font-bold">
+                  <p className="text-[11px] text-amber-700 font-bold px-1">
                     متبقي فقط {product.stock} قطع في المحل - اطلب قريباً!
                   </p>
                 )}
               </div>
 
               {/* Quantity Selector */}
-              <div className="space-y-1 pt-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-600 font-bold">الكمية المطلوبة:</span>
-                  <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl px-1.5 py-1">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
+                  <span className="text-slate-700 font-extrabold">الكمية المطلوبة:</span>
+                  <div className="flex items-center bg-white border border-slate-200 rounded-xl px-1 py-0.5 shadow-xs">
                     <button
                       type="button"
                       onClick={() => setQuantity(Math.max(1, quantity - 1))}
                       disabled={!canPurchase || quantity <= 1}
-                      className="w-7 h-7 flex items-center justify-center text-slate-600 hover:text-slate-900 font-bold text-base disabled:opacity-30 rounded-lg hover:bg-slate-200"
+                      className="w-7 h-7 flex items-center justify-center text-slate-700 hover:text-slate-950 font-bold text-base disabled:opacity-30 rounded-lg hover:bg-slate-100 cursor-pointer"
                     >
                       -
                     </button>
@@ -1336,13 +1426,13 @@ export const ProductDetails: React.FC = () => {
                         if (isNaN(val)) setQuantity(1);
                         else setQuantity(Math.max(1, Math.min(product.stock, val)));
                       }}
-                      className="w-12 text-center bg-transparent font-outfit font-bold text-slate-900 text-sm focus:outline-none"
+                      className="w-11 text-center bg-transparent font-outfit font-black text-slate-900 text-sm focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setQuantity(Math.min(product.stock, quantity + 1))}
                       disabled={!canPurchase || quantity >= product.stock}
-                      className="w-7 h-7 flex items-center justify-center text-slate-600 hover:text-slate-900 font-bold text-base disabled:opacity-30 rounded-lg hover:bg-slate-200"
+                      className="w-7 h-7 flex items-center justify-center text-slate-700 hover:text-slate-950 font-bold text-base disabled:opacity-30 rounded-lg hover:bg-slate-100 cursor-pointer"
                     >
                       +
                     </button>
@@ -1356,24 +1446,24 @@ export const ProductDetails: React.FC = () => {
               </div>
 
               {/* Action Buttons */}
-              <div className="space-y-2 pt-2">
-                {/* Add to Cart (Amazon Amber) */}
+              <div className="space-y-2.5 pt-1">
+                {/* Add to Cart (Primary Action) */}
                 <button
                   onClick={handleAddToCart}
                   disabled={!canPurchase}
-                  className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-glow-gold transition-all active:scale-95"
+                  className="joe-cta-cart w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-glow-gold transition-all active:scale-95 cursor-pointer"
                 >
                   <ShoppingCart className="w-4 h-4" />
                   <span>أضف إلى عربة التسوق</span>
                 </button>
 
-                {/* Buy Now (Amazon Gold) */}
+                {/* Buy Now (Instant Checkout - Distinct Secondary Action) */}
                 <button
                   onClick={handleBuyNow}
                   disabled={!canPurchase}
-                  className="w-full py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md"
+                  className="joe-cta-buy w-full py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md cursor-pointer"
                 >
-                  <Zap className="w-4 h-4 fill-black" />
+                  <Zap className="w-4 h-4 fill-current" />
                   <span>شراء الآن (إتمام فوري)</span>
                 </button>
 
@@ -1381,7 +1471,7 @@ export const ProductDetails: React.FC = () => {
               </div>
 
               {/* Guarantees & Seller info */}
-              <div className="text-[11px] text-slate-600 border-t border-slate-200 pt-3 space-y-2">
+              <div className="p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/80 text-[11px] text-slate-600 space-y-2">
                 <div className="flex items-center justify-between">
                   <span>يُشحن من:</span>
                   <strong className="text-slate-900">متجر جو ستور الرسمي</strong>
@@ -1390,11 +1480,11 @@ export const ProductDetails: React.FC = () => {
                   <span>يباع بواسطة:</span>
                   <strong className="text-slate-900">جو ستور (JOE STORE)</strong>
                 </div>
-                <div className="flex items-center gap-1.5 text-emerald-700 pt-1">
+                <div className="flex items-center gap-1.5 text-emerald-700 font-bold pt-1.5 border-t border-slate-200/80">
                   <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
                   <span>{language === 'ar' ? 'تأكد من تفاصيل المنتج مع المحل' : 'Confirm product details with the store'}</span>
                 </div>
-                <div className="flex items-center gap-1.5 text-slate-600">
+                <div className="flex items-center gap-1.5 text-slate-600 font-medium">
                   <RotateCcw className="w-3.5 h-3.5 text-amber-700 flex-shrink-0" />
                   <span>{language === 'ar' ? 'تطبق سياسة الاستبدال والاسترجاع الخاصة بالمحل' : 'Store return and exchange policies apply'}</span>
                 </div>
@@ -1618,24 +1708,31 @@ export const ProductDetails: React.FC = () => {
            ============================================================== */}
         {enriched.comparison_items.length > 0 && (
           <div className="space-y-4 pt-6">
-            <h2 className="text-lg sm:text-xl font-black text-slate-900 font-cairo flex items-center gap-2">
-              <SlidersHorizontal className="w-5 h-5 text-amber-700" />
-              <span>مقارنة مع منتجات مشابهة من نفس الفئة</span>
-            </h2>
+            <div className="flex items-center gap-3">
+              <span className="w-9 h-9 rounded-2xl bg-white border border-slate-200 flex items-center justify-center shadow-xs">
+                <SlidersHorizontal className="w-4 h-4 text-amber-700" />
+              </span>
+              <div>
+                <h2 className="text-lg sm:text-xl font-black text-slate-900 font-cairo">
+                  مقارنة مع منتجات مشابهة من نفس الفئة
+                </h2>
+                <p className="text-[11px] text-slate-600">مقارنة سريعة للمواصفات والسعر لتختار الأنسب لاحتياجك</p>
+              </div>
+            </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+            <div className="overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-md">
               <table className="w-full text-xs text-right border-collapse">
                 <thead>
-                  <tr className="bg-slate-100/80 border-b border-slate-200">
-                    <th className="p-4 text-slate-600 font-bold min-w-[140px]">المواصفة / المنتج</th>
+                  <tr className="bg-slate-50 border-b-2 border-slate-200">
+                    <th className="p-4 text-slate-700 font-black min-w-[140px]">المواصفة / المنتج</th>
                     {/* Current Product */}
-                    <th className="p-4 text-center min-w-[180px] bg-amber-500/10 border-x border-amber-500/20">
+                    <th className="p-4 text-center min-w-[180px] bg-amber-50/70 border-x border-amber-200">
                       <div className="space-y-2">
-                        <div className="w-16 h-16 mx-auto rounded-lg overflow-hidden bg-slate-100 p-1">
+                        <div className="w-16 h-16 mx-auto rounded-xl overflow-hidden bg-white border border-slate-200 p-1 shadow-xs">
                           <img src={getOptimizedImageUrl(galleryImages[0], 'thumb')} loading="lazy" decoding="async" alt="" className="w-full h-full object-contain" />
                         </div>
-                        <span className="text-amber-700 font-bold block truncate max-w-[160px]">{product.name_ar}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500 text-black font-extrabold text-[10px]">المنتج الحالي</span>
+                        <span className="text-slate-900 font-extrabold block truncate max-w-[160px] mx-auto">{product.name_ar}</span>
+                        <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-500 text-black font-extrabold text-[10px] shadow-xs">المنتج الحالي</span>
                       </div>
                     </th>
 
@@ -1643,16 +1740,16 @@ export const ProductDetails: React.FC = () => {
                     {enriched.comparison_items.map(comp => (
                       <th key={comp.id} className="p-4 text-center min-w-[180px]">
                         <div className="space-y-2">
-                          <div className="w-16 h-16 mx-auto rounded-lg overflow-hidden bg-slate-100 p-1">
+                          <div className="w-16 h-16 mx-auto rounded-xl overflow-hidden bg-white border border-slate-200 p-1 shadow-xs">
                             <img src={getOptimizedImageUrl(comp.images[0], 'thumb')} loading="lazy" decoding="async" alt="" className="w-full h-full object-contain" />
                           </div>
                           <button
                             onClick={() => navigate('product', comp.id)}
-                            className="text-slate-900 hover:text-amber-700 font-bold block truncate max-w-[160px] mx-auto text-center"
+                            className="text-slate-900 hover:text-amber-700 font-extrabold block truncate max-w-[160px] mx-auto text-center cursor-pointer"
                           >
                             {comp.name_ar}
                           </button>
-                          <span className="text-slate-600 text-[10px] block">{comp.brand}</span>
+                          <span className="text-slate-600 text-[10px] font-semibold block">{comp.brand}</span>
                         </div>
                       </th>
                     ))}
@@ -1747,30 +1844,38 @@ export const ProductDetails: React.FC = () => {
             5. TECHNICAL SPECIFICATIONS TABLE (المواصفات الفنية)
            ============================================================== */}
         <div className="space-y-4 pt-6">
-          <h2 className="text-lg sm:text-xl font-black text-slate-900 font-cairo">
-            المواصفات والتفاصيل الفنية الكاملة
-          </h2>
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-2xl bg-white border border-slate-200 flex items-center justify-center shadow-xs">
+              <Layers className="w-4 h-4 text-amber-700" />
+            </span>
+            <div>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900 font-cairo">
+                المواصفات والتفاصيل الفنية الكاملة
+              </h2>
+              <p className="text-[11px] text-slate-600">كل البيانات الفنية المسجلة للمنتج بوضوح</p>
+            </div>
+          </div>
+          <div className="rounded-3xl border border-slate-200/95 bg-white p-5 sm:p-6 shadow-md space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               {displayedSpecs.map(([key, val]) => (
-                <div key={key} className="w-full text-start flex justify-between gap-3 items-center p-3 rounded-xl bg-slate-100 border border-slate-200">
-                  <span className="text-slate-600 font-medium">{key}</span>
-                  <span className="text-slate-900 font-bold">{val}</span>
+                <div key={key} className="w-full text-start flex justify-between gap-3 items-center p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200 border-s-4 border-s-amber-400">
+                  <span className="text-slate-600 font-semibold">{key}</span>
+                  <span className="text-slate-900 font-extrabold">{val}</span>
                 </div>
               ))}
-              <div className="flex justify-between items-center p-3 rounded-xl bg-slate-100 border border-slate-200">
-                <span className="text-slate-600 font-medium">{language === 'ar' ? 'كود المنتج' : 'Product code'}</span>
-                <span className="text-slate-900 font-mono font-bold">{product.sku || product.id}</span>
+              <div className="flex justify-between items-center p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200 border-s-4 border-s-slate-400">
+                <span className="text-slate-600 font-semibold">{language === 'ar' ? 'كود المنتج' : 'Product code'}</span>
+                <span className="text-slate-900 font-mono font-extrabold">{product.sku || product.id}</span>
               </div>
               {hasWarranty ? (
-                <div className="flex justify-between items-center p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
-                  <span className="text-slate-700 font-medium">{language === 'ar' ? 'الضمان المعتمد' : 'Certified Warranty'}</span>
-                  <span className="text-emerald-700 font-bold">{warrantyText}</span>
+                <div className="flex justify-between items-center p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 border-s-4 border-s-emerald-500">
+                  <span className="text-slate-700 font-semibold">{language === 'ar' ? 'الضمان المعتمد' : 'Certified Warranty'}</span>
+                  <span className="text-emerald-700 font-extrabold">{warrantyText}</span>
                 </div>
               ) : explicitNoWarranty && !displayedSpecs.some(([k]) => ['الضمان', 'warranty'].includes(k.trim().toLowerCase())) ? (
-                <div className="flex justify-between items-center p-3 rounded-xl bg-slate-100 border border-slate-200">
-                  <span className="text-slate-600 font-medium">{language === 'ar' ? 'الضمان' : 'Warranty'}</span>
-                  <span className="text-slate-600 font-bold">{language === 'ar' ? 'بدون ضمان' : 'No warranty'}</span>
+                <div className="flex justify-between items-center p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200">
+                  <span className="text-slate-600 font-semibold">{language === 'ar' ? 'الضمان' : 'Warranty'}</span>
+                  <span className="text-slate-700 font-bold">{language === 'ar' ? 'بدون ضمان' : 'No warranty'}</span>
                 </div>
               ) : null}
             </div>
@@ -1822,7 +1927,7 @@ export const ProductDetails: React.FC = () => {
                 <div>
                   <div className="flex text-amber-700 mb-1">
                     {[...Array(5)].map((_, i) => (
-                      <Star key={i} className="w-4 h-4 fill-amber-400 text-amber-700" />
+                      <Star key={i} className="joe-star-icon w-4 h-4 fill-amber-400 text-amber-500" />
                     ))}
                   </div>
                   <span className="text-xs text-slate-600 font-outfit">
@@ -1845,7 +1950,7 @@ export const ProductDetails: React.FC = () => {
                     <div className="flex-1 h-3 rounded-full bg-slate-100 overflow-hidden relative">
                       <div
                         style={{ width: `${pct}%` }}
-                        className="h-full bg-amber-400 rounded-full transition-all duration-500"
+                        className="joe-rating-fill h-full bg-amber-400 rounded-full transition-all duration-500"
                       />
                     </div>
                     <span className="w-9 text-slate-600 font-outfit text-left">{pct}%</span>
@@ -1917,7 +2022,7 @@ export const ProductDetails: React.FC = () => {
                       <div className="flex items-center gap-3">
                         <div className="flex text-amber-700">
                           {[...Array(Math.max(1, Math.min(5, Math.round(Number(rev.rating) || 5))))].map((_, i) => (
-                            <Star key={i} className="w-3.5 h-3.5 fill-amber-400 text-amber-700" />
+                            <Star key={i} className="joe-star-icon w-3.5 h-3.5 fill-amber-400 text-amber-500" />
                           ))}
                         </div>
                         {rev.verified_purchase && (
@@ -1987,8 +2092,8 @@ export const ProductDetails: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="p-8 rounded-2xl bg-white border border-slate-200 text-center space-y-3">
-            <Star className="w-8 h-8 text-amber-500 fill-amber-400 mx-auto" />
+          <div className="p-8 rounded-3xl bg-white border border-slate-200 shadow-sm text-center space-y-3">
+            <Star className="joe-star-icon w-9 h-9 text-amber-500 fill-amber-400 mx-auto" />
             <h3 className="font-bold text-slate-900 text-sm">
               {language === 'ar' ? 'لا توجد مراجعات مسجلة لهذا المنتج بعد.' : 'No recorded reviews for this product yet.'}
             </h3>

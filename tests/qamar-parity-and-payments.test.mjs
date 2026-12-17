@@ -1261,3 +1261,30 @@ test('all prices, points, dates, and invoices format numbers strictly in Western
   assert.match(waMsg, /1,285 ج\.م/);
   assert.doesNotMatch(waMsg, /[٠-٩]/);
 });
+
+test('ProductDetails renders crisp white card elevation, distinct Buy Box CTAs, savings pill, and monochrome_noir preserves contrast & stars', () => {
+  const pdSrc = fs.readFileSync(new URL('../src/pages/ProductDetails.tsx', import.meta.url), 'utf8');
+  const themesCss = fs.readFileSync(new URL('../src/themes.css', import.meta.url), 'utf8');
+
+  // Verify modular card separation and contrast tokens in ProductDetails
+  assert.match(pdSrc, /joe-cta-cart/);
+  assert.match(pdSrc, /joe-cta-buy/);
+  assert.match(pdSrc, /joe-discount-badge/);
+  assert.match(pdSrc, /joe-option-selected/);
+  assert.match(pdSrc, /joe-star-icon/);
+  assert.match(pdSrc, /وفر \{formatPrice\(product\.original_price - product\.price\)\}/);
+  assert.doesNotMatch(pdSrc, /bg-rose-600\/90 text-slate-900/);
+
+  // Verify monochrome_noir sets pure white card surface (#ffffff), deep ink, distinct secondary CTA, and preserves star gold
+  assert.match(themesCss, /html\[data-theme="monochrome_noir"\][\s\S]*?--joe-surface:\s*#ffffff;/);
+  assert.match(themesCss, /html\[data-theme="monochrome_noir"\] \.joe-storefront \.joe-cta-buy/);
+  assert.match(themesCss, /\.joe-star-icon\.fill-amber-400/);
+  assert.match(themesCss, /\.joe-discount-badge/);
+
+  // Verify dark mode covers opacity slate surface boxes (.bg-slate-50/70, /80, /90) & soft semantic pills so no white-on-white boxes occur
+  assert.match(themesCss, /\.bg-slate-50\\\/70/);
+  assert.match(themesCss, /\.bg-slate-50\\\/80/);
+  assert.match(themesCss, /\.bg-slate-50\\\/90/);
+  assert.match(themesCss, /html:not\(\.dark\)\[data-storefront-active="true"\]\[data-theme="monochrome_noir"\] \.joe-product-page \.bg-white/);
+  assert.match(themesCss, /html\.dark\[data-storefront-active="true"\] \.joe-storefront \.bg-emerald-50/);
+});
