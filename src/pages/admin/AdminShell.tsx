@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes } from 'lucide-react';
+import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes, Coins } from 'lucide-react';
 import { JoeStoreLogo } from '../../components/JoeStoreLogo';
 export const adminSections = [
   ['overview', 'نظرة عامة', LayoutDashboard, 'الإدارة'], ['analytics', 'تحليلات المبيعات', TrendingUp, 'الإدارة'],
@@ -12,7 +12,7 @@ export const adminSections = [
   ['emails', 'رسائل البريد', Mail, 'العملاء والتواصل'], ['whatsapp', 'إعدادات واتساب', MessageCircle, 'العملاء والتواصل'],
   ['screens', 'فاحص الاسكرينات', Smartphone, 'أدوات المحل'], ['covers', 'دليل الكفرات', Shapes, 'أدوات المحل'], ['pricing', 'حاسبة التسعير والربح', Calculator, 'أدوات المحل'],
   ['labels', 'بطاقات الأسعار والطباعة', Tags, 'أدوات المحل'], ['tools', 'مركز الأدوات', Wrench, 'أدوات المحل'],
-  ['security', 'الأمان وسجل المراجعة', Lock, 'الإعدادات'], ['settings', 'المظهر وإعدادات المتجر', Settings, 'الإعدادات'],
+  ['points', 'نظام النقاط والمكافآت', Coins, 'الإعدادات'], ['security', 'الأمان وسجل المراجعة', Lock, 'الإعدادات'], ['settings', 'المظهر وإعدادات المتجر', Settings, 'الإعدادات'],
 ] as const;
 export type AdminSection = typeof adminSections[number][0];
 export function initialAdminSection(): AdminSection {

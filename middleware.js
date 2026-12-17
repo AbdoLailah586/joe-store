@@ -6,10 +6,11 @@ import {
   isAllowedCatalogFeedCrawler,
   verifyClientProof
 } from './lib/botShield.js';
+import { isAllowedStoreHost } from './lib/security.js';
 
 export const config = {
   matcher: [
-    '/((?!assets/|pwa/|product-images/|screen-finder-images/|cover-images/|sw\\.js$|manifest\\.webmanifest$|offline\\.html$|robots\\.txt$|favicon\\.ico$|logo.*|apple-touch-icon.*|google[a-z0-9]+\\.html$|api/payment-callback|api/health).*)'
+    '/((?!assets/|logos/|pwa/|product-images/|screen-finder-images/|cover-images/|sw\\.js$|manifest\\.webmanifest$|offline\\.html$|robots\\.txt$|favicon\\.ico$|logo.*|apple-touch-icon.*|google[a-z0-9]+\\.html$|api/payment-callback|api/health).*)'
   ]
 };
 
@@ -93,7 +94,9 @@ export default function middleware(request) {
   if (pathname === '/api/store') {
     const secFetchMode = (request.headers.get('sec-fetch-mode') || '').toLowerCase();
     const secFetchSite = (request.headers.get('sec-fetch-site') || '').toLowerCase();
-    const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
+    const xfHost = (request.headers.get('x-forwarded-host') || '').split(',')[0].trim().toLowerCase();
+    const directHost = (request.headers.get('host') || '').split(',')[0].trim().toLowerCase();
+    const host = isAllowedStoreHost(xfHost) ? xfHost : directHost;
     const origin = request.headers.get('origin') || '';
     const referer = request.headers.get('referer') || '';
 
@@ -117,8 +120,14 @@ export default function middleware(request) {
     const parts = pathname.split('/').filter(Boolean);
     const productId = parts[1];
     if (productId) {
+      let decodedProductId = productId;
+      try {
+        decodedProductId = decodeURIComponent(productId);
+      } catch {
+        return edgeChallengeResponse({ isApi: false, reason: 'invalid_product_path', url: pathname });
+      }
       url.pathname = '/api/og-product';
-      url.searchParams.set('id', decodeURIComponent(productId));
+      url.searchParams.set('id', decodedProductId);
       return Response.redirect(url, 307);
     }
   }

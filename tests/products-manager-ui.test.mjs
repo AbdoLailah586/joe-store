@@ -26,6 +26,7 @@ function compile(file, mocks = {}) {
 const icons = new Proxy({}, { get: () => () => null });
 const imageUrl = compile('src/utils/imageUrl.ts');
 const fileValidation = compile('src/utils/fileValidation.ts');
+const bulkProductUpdate = compile('src/utils/bulkProductUpdate.ts');
 
 function loadManager(reactMock = React) {
   return compile('src/pages/admin/ProductsCatalogManager.tsx', {
@@ -33,6 +34,7 @@ function loadManager(reactMock = React) {
     'lucide-react': icons,
     '../../utils/imageUrl': imageUrl,
     '../../utils/fileValidation': fileValidation,
+    '../../utils/bulkProductUpdate': bulkProductUpdate,
     '../../components/Pagination': { Pagination: () => null }
   });
 }
@@ -130,6 +132,9 @@ test('ProductsCatalogManager renders focused inline table view (image, inline na
 
   assert.match(html, /عرض جدول/);
   assert.match(html, /عرض مربعات/);
+  assert.match(html, /تحديد الكل في الصفحة/);
+  assert.match(html, /تحديد جميع منتجات هذه الصفحة/);
+  assert.match(html, /تحديد شاحن أنكر زولو 20 وات/);
   assert.match(html, /<table/);
   assert.match(html, /value="شاحن أنكر زولو 20 وات"/);
   assert.match(html, /value="499"/);
@@ -161,6 +166,8 @@ test('ProductsCatalogManager renders square card grid view with large image, inl
   );
 
   assert.doesNotMatch(html, /<table/);
+  assert.match(html, /تحديد شاحن أنكر زولو 20 وات/);
+  assert.match(html, /تحديد سماعة سوند كور P30i/);
   assert.match(html, /aspect-square/);
   assert.match(html, /https:\/\/cdn\.example\.com\/zolo-1\.jpg/);
   assert.match(html, /تغيير الصورة/);

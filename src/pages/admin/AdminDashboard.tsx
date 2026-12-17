@@ -6,6 +6,7 @@ import { AdminShell, AdminSection, initialAdminSection } from './AdminShell';
 const AdminTools = lazy(() => import('./AdminTools').then(m => ({ default: m.AdminTools })));
 const ScreenFinder = lazy(() => import('./ScreenFinder').then(m => ({ default: m.ScreenFinder })));
 const CoverFinder = lazy(() => import('./CoverFinder').then(m => ({ default: m.CoverFinder })));
+const PointsPanel = lazy(() => import('./PointsPanel').then(m => ({ default: m.PointsPanel })));
 const ReviewsModerationPanel = lazy(() => import('./ReviewsModerationPanel').then(m => ({ default: m.ReviewsModerationPanel })));
 import { ThemeStudioCard } from './ThemeStudioCard';
 import {
@@ -178,6 +179,7 @@ export const AdminDashboard: React.FC = () => {
     products,
     addProduct,
     updateProduct,
+    bulkUpdateProducts,
     deleteProduct,
     duplicateProduct,
     toggleProductVisibility,
@@ -779,6 +781,15 @@ export const AdminDashboard: React.FC = () => {
     const isActive = prodForm.is_active !== false;
     const stockVal = Math.max(0, Math.floor(Number(prodForm.stock || 0) || 0));
     const warrantyVal = Math.max(0, Math.floor(Number(prodForm.warranty_months || 0) || 0));
+    const cleanedSpecs = { ...specs };
+    if (warrantyVal === 0) {
+      for (const wKey of ['الضمان', 'warranty'] as const) {
+        const val = cleanedSpecs[wKey];
+        if (typeof val === 'string' && !/بدون\s*ضمان|لا\s*يوجد\s*ضمان|no\s*warranty/i.test(val)) {
+          delete cleanedSpecs[wKey];
+        }
+      }
+    }
     const batteryVal = prodForm.battery_health != null && Number.isFinite(Number(prodForm.battery_health)) && Number(prodForm.battery_health) > 0
       ? Math.min(100, Math.round(Number(prodForm.battery_health)))
       : null;
@@ -803,8 +814,8 @@ export const AdminDashboard: React.FC = () => {
       about_item: Array.isArray(prodForm.about_item) ? prodForm.about_item.map(item => item.trim()).filter(Boolean) : [],
       images: cleanedImages,
       recorded_images: cleanedImages,
-      specs,
-      quick_specs: specs,
+      specs: cleanedSpecs,
+      quick_specs: cleanedSpecs,
       social_links: cleanedSocial ?? {},
       is_active: isActive,
       is_featured: !!prodForm.is_featured,
@@ -943,6 +954,7 @@ export const AdminDashboard: React.FC = () => {
       <Suspense fallback={<p role="status" className="p-8 text-slate-600">جارٍ فتح الأداة…</p>}>
         {activeTab === 'screens' && <ScreenFinder />}
         {activeTab === 'covers' && <CoverFinder />}
+        {activeTab === 'points' && <PointsPanel />}
         {['tools', 'analytics', 'quality', 'stocktake', 'reorder', 'pricing', 'labels'].includes(activeTab) && <AdminTools key={activeTab} mode={activeTab} onEdit={handleOpenEditProduct} onSection={setActiveTab} />}
       </Suspense>
 
@@ -1108,6 +1120,8 @@ export const AdminDashboard: React.FC = () => {
           <ProductsCatalogManager
             products={filteredProducts}
             homepageFeaturedIds={settings.homepage_featured_ids || []}
+            categories={currentCategories}
+            onBulkUpdate={bulkUpdateProducts}
             onQuickSave={(id, patch) => {
               updateProduct(id, {
                 name_ar: patch.name_ar,
@@ -1666,15 +1680,49 @@ export const AdminDashboard: React.FC = () => {
                 />
               </div>
 
-              <div>
-                <label className="block text-slate-600 mb-1">{language === 'ar' ? 'حد الشحن المجاني (ج.م):' : 'Free Shipping Threshold (EGP):'}</label>
-                <input
-                  type="number"
-                  value={settingsDraft.free_shipping_threshold ?? (settings.free_shipping_threshold || 2500)}
-                  onChange={(e) => queueSettingsPatch({ free_shipping_threshold: Number(e.target.value) })}
-                  onBlur={flushSettingsPatch}
-                  className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit"
-                />
+              <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-slate-900 font-bold text-xs">
+                      {language === 'ar' ? 'تفعيل الشحن المجاني عند الوصول لحد معين' : 'Enable Free Shipping Threshold'}
+                    </label>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {language === 'ar'
+                        ? 'عند التفعيل يحصل العميل على شحن مجاني إذا تجاوزت قيمة المنتجات الحد المحدد؛ وعند الإلغاء تُحسب مصاريف الشحن دائماً.'
+                        : 'When enabled, orders reaching the threshold qualify for free shipping.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="toggle-free-shipping-btn"
+                    onClick={() => {
+                      const nextEnabled = !(settings.free_shipping_enabled !== false);
+                      void updateSettings({ free_shipping_enabled: nextEnabled });
+                    }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all border ${
+                      settings.free_shipping_enabled !== false
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {settings.free_shipping_enabled !== false
+                      ? (language === 'ar' ? 'مفعّل — اضغط للإيقاف' : 'Enabled — Click to Disable')
+                      : (language === 'ar' ? 'معطّل — اضغط للتفعيل' : 'Disabled — Click to Enable')}
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 mb-1">{language === 'ar' ? 'حد الشحن المجاني (ج.م):' : 'Free Shipping Threshold (EGP):'}</label>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={settings.free_shipping_enabled === false}
+                    value={settingsDraft.free_shipping_threshold ?? (settings.free_shipping_threshold || 2500)}
+                    onChange={(e) => queueSettingsPatch({ free_shipping_threshold: Number(e.target.value) })}
+                    onBlur={flushSettingsPatch}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                </div>
               </div>
 
               <div>

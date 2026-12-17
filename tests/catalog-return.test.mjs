@@ -257,6 +257,7 @@ test('StoreContext preserves Page 5 URL, scroll position, and productId on produ
       '../services/offlineCatalog': { deviceIsOnline: () => true, readOfflineCatalog: async () => null, saveOfflineCatalog: async () => false },
       '../utils/browserStorage': storage,
       '../utils/imageUrl': { normalizeProductImages: (x) => x || [] },
+      '../utils/bulkProductUpdate': { applyBulkPatchToProduct: (p) => p, validateBulkProductPatch: () => ({ valid: true, patch: {} }) },
       '../utils/visitorAttribution': { getOrCaptureVisitorAttribution: () => ({}) },
       '../utils/seo': { applyPageSeo: noop, buildProductJsonLd: () => ({}), buildStoreJsonLd: () => ({}), syncSiteVerificationMeta: noop },
       '../utils/metaPixel': { disableMetaPixel: noop, initMetaPixel: () => false, trackMetaEvent: noop },
@@ -375,6 +376,7 @@ test('ProductCard exposes data-product-id and ProductDetails shows Back button w
   const { ProductCard } = compile('src/components/ProductCard.tsx', {
     ...sharedMocks,
     '../utils/amazonEnricher': { canPurchaseProduct: () => true, productNotice: () => null, priceLabel: () => '550 ج.م' },
+    '../utils/detailModels': { hasProductWarranty: () => false, formatProductWarranty: () => '' },
     './useProductInfo': { useProductInfo: () => ({ showProductInfo: true, showPrice: true, showStock: true, showWarranty: false, showReviews: false }) },
     '../utils/imageUrl': { normalizeProductImage: (x) => x || '/product-placeholder.svg', getOptimizedImageUrl: (x) => x || '/product-placeholder.svg', getImageFallbackUrl: () => '/product-placeholder.svg' },
     './ProductWatermark': { ProductWatermark: () => null },

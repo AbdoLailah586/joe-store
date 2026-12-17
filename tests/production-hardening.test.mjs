@@ -807,6 +807,7 @@ test('StoreContext updateSettings syncs to neonDb and resolves true even when Re
       isStoredOrder: () => true
     },
     '../utils/imageUrl': { normalizeProductImages: (x) => x || [] },
+    '../utils/bulkProductUpdate': { applyBulkPatchToProduct: (p) => p, validateBulkProductPatch: () => ({ valid: true, patch: {} }) },
     '../utils/visitorAttribution': { detectVisitorAttribution: () => ({}), getOrCaptureVisitorAttribution: () => ({}) },
     '../utils/analytics': {
       hasAnalyticsConsent: () => true,

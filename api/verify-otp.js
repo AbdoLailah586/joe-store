@@ -1,9 +1,13 @@
 import { neon } from '@neondatabase/serverless';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { issueSession, sameOrigin, passwordHash, applyCors } from '../lib/session.js';
 import { publicUser } from '../lib/access.js';
+import { checkRateLimit, extractClientIp } from '../lib/rateLimit.js';
+import { isValidEmailAddress, stripUnsafeKeys } from '../lib/security.js';
+import { grantWelcomeBonusPoints } from '../lib/points.js';
 
 
-export default async function handler(req, res) {
+export default async function handler(req, res, deps) {
   const DB_URL = process.env.DATABASE_URL || process.env.VITE_DATABASE_URL || '';
   applyCors(req, res, 'POST, OPTIONS');
   if (req.method === 'OPTIONS') {
@@ -16,17 +20,34 @@ export default async function handler(req, res) {
 
   try {
     if (!sameOrigin(req)) return res.status(403).json({success:false,error:'مصدر الطلب غير مسموح.'});
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const rawBody = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const body = stripUnsafeKeys(rawBody || {});
     const { email, code, name, phone, password, marketing_opt_in, ai_training_opt_in, parental_consent } = body || {};
 
-    if (!email || !code) {
+    if (!isValidEmailAddress(email) || !code) {
       return res.status(400).json({ success: false, error: 'البريد الإلكتروني وكود التأكيد مطلوبان.' });
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const cleanCode = code.trim();
+    const cleanCode = String(code).trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return res.status(400).json({ success: false, error: 'كود التأكيد يجب أن يتكون من 6 أرقام.' });
+    }
+    if (password !== undefined && password !== null && String(password).length > 0) {
+      const pwStr = String(password);
+      if (pwStr.length < 8 || pwStr.length > 512 || !/[A-Za-z\u0600-\u06FF]/.test(pwStr) || !/\d/.test(pwStr)) {
+        return res.status(400).json({ success: false, error: 'كلمة المرور يجب أن تتكون من 8 أحرف على الأقل وتحتوي على حروف وأرقام.' });
+      }
+    }
 
-    const sql = neon(DB_URL);
+    const sql = deps?.sql || neon(DB_URL);
+    const ip = extractClientIp(req);
+    if (ip && ip !== 'unknown') {
+      const gate = await checkRateLimit(sql, { key: `verify-otp-ip:${ip}`, maxHits: 20, windowSeconds: 900, blockSeconds: 900 });
+      if (!gate.allowed) {
+        return res.status(429).json({ success: false, error: 'محاولات تحقق كثيرة. انتظر قليلاً ثم حاول مجدداً.' });
+      }
+    }
 
     // 1. Look up verification code in Neon PostgreSQL
     const rows = await sql`
@@ -36,7 +57,12 @@ export default async function handler(req, res) {
       RETURNING id,code,expires_at,verified
     `;
 
-    if (!rows || rows.length === 0 || rows[0].code !== cleanCode) {
+    const expectedCode = String(rows?.[0]?.code || '').trim();
+    const codeMatch =
+      expectedCode.length === cleanCode.length &&
+      /^\d{6}$/.test(expectedCode) &&
+      timingSafeEqual(Buffer.from(expectedCode, 'utf8'), Buffer.from(cleanCode, 'utf8'));
+    if (!rows || rows.length === 0 || !codeMatch) {
       return res.status(400).json({
         success: false,
         error: 'كود التأكيد غير صحيح أو انتهت صلاحيته (صلاحية الكود 10 دقائق).'
@@ -55,7 +81,7 @@ export default async function handler(req, res) {
     if (!consumed[0]) return res.status(400).json({success:false,error:'تم استخدام الكود بالفعل. اطلب كودًا جديدًا.'});
 
     // 3. Upsert user in Neon PostgreSQL users table
-    const userId = `usr-${Date.now()}`;
+    const userId = `usr-${Date.now()}-${randomBytes(4).toString('hex')}`;
     const defaultRole = cleanEmail === 'abdolailah586@gmail.com' ? 'admin' : 'customer';
 
     const marketingOptIn = Boolean(marketing_opt_in);
@@ -86,10 +112,13 @@ export default async function handler(req, res) {
         parental_consent_at = COALESCE(EXCLUDED.parental_consent_at, users.parental_consent_at),
         email_verified = true,
         updated_at = NOW()
-      RETURNING id, name, email, phone, role, provider, email_verified, addresses, created_at, admin_permissions, totp_enabled, marketing_opt_in, ai_training_opt_in, parental_consent_at;
+      RETURNING id, name, email, phone, role, provider, email_verified, addresses, created_at, admin_permissions, totp_enabled, marketing_opt_in, ai_training_opt_in, parental_consent_at, (xmax = 0) AS is_new_user;
     `;
 
     const user = userRows[0];
+    if (user?.is_new_user) {
+      await grantWelcomeBonusPoints(sql, user.id).catch(() => {});
+    }
     await issueSession(req,res,user.id,sql,!user.totp_enabled);
     if(user.totp_enabled) return res.status(200).json({success:false,requiresTotp:true,code:'TOTP_REQUIRED',error:'أدخل كود تطبيق المصادقة لإكمال الدخول.'});
 

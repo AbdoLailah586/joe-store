@@ -4,7 +4,7 @@ import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { canPurchaseProduct, productNotice, priceLabel } from '../utils/amazonEnricher';
 import { useProductInfo } from './useProductInfo';
-import { formatProductWarranty } from '../utils/detailModels';
+import { formatProductWarranty, hasProductWarranty, isExplicitNoWarranty } from '../utils/detailModels';
 import { ProductSocialPostButtons } from './SocialIcons';
 import { normalizeProductImage, getOptimizedImageUrl, getImageFallbackUrl } from '../utils/imageUrl';
 import { ProductWatermark } from './ProductWatermark';
@@ -215,27 +215,38 @@ export const QuickViewModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Condition and Warranty */}
-          <div className={`grid ${product.condition ? 'grid-cols-2' : 'grid-cols-1'} gap-2 text-xs`}>
-            {product.condition && (
-              <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
-                <span className="text-slate-600 block text-[10px]">{language === 'ar' ? 'حالة الجهاز' : 'Condition'}</span>
-                <button type="button" onClick={showProductInfo} className="detail-info-button text-start text-slate-900 mt-0.5 block font-bold">
-                  {product.condition === 'mint'
-                    ? (language === 'ar' ? 'كسر زيرو ممتاز' : 'Mint Like-New')
-                    : product.condition === 'brand_new'
-                    ? (language === 'ar' ? 'جديد متبرشم' : 'Brand New Sealed')
-                    : product.condition === 'used_good' ? (language === 'ar' ? 'استعمال خفيف' : 'Light Use') : (language === 'ar' ? 'تحتاج تأكيد' : 'Confirm condition')}
-                </button>
-              </div>
-            )}
-            <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
-              <span className="text-slate-600 block text-[10px]">{language === 'ar' ? 'الضمان المعتمد' : 'Certified Warranty'}</span>
-              <button type="button" onClick={showWarranty} className="detail-info-button text-start text-emerald-700 mt-0.5 block font-bold">
-                {formatProductWarranty(quickViewProduct!, language === 'ar', 'اسأل عن الضمان', 'Ask about warranty', 'شهور جو ستور', 'Mo JOE STORE')}
-              </button>
+          {/* Condition and Warranty (only shown when explicitly set) */}
+          {(product.condition || hasProductWarranty(product) || isExplicitNoWarranty(product)) && (
+            <div className={`grid ${product.condition && (hasProductWarranty(product) || isExplicitNoWarranty(product)) ? 'grid-cols-2' : 'grid-cols-1'} gap-2 text-xs`}>
+              {product.condition && (
+                <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
+                  <span className="text-slate-600 block text-[10px]">{language === 'ar' ? 'حالة الجهاز' : 'Condition'}</span>
+                  <button type="button" onClick={showProductInfo} className="detail-info-button text-start text-slate-900 mt-0.5 block font-bold">
+                    {product.condition === 'mint'
+                      ? (language === 'ar' ? 'كسر زيرو ممتاز' : 'Mint Like-New')
+                      : product.condition === 'brand_new'
+                      ? (language === 'ar' ? 'جديد متبرشم' : 'Brand New Sealed')
+                      : product.condition === 'used_good' ? (language === 'ar' ? 'استعمال خفيف' : 'Light Use') : (language === 'ar' ? 'تحتاج تأكيد' : 'Confirm condition')}
+                  </button>
+                </div>
+              )}
+              {hasProductWarranty(product) ? (
+                <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                  <span className="text-slate-600 block text-[10px]">{language === 'ar' ? 'الضمان المعتمد' : 'Certified Warranty'}</span>
+                  <button type="button" onClick={showWarranty} className="detail-info-button text-start text-emerald-700 mt-0.5 block font-bold">
+                    {formatProductWarranty(product, language === 'ar', '', '', 'شهور جو ستور', 'Mo JOE STORE')}
+                  </button>
+                </div>
+              ) : isExplicitNoWarranty(product) ? (
+                <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
+                  <span className="text-slate-600 block text-[10px]">{language === 'ar' ? 'الضمان' : 'Warranty'}</span>
+                  <button type="button" onClick={showWarranty} className="detail-info-button text-start text-slate-600 mt-0.5 block font-bold">
+                    {language === 'ar' ? 'بدون ضمان' : 'No warranty'}
+                  </button>
+                </div>
+              ) : null}
             </div>
-          </div>
+          )}
 
           {/* Storages Selection */}
           {product.available_storages && product.available_storages.length > 0 && (

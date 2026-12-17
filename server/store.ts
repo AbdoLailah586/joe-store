@@ -535,6 +535,243 @@ export const neonDb = {
     }
   },
     /**
+     * 3b. Bulk Update Selected Products (Single-statement jsonb_to_recordset batch update)
+     */
+    async bulkUpdateProducts(
+      productIds: string[],
+      rawPatch: any,
+      actor?: { id: string; name: string }
+    ): Promise<{ success: boolean; updatedCount: number; error?: string }> {
+      const ids = Array.from(
+        new Set((Array.isArray(productIds) ? productIds : []).map(id => String(id || '').trim()).filter(Boolean))
+      ).slice(0, 2500);
+      if (ids.length === 0) {
+        return { success: false, updatedCount: 0, error: 'اختر منتجًا واحدًا على الأقل.' };
+      }
+      if (!rawPatch || typeof rawPatch !== 'object' || Array.isArray(rawPatch)) {
+        return { success: false, updatedCount: 0, error: 'بيانات التعديل الجماعي غير صالحة.' };
+      }
+
+      const field = String(rawPatch.field || '');
+      const roundPrice = (v: number) => (Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : 0);
+
+      // Validate patch parameters strictly on the server
+      if (field === 'price') {
+        const val = Number(rawPatch.value);
+        if (!['set', 'percent', 'delta'].includes(rawPatch.mode) || !Number.isFinite(val)) {
+          return { success: false, updatedCount: 0, error: 'بيانات تعديل السعر غير صالحة.' };
+        }
+        if (rawPatch.mode === 'set' && val < 0) return { success: false, updatedCount: 0, error: 'السعر لا يقل عن 0.' };
+        if (rawPatch.mode === 'percent' && (val <= -100 || val > 1000)) {
+          return { success: false, updatedCount: 0, error: 'النسبة المئوية غير صالحة.' };
+        }
+      } else if (field === 'warranty_months') {
+        const m = Number(rawPatch.warranty_months);
+        if (!Number.isFinite(m) || m < 0 || m > 120) {
+          return { success: false, updatedCount: 0, error: 'فترة الضمان يجب أن تكون بين 0 و 120 شهرًا.' };
+        }
+      } else if (field === 'original_price') {
+        if (rawPatch.mode !== 'clear' && (rawPatch.mode !== 'set' || !Number.isFinite(Number(rawPatch.value)) || Number(rawPatch.value) < 0)) {
+          return { success: false, updatedCount: 0, error: 'قيمة السعر قبل الخصم غير صالحة.' };
+        }
+      } else if (field === 'stock') {
+        const val = Number(rawPatch.value);
+        if (!['set', 'delta'].includes(rawPatch.mode) || !Number.isFinite(val) || (rawPatch.mode === 'set' && val < 0)) {
+          return { success: false, updatedCount: 0, error: 'بيانات تعديل المخزون غير صالحة.' };
+        }
+      } else if (field === 'category') {
+        const cat = String(rawPatch.category || '').trim();
+        if (!cat || cat.length > 50) return { success: false, updatedCount: 0, error: 'القسم غير صالح.' };
+      } else if (field === 'brand') {
+        if (String(rawPatch.brand ?? '').trim().length > 100) return { success: false, updatedCount: 0, error: 'اسم الماركة طويل جدًا.' };
+      } else if (field === 'condition') {
+        if (!['', 'brand_new', 'mint', 'used_good', 'unknown'].includes(String(rawPatch.condition ?? '').trim())) {
+          return { success: false, updatedCount: 0, error: 'حالة الجهاز غير صالحة.' };
+        }
+      } else if (field === 'is_active' || field === 'is_featured') {
+        if (typeof rawPatch[field] !== 'boolean') {
+          return { success: false, updatedCount: 0, error: 'القيمة المنطقية غير صالحة.' };
+        }
+      } else {
+        return { success: false, updatedCount: 0, error: 'خاصية التعديل الجماعي غير مدعومة.' };
+      }
+
+      try {
+        const rows: any[] = await sql.query(
+          `SELECT id, price, old_price, stock_quantity, is_active, is_featured, is_preowned, brand, category, warranty, specs
+           FROM products WHERE id = ANY($1::text[]);`,
+          [ids]
+        );
+        if (!Array.isArray(rows) || rows.length === 0) {
+          return { success: false, updatedCount: 0, error: 'لم يتم العثور على المنتجات المحددة في قاعدة البيانات.' };
+        }
+
+        const updatesPayload = rows.map(row => {
+          const specsObj = row.specs && typeof row.specs === 'object' && !Array.isArray(row.specs) ? { ...row.specs } : {};
+          let details: Record<string, any> = {};
+          try {
+            const saved = specsObj.__product_data;
+            details = typeof saved === 'string'
+              ? JSON.parse(saved)
+              : (saved && typeof saved === 'object' && !Array.isArray(saved) ? { ...saved } : {});
+          } catch {
+            details = {};
+          }
+
+          let price = Number(row.price || 0);
+          let old_price = row.old_price != null && Number(row.old_price) > 0 ? Number(row.old_price) : null;
+          let stock_quantity = Math.max(0, Number(row.stock_quantity ?? 0) || 0);
+          let is_active = row.is_active !== false;
+          let is_featured = Boolean(row.is_featured);
+          let is_preowned = Boolean(row.is_preowned);
+          let brand = String(row.brand ?? '');
+          let category = String(row.category ?? 'accessories');
+          let warranty = row.warranty ?? null;
+
+          if (field === 'price') {
+            const val = Number(rawPatch.value);
+            price = rawPatch.mode === 'set'
+              ? roundPrice(val)
+              : rawPatch.mode === 'percent'
+                ? roundPrice(price * (1 + val / 100))
+                : roundPrice(price + val);
+            if (old_price && old_price > price && price > 0) {
+              details.discount_percentage = Math.round(((old_price - price) / old_price) * 100);
+            } else {
+              delete details.discount_percentage;
+            }
+          } else if (field === 'warranty_months') {
+            const months = Math.max(0, Math.floor(Number(rawPatch.warranty_months)));
+            warranty = months > 0 ? `${months} شهور` : null;
+            details.warranty_months = months;
+            if (months <= 0) {
+              delete specsObj['الضمان'];
+              delete specsObj['warranty'];
+              if (details.quick_specs && typeof details.quick_specs === 'object') {
+                const qCopy = { ...details.quick_specs };
+                delete qCopy['الضمان'];
+                delete qCopy['warranty'];
+                details.quick_specs = qCopy;
+              }
+            } else {
+              if ('الضمان' in specsObj) specsObj['الضمان'] = `${months} شهور`;
+              if ('warranty' in specsObj) specsObj['warranty'] = `${months} months`;
+              if (details.quick_specs && typeof details.quick_specs === 'object') {
+                const qCopy = { ...details.quick_specs };
+                if ('الضمان' in qCopy) qCopy['الضمان'] = `${months} شهور`;
+                if ('warranty' in qCopy) qCopy['warranty'] = `${months} months`;
+                details.quick_specs = qCopy;
+              }
+            }
+          } else if (field === 'original_price') {
+            if (rawPatch.mode === 'clear' || !rawPatch.value || Number(rawPatch.value) <= 0) {
+              old_price = null;
+              delete details.original_price;
+              delete details.discount_percentage;
+            } else {
+              old_price = roundPrice(Number(rawPatch.value));
+              details.original_price = old_price;
+              if (old_price > price && price > 0) {
+                details.discount_percentage = Math.round(((old_price - price) / old_price) * 100);
+              } else {
+                delete details.discount_percentage;
+              }
+            }
+          } else if (field === 'stock') {
+            const val = Math.trunc(Number(rawPatch.value));
+            stock_quantity = rawPatch.mode === 'set' ? Math.max(0, val) : Math.max(0, stock_quantity + val);
+            details.recorded_stock = stock_quantity;
+          } else if (field === 'category') {
+            category = String(rawPatch.category).trim();
+            details.category = category;
+          } else if (field === 'brand') {
+            brand = String(rawPatch.brand ?? '').trim();
+            details.brand = brand;
+          } else if (field === 'condition') {
+            const cond = String(rawPatch.condition ?? '').trim();
+            details.condition = cond;
+            is_preowned = cond === 'mint' || cond === 'used_good';
+          } else if (field === 'is_active') {
+            is_active = Boolean(rawPatch.is_active);
+            details.is_active = is_active;
+          } else if (field === 'is_featured') {
+            is_featured = Boolean(rawPatch.is_featured);
+            details.is_featured = is_featured;
+            details.is_best_seller = is_featured;
+          }
+
+          delete details.recorded_images;
+          delete details.images;
+          specsObj.__product_data = details;
+
+          return {
+            id: row.id,
+            price,
+            old_price,
+            stock_quantity,
+            is_active,
+            is_featured,
+            is_preowned,
+            brand,
+            category,
+            warranty,
+            specs: specsObj
+          };
+        });
+
+        const chunkSize = 200;
+        let updatedCount = 0;
+        for (let i = 0; i < updatesPayload.length; i += chunkSize) {
+          const chunk = updatesPayload.slice(i, i + chunkSize);
+          await sql.query(
+            `UPDATE products AS p
+             SET
+               price = r.price,
+               old_price = r.old_price,
+               stock_quantity = r.stock_quantity,
+               is_active = r.is_active,
+               is_featured = r.is_featured,
+               is_preowned = r.is_preowned,
+               brand = r.brand,
+               category = r.category,
+               warranty = r.warranty,
+               specs = r.specs,
+               updated_at = NOW()
+             FROM jsonb_to_recordset($1::jsonb) AS r(
+               id VARCHAR(100),
+               price NUMERIC(12,2),
+               old_price NUMERIC(12,2),
+               stock_quantity INT,
+               is_active BOOLEAN,
+               is_featured BOOLEAN,
+               is_preowned BOOLEAN,
+               brand VARCHAR(100),
+               category VARCHAR(50),
+               warranty VARCHAR(100),
+               specs JSONB
+             )
+             WHERE p.id = r.id;`,
+            [JSON.stringify(chunk)]
+          );
+          updatedCount += chunk.length;
+        }
+
+        await logAudit({
+          actorId: actor?.id,
+          actorName: actor?.name,
+          action: 'PRODUCTS_BULK_UPDATED',
+          entity: 'product',
+          entityId: ids.slice(0, 5).join(','),
+          after: { count: updatedCount, patch: rawPatch }
+        });
+
+        return { success: true, updatedCount };
+      } catch (error) {
+        console.error('❌ neonDb.bulkUpdateProducts error:', error);
+        return { success: false, updatedCount: 0, error: 'حدث خطأ أثناء تنفيذ التعديل الجماعي في قاعدة البيانات.' };
+      }
+    },
+    /**
      * 4. Bulk Insert Products from Excel (Single batch upsert per 100-item chunk; eliminates N+1 roundtrips)
      */
     async bulkInsertProducts(products: Product[]): Promise<{

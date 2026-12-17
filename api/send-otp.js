@@ -1,6 +1,8 @@
 import { neon } from '@neondatabase/serverless';
 import { currentUser, sameOrigin, applyCors } from '../lib/session.js';
 import { canAccessSection } from '../lib/access.js';
+import { checkRateLimit, extractClientIp } from '../lib/rateLimit.js';
+import { escapeHtml, isValidEmailAddress, sanitizeHexColor, stripUnsafeKeys } from '../lib/security.js';
 import nodemailer from 'nodemailer';
 import { randomInt } from 'node:crypto';
 
@@ -19,7 +21,7 @@ const BREVO_SENDER_NAME = process.env.BREVO_SENDER_NAME || 'JOE Store';
 const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
 const FROM_EMAIL = process.env.VITE_EMAIL_FROM || process.env.RESEND_FROM || 'JOE Store <onboarding@resend.dev>';
 
-export default async function handler(req, res) {
+export default async function handler(req, res, deps) {
   const DB_URL = process.env.DATABASE_URL || process.env.VITE_DATABASE_URL || '';
   applyCors(req, res, 'POST, OPTIONS');
   if (req.method === 'OPTIONS') {
@@ -31,16 +33,18 @@ export default async function handler(req, res) {
   }
 
   try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const rawBody = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const body = stripUnsafeKeys(rawBody || {});
     const { email, name = 'عميلنا العزيز', customTemplate } = body || {};
     if (!sameOrigin(req)) return res.status(403).json({success:false,error:'الطلب يجب أن يأتي من المتجر نفسه.'});
     if (customTemplate && !canAccessSection(await currentUser(req),'emails')) return res.status(403).json({success:false,error:'تجربة القوالب تحتاج صلاحية رسائل البريد.'});
 
-    if (!email || !email.includes('@')) {
+    if (!isValidEmailAddress(email)) {
       return res.status(400).json({ success: false, error: 'يرجى إدخال بريد إلكتروني صالح.' });
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    const safeRecipientName = String(name || 'عميلنا العزيز').replace(/[\r\n]/g, ' ').trim().slice(0, 120) || 'عميلنا العزيز';
 
     // 1. Generate secure 6-digit numeric OTP
     const otpCode = randomInt(100000, 1000000).toString();
@@ -48,7 +52,7 @@ export default async function handler(req, res) {
     // 2. Save in Neon PostgreSQL with 10 minutes expiry
     let templateConfig = customTemplate || {};
 
-    if (!DB_URL) {
+    if (!DB_URL && !deps?.sql) {
       return res.status(500).json({
         success: false,
         error: 'إعدادات قاعدة البيانات (DATABASE_URL) غير متوفرة على السيرفر.'
@@ -56,7 +60,14 @@ export default async function handler(req, res) {
     }
 
     try {
-      const sql = neon(DB_URL);
+      const sql = deps?.sql || neon(DB_URL);
+      const ip = extractClientIp(req);
+      if (ip && ip !== 'unknown') {
+        const ipGate = await checkRateLimit(sql, { key: `send-otp-ip:${ip}`, maxHits: 15, windowSeconds: 3600, blockSeconds: 3600 });
+        if (!ipGate.allowed) {
+          return res.status(429).json({ success: false, error: 'تم إرسال طلبات تحقق كثيرة من هذا الجهاز. انتظر قليلًا ثم حاول مجدداً.' });
+        }
+      }
       const recent = await sql`SELECT COUNT(*)::int AS count FROM email_verifications WHERE email=${cleanEmail} AND created_at>NOW()-INTERVAL '1 hour'`;
       if (recent[0]?.count >= 5) return res.status(429).json({success:false,error:'تم طلب أكواد كثيرة لهذا البريد. انتظر قليلًا قبل المحاولة مجددًا.'});
       await sql`
@@ -83,15 +94,23 @@ export default async function handler(req, res) {
       });
     }
 
-    // 3. Resolve dynamic template values
-    const headerTitle = templateConfig.email_header_title || templateConfig.store_name_ar || 'JOE Store | متجر جو ستور';
-    const headerSubtitle = templateConfig.email_header_subtitle || 'وجهتك الموثوقة للهواتف والإكسسوارات الأصلية - المنصورة';
-    const welcomeMsg = templateConfig.email_welcome_msg || 'سعداء بانضمامك إلى عائلة جو ستور. لإتمام إنشاء حسابك والتحقق من بريدك الإلكتروني، يرجى استخدام رمز الأمان التالي:';
-    const supportPhone = templateConfig.email_support_phone || templateConfig.store_phone || '01554826209';
-    const storeAddress = templateConfig.email_store_address || templateConfig.store_address_ar || 'المنصورة – شارع الإمام محمد عبده – ناصية آمون';
-    const securityNote = templateConfig.email_security_note || 'هذا الرمز صالح للاستخدام خلال 10 دقائق فقط. حفاظاً على أمانك، لا تشارك هذا الرمز مع أي شخص.';
-    const accentColor = templateConfig.email_accent_color || '#F59E0B';
-    const subject = (templateConfig.email_subject_template || `رمز تأكيد حسابك في متجر جو ستور ⚡ (كود: {code})`).replace('{code}', otpCode);
+    // 3. Resolve dynamic template values (escaped to neutralize HTML/phishing injection in emails)
+    const headerTitle = String(templateConfig.email_header_title || templateConfig.store_name_ar || 'JOE Store | متجر جو ستور').slice(0, 140);
+    const headerSubtitle = String(templateConfig.email_header_subtitle || 'وجهتك الموثوقة للهواتف والإكسسوارات الأصلية - المنصورة').slice(0, 200);
+    const welcomeMsg = String(templateConfig.email_welcome_msg || 'سعداء بانضمامك إلى عائلة جو ستور. لإتمام إنشاء حسابك والتحقق من بريدك الإلكتروني، يرجى استخدام رمز الأمان التالي:').slice(0, 600);
+    const supportPhone = String(templateConfig.email_support_phone || templateConfig.store_phone || '01554826209').slice(0, 40);
+    const storeAddress = String(templateConfig.email_store_address || templateConfig.store_address_ar || 'المنصورة – شارع الإمام محمد عبده – ناصية آمون').slice(0, 200);
+    const securityNote = String(templateConfig.email_security_note || 'هذا الرمز صالح للاستخدام خلال 10 دقائق فقط. حفاظاً على أمانك، لا تشارك هذا الرمز مع أي شخص.').slice(0, 300);
+    const accentColor = sanitizeHexColor(templateConfig.email_accent_color, '#F59E0B');
+    const subject = String(templateConfig.email_subject_template || `رمز تأكيد حسابك في متجر جو ستور ⚡ (كود: {code})`).replace(/[\r\n]/g, ' ').replace('{code}', otpCode);
+
+    const escTitle = escapeHtml(headerTitle);
+    const escSubtitle = escapeHtml(headerSubtitle);
+    const escName = escapeHtml(safeRecipientName);
+    const escWelcome = escapeHtml(welcomeMsg);
+    const escNote = escapeHtml(securityNote);
+    const escAddr = escapeHtml(storeAddress);
+    const escPhone = escapeHtml(supportPhone);
 
     // 4. Prepare High-Deliverability HTML Email Template
     const emailHtml = `
@@ -100,7 +119,7 @@ export default async function handler(req, res) {
       <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>${headerTitle}</title>
+        <title>${escTitle}</title>
       </head>
       <body style="margin: 0; padding: 0; background-color: #080C14; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #ffffff;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #080C14; padding: 40px 10px;">
@@ -110,8 +129,8 @@ export default async function handler(req, res) {
                 <!-- Header -->
                 <tr>
                   <td align="center" style="padding: 35px 25px 20px; background: linear-gradient(180deg, rgba(245, 158, 11, 0.12) 0%, rgba(15, 22, 38, 0) 100%);">
-                    <h1 style="margin: 0; font-size: 26px; font-weight: 900; color: ${accentColor}; letter-spacing: 0.5px;">${headerTitle}</h1>
-                    <p style="margin: 6px 0 0; font-size: 13px; color: #94A3B8;">${headerSubtitle}</p>
+                    <h1 style="margin: 0; font-size: 26px; font-weight: 900; color: ${accentColor}; letter-spacing: 0.5px;">${escTitle}</h1>
+                    <p style="margin: 6px 0 0; font-size: 13px; color: #94A3B8;">${escSubtitle}</p>
                   </td>
                 </tr>
 
@@ -119,9 +138,9 @@ export default async function handler(req, res) {
                 <tr>
                   <td style="padding: 20px 35px;">
                     <div style="background-color: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 18px; padding: 25px; text-align: center;">
-                      <h2 style="margin: 0 0 12px; font-size: 18px; color: #FFFFFF; font-weight: 700;">مرحباً ${name} 👋</h2>
+                      <h2 style="margin: 0 0 12px; font-size: 18px; color: #FFFFFF; font-weight: 700;">مرحباً ${escName} 👋</h2>
                       <p style="margin: 0 0 20px; font-size: 14px; color: #CBD5E1; line-height: 1.7;">
-                        ${welcomeMsg}
+                        ${escWelcome}
                       </p>
 
                       <!-- OTP Code Box -->
@@ -133,7 +152,7 @@ export default async function handler(req, res) {
                       </div>
 
                       <p style="margin: 0; font-size: 12px; color: #64748B; line-height: 1.5;">
-                        ⏱️ ${securityNote}
+                        ⏱️ ${escNote}
                       </p>
                     </div>
                   </td>
@@ -142,9 +161,9 @@ export default async function handler(req, res) {
                 <!-- Footer -->
                 <tr>
                   <td align="center" style="padding: 20px 30px 30px; border-top: 1px solid rgba(255, 255, 255, 0.05); font-size: 11px; color: #64748B; line-height: 1.6;">
-                    <p style="margin: 0 0 4px;">📍 ${storeAddress}</p>
-                    <p style="margin: 0 0 4px;">📞 خدمة العملاء والدعم: <strong style="color: ${accentColor};">${supportPhone}</strong></p>
-                    <p style="margin: 6px 0 0; color: #475569;">© 2026 ${headerTitle}. جميع الحقوق محفوظة.</p>
+                    <p style="margin: 0 0 4px;">📍 ${escAddr}</p>
+                    <p style="margin: 0 0 4px;">📞 خدمة العملاء والدعم: <strong style="color: ${accentColor};">${escPhone}</strong></p>
+                    <p style="margin: 6px 0 0; color: #475569;">© 2026 ${escTitle}. جميع الحقوق محفوظة.</p>
                   </td>
                 </tr>
               </table>
@@ -155,16 +174,22 @@ export default async function handler(req, res) {
       </html>
     `;
 
-    const plainText = `مرحباً ${name}، رمز التحقق الخاص بحسابك في ${headerTitle} هو: [ ${otpCode} ]. هذا الرمز صالح لمدة 10 دقائق فقط. الدعم: ${supportPhone} - ${storeAddress}.`;
+    const plainText = `مرحباً ${safeRecipientName}، رمز التحقق الخاص بحسابك في ${headerTitle} هو: [ ${otpCode} ]. هذا الرمز صالح لمدة 10 دقائق فقط. الدعم: ${supportPhone} - ${storeAddress}.`;
 
     // 5. Multi-Provider Dispatch Engine
     let deliverySuccess = false;
     let providerUsed = '';
     let smtpErrorDetails = null;
 
+    if (deps?.sendMail) {
+      await deps.sendMail({ to: cleanEmail, subject, html: emailHtml, text: plainText });
+      deliverySuccess = true;
+      providerUsed = 'Custom';
+    }
+
     // --- Provider A: SMTP (Gmail / Custom SMTP) ---
     // Sends to ANY recipient without domain verification, 100% free (500 emails/day on Gmail).
-    if (SMTP_USER && SMTP_PASS) {
+    if (!deliverySuccess && SMTP_USER && SMTP_PASS) {
       try {
         const isGmail = SMTP_USER.endsWith('@gmail.com') || SMTP_HOST.includes('gmail');
         const transporterConfig = isGmail
@@ -228,7 +253,7 @@ export default async function handler(req, res) {
               name: BREVO_SENDER_NAME,
               email: BREVO_SENDER_EMAIL
             },
-            to: [{ email: cleanEmail, name: name }],
+            to: [{ email: cleanEmail, name: safeRecipientName }],
             subject: subject,
             htmlContent: emailHtml,
             textContent: plainText

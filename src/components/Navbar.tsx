@@ -15,6 +15,7 @@ import {
   Sun,
   Moon,
   Phone,
+  Coins,
 } from "lucide-react";
 import { useStore } from "../context/StoreContext";
 import { useLanguage } from "../context/LanguageContext";
@@ -335,6 +336,18 @@ export const Navbar: React.FC = () => {
               {ar ? "العروض" : "Offers"}
               <ArrowUpLeft size={15} />
             </button>
+            {settings.points_settings?.enabled !== false && (
+              <button
+                type="button"
+                data-testid="nav-points-link"
+                onClick={() => navigate("points")}
+                aria-current={currentTab === "points" ? "page" : undefined}
+                className="inline-flex items-center gap-1.5 font-bold text-amber-700"
+              >
+                <Coins size={15} />
+                {ar ? "النقاط والمكافآت" : "Rewards"}
+              </button>
+            )}
           </div>
         </nav>
       </header>
@@ -377,6 +390,16 @@ export const Navbar: React.FC = () => {
             </button>
           ))}
           <div className="joe-menu-extra">
+            {settings.points_settings?.enabled !== false && (
+              <button
+                onClick={() => {
+                  navigate("points");
+                  setMenuOpen(false);
+                }}
+              >
+                {ar ? "نقاطي ومكافآتي" : "Points & Rewards"}
+              </button>
+            )}
             {(
               [
                 ["brands", "الماركات", "Brands"],

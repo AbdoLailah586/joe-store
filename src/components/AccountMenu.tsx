@@ -6,7 +6,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { isSyntheticPhoneEmail } from '../utils/deliveryAddress';
 export function AccountMenu() {
   const { user, canAccessAdmin: isAdmin, logout, openAuthModal } = useAuth();
-  const { navigate } = useStore();
+  const { navigate, settings } = useStore();
   const { language } = useLanguage();
   const ar = language === 'ar';
   const [open, setOpen] = useState(false);
@@ -26,6 +26,11 @@ export function AccountMenu() {
       <p className="px-3 py-2 text-xs text-slate-500 truncate border-b border-slate-100 mb-1">{isSyntheticPhoneEmail(user.email) ? (user.phone || user.name) : user.email}</p>
       {([['personal', 'الملف الشخصي', 'Profile'], ['orders', 'سجل المشتريات', 'Purchase history'], ['addresses', 'عناويني', 'Addresses'], ['payments', 'مدفوعاتي', 'My payments'], ['preferences', 'اللغة والتفضيلات', 'Language & preferences'], ['security', 'الأمان', 'Security']] as const).map(([key, a, en]) => <button key={key} onClick={() => go('profile', key)} className="block w-full text-start rounded-xl px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50">{ar ? a : en}</button>)}
       <button onClick={() => go('finder')} className="block w-full text-start px-3 py-2.5 text-sm hover:bg-slate-50 rounded-xl">{ar ? 'اختياراتي ومساعد الشراء' : 'My picks & buying assistant'}</button>
+      {settings.points_settings?.enabled !== false && (
+        <button onClick={() => go('points')} className="block w-full text-start px-3 py-2.5 text-sm font-bold text-amber-700 hover:bg-amber-50 rounded-xl">
+          {ar ? 'نقاطي ومكافآتي' : 'My points & rewards'}
+        </button>
+      )}
       <button onClick={() => go('wishlist')} className="block w-full text-start px-3 py-2.5 text-sm hover:bg-slate-50 rounded-xl">{ar ? 'المفضلة' : 'Wishlist'}</button>
       {isAdmin && <button onClick={() => go('admin')} className="block w-full text-start px-3 py-2.5 text-sm font-bold text-amber-800 hover:bg-amber-50 rounded-xl">{ar ? 'لوحة إدارة المحل' : 'Store administration'}</button>}
       <button onClick={() => { setOpen(false); logout(); }} className="flex items-center gap-2 w-full text-start px-3 py-2.5 text-sm text-rose-700 hover:bg-rose-50 rounded-xl"><LogOut className="w-4 h-4" />{ar ? 'تسجيل الخروج' : 'Sign out'}</button>

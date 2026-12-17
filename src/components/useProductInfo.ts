@@ -88,8 +88,8 @@ export function useProductInfo(product: Product) {
           value: formatProductWarranty(
             product,
             ar,
-            "غير محددة",
-            "Not specified"
+            "غير محدد (بدون ضمان)",
+            "Not specified (no warranty)"
           ),
         },
       ],

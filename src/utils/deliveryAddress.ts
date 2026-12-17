@@ -84,6 +84,15 @@ export function encodeDeliveryNotes(order: Order) {
   if (typeof order.remaining_amount === 'number' && Number.isFinite(order.remaining_amount) && order.remaining_amount >= 0) {
     delivery.remaining_amount = Number(order.remaining_amount);
   }
+  if (typeof order.points_redeemed === 'number' && Number.isFinite(order.points_redeemed) && order.points_redeemed > 0) {
+    delivery.points_redeemed = Math.round(order.points_redeemed);
+  }
+  if (typeof order.points_discount === 'number' && Number.isFinite(order.points_discount) && order.points_discount > 0) {
+    delivery.points_discount = Number(order.points_discount);
+  }
+  if (typeof order.points_earned === 'number' && Number.isFinite(order.points_earned) && order.points_earned > 0) {
+    delivery.points_earned = Math.round(order.points_earned);
+  }
   return JSON.stringify({ __joeDelivery: 1, delivery, notes: order.notes || '' });
 }
 export function decodeDeliveryNotes(raw: unknown): Partial<Order> {
@@ -109,6 +118,15 @@ export function decodeDeliveryNotes(raw: unknown): Partial<Order> {
     }
     if (typeof data.delivery.remaining_amount === 'number' && Number.isFinite(data.delivery.remaining_amount) && data.delivery.remaining_amount >= 0) {
       result.remaining_amount = data.delivery.remaining_amount;
+    }
+    if (typeof data.delivery.points_redeemed === 'number' && Number.isFinite(data.delivery.points_redeemed) && data.delivery.points_redeemed > 0) {
+      result.points_redeemed = Math.round(data.delivery.points_redeemed);
+    }
+    if (typeof data.delivery.points_discount === 'number' && Number.isFinite(data.delivery.points_discount) && data.delivery.points_discount > 0) {
+      result.points_discount = data.delivery.points_discount;
+    }
+    if (typeof data.delivery.points_earned === 'number' && Number.isFinite(data.delivery.points_earned) && data.delivery.points_earned > 0) {
+      result.points_earned = Math.round(data.delivery.points_earned);
     }
     result.notes = typeof data.notes === 'string' ? data.notes || undefined : undefined;
     return result;

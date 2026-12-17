@@ -244,6 +244,10 @@ export interface Order extends DeliveryAddressFields {
   shipping_fee: number;
   discount: number;
   coupon_code?: string;
+  points_redeemed?: number;
+  points_discount?: number;
+  points_earned?: number;
+  use_points?: boolean;
   total: number;
   payment_method: PaymentMethod;
   payment_scope?: PaymentScope;
@@ -378,6 +382,47 @@ export interface PrintTemplateSettings {
   print_station_token?: string;
 }
 
+export interface PointsSettings {
+  enabled: boolean;
+  welcome_bonus_points: number;
+  welcome_discount_code?: string;
+  points_per_100_egp: number;
+  min_order_amount_for_points: number;
+  review_bonus_points: number;
+  award_review_on_approval: boolean;
+  expiry_months: number;
+  egp_per_point: number;
+  min_redeem_points: number;
+  max_redeem_percent_of_order: number;
+  award_order_on: 'order_placed' | 'delivered';
+}
+
+export interface PointsLedgerEntry {
+  id: string;
+  user_id?: string;
+  user_name?: string;
+  user_phone?: string;
+  points: number;
+  remaining_points: number;
+  source: 'welcome_bonus' | 'order_reward' | 'review_bonus' | 'order_redeem' | 'order_cancel_reversal' | 'refund_restore' | 'admin_grant' | 'admin_deduct' | string;
+  reference_id?: string;
+  note?: string;
+  expires_at?: string | null;
+  created_at: string;
+}
+
+export interface CustomerPointsSummary {
+  enabled: boolean;
+  active_balance: number;
+  egp_value: number;
+  total_earned: number;
+  total_redeemed: number;
+  expired_points: number;
+  next_expiry: { points: number; expires_at: string } | null;
+  ledger: PointsLedgerEntry[];
+  settings: PointsSettings;
+}
+
 export interface StoreSettings {
   store_name_ar: string;
   store_name_en: string;
@@ -409,6 +454,8 @@ export interface StoreSettings {
   payment_gateway_public?: PaymentGatewayPublicState;
   shipping_fee_default: number;
   free_shipping_threshold: number;
+  free_shipping_enabled?: boolean;
+  points_settings?: PointsSettings;
   tiktok_url?: string;
   instagram_url?: string;
   facebook_url?: string;

@@ -28,10 +28,10 @@ function previewPalette(id: StoreThemeId) {
         footerBg: '#22252d',
         footerText: '#dce0ea',
         ring: 'border-zinc-700 bg-zinc-500/10 shadow-lg',
-        hexMeshLight:
-          "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cg fill-rule='evenodd'%3E%3Cg fill='%2318191e' fill-opacity='0.075'%3E%3Cpath d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\")",
-        hexMeshDark:
-          "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cg fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.14'%3E%3Cpath d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\")",
+        grainLight:
+          "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='%2318191e' fill-opacity='0.05'%3E%3Ccircle cx='3' cy='4' r='1.0'/%3E%3Ccircle cx='16' cy='5' r='1.1'/%3E%3Ccircle cx='6' cy='9' r='0.95'/%3E%3Ccircle cx='19' cy='11' r='1.0'/%3E%3Ccircle cx='10' cy='16' r='1.1'/%3E%3Ccircle cx='22' cy='15' r='0.95'/%3E%3Ccircle cx='5' cy='21' r='1.0'/%3E%3Ccircle cx='14' cy='22' r='0.85'/%3E%3C/g%3E%3C/svg%3E\")",
+        grainDark:
+          "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='%23000000' fill-opacity='0.18'%3E%3Ccircle cx='3' cy='4' r='1.1'/%3E%3Ccircle cx='16' cy='5' r='1.2'/%3E%3Ccircle cx='6' cy='9' r='1.0'/%3E%3Ccircle cx='19' cy='11' r='1.1'/%3E%3Ccircle cx='10' cy='16' r='1.2'/%3E%3Ccircle cx='5' cy='21' r='1.1'/%3E%3C/g%3E%3Cg fill='%23ffffff' fill-opacity='0.045'%3E%3Ccircle cx='2.3' cy='3.3' r='0.85'/%3E%3Ccircle cx='15.3' cy='4.3' r='0.9'/%3E%3Ccircle cx='5.3' cy='8.3' r='0.8'/%3E%3Ccircle cx='18.3' cy='10.3' r='0.85'/%3E%3Ccircle cx='9.3' cy='15.3' r='0.9'/%3E%3C/g%3E%3C/svg%3E\")",
       };
     case 'vanilla_espresso':
       return {
@@ -232,8 +232,6 @@ export const ThemeStudioCard: React.FC = () => {
               <div
                 style={{
                   backgroundColor: pv.canvasBg,
-                  backgroundImage: pv.hexMeshLight,
-                  backgroundSize: pv.hexMeshLight ? '18px 31.5px' : undefined,
                   borderColor: pv.cardBorder,
                 }}
                 className="w-full rounded-xl border overflow-hidden shadow-xs pointer-events-none select-none"
@@ -242,8 +240,10 @@ export const ThemeStudioCard: React.FC = () => {
                 <div
                   style={{
                     backgroundColor: pv.utilityBg,
-                    backgroundImage: pv.hexMeshDark,
-                    backgroundSize: pv.hexMeshDark ? '14px 24.5px' : undefined,
+                    backgroundImage: pv.grainDark
+                      ? `linear-gradient(90deg, rgba(24,26,33,0.94) 0%, rgba(28,31,39,0.2) 32%, rgba(24,26,33,0.95) 85%), ${pv.grainDark}`
+                      : undefined,
+                    backgroundSize: pv.grainDark ? '100% 100%, 10px 10px' : undefined,
                     color: pv.utilityText,
                   }}
                   className="px-3 py-1 text-[9px] font-bold flex items-center justify-between"
@@ -265,9 +265,9 @@ export const ThemeStudioCard: React.FC = () => {
                   />
                   <span
                     style={{
-                      backgroundColor: pv.hexMeshDark ? '#252831' : undefined,
-                      backgroundImage: pv.hexMeshDark ? `${pv.hexMeshDark}, ${pv.btnBg}` : pv.btnBg,
-                      backgroundSize: pv.hexMeshDark ? '12px 21px, 100% 100%' : undefined,
+                      backgroundColor: pv.grainDark ? '#252831' : undefined,
+                      backgroundImage: pv.grainDark ? `${pv.grainDark}, ${pv.btnBg}` : pv.btnBg,
+                      backgroundSize: pv.grainDark ? '10px 10px, 100% 100%' : undefined,
                       color: pv.btnText,
                       borderRadius: pv.btnRadius,
                     }}
@@ -282,8 +282,10 @@ export const ThemeStudioCard: React.FC = () => {
                   <div
                     style={{
                       backgroundColor: pv.cardBg,
-                      backgroundImage: pv.hexMeshLight,
-                      backgroundSize: pv.hexMeshLight ? '16px 28px' : undefined,
+                      backgroundImage: pv.grainLight
+                        ? `radial-gradient(ellipse 65% 65% at 75% 30%, rgba(223,226,234,0.05) 0%, rgba(223,226,234,0.92) 78%), ${pv.grainLight}`
+                        : undefined,
+                      backgroundSize: pv.grainLight ? '100% 100%, 10px 10px' : undefined,
                       borderColor: pv.cardBorder,
                       color: pv.textMain,
                     }}
@@ -299,8 +301,10 @@ export const ThemeStudioCard: React.FC = () => {
                   <div
                     style={{
                       backgroundColor: pv.footerBg,
-                      backgroundImage: pv.hexMeshDark ? `${pv.hexMeshDark}, linear-gradient(135deg, ${pv.footerBg}, ${pv.footerBg})` : pv.footerBg,
-                      backgroundSize: pv.hexMeshDark ? '14px 24.5px, 100% 100%' : undefined,
+                      backgroundImage: pv.grainDark
+                        ? `radial-gradient(ellipse 65% 65% at 30% 30%, rgba(30,33,42,0.05) 0%, rgba(24,26,33,0.95) 78%), ${pv.grainDark}, linear-gradient(135deg, ${pv.footerBg}, ${pv.footerBg})`
+                        : pv.footerBg,
+                      backgroundSize: pv.grainDark ? '100% 100%, 10px 10px, 100% 100%' : undefined,
                       color: pv.footerText,
                     }}
                     className="px-2.5 py-1.5 rounded-lg text-[9px] font-bold shrink-0"

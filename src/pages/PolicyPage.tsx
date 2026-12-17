@@ -20,7 +20,9 @@ export const PolicyPage: React.FC<{ activePolicy: PolicyPageTab }> = ({ activePo
   const { formatPrice } = useLanguage();
   const storeName = settings.store_name_ar || 'جو ستور - JOE Store';
   const contactEmail = String(settings.store_email || '').trim() || 'abdolailah586@gmail.com';
-  const freeThreshold = formatPrice(settings.free_shipping_threshold ?? 2500);
+  const freeThreshold = settings.free_shipping_enabled !== false && Number(settings.free_shipping_threshold ?? 2500) > 0
+    ? formatPrice(settings.free_shipping_threshold ?? 2500)
+    : 'تُحتسب حسب المحافظة';
   const [breachEmail, setBreachEmail] = useState('');
   const [breachName, setBreachName] = useState('');
   const [breachType, setBreachType] = useState('unauthorized_access');

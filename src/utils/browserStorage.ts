@@ -132,6 +132,8 @@ export const readStoredSettings = (defaults: StoreSettings): StoreSettings => {
       }
     } else if (key === 'active_theme') {
       merged.active_theme = normalizeStoreTheme(value);
+    } else if (key === 'points_settings' && isRecord(value)) {
+      merged.points_settings = { ...(defaults.points_settings || {}), ...(value as any) };
     } else if (key in defaults ? typeof value === typeof defaults[key] : typeof value === 'string') {
       // Match known default types; optional settings (theme/email fields) are strings.
       (merged as any)[key] = value;

@@ -115,6 +115,7 @@ test('report readiness waits for the full catalog, independently of cart synchro
   const { StoreProvider } = compile('src/context/StoreContext.tsx', {
     '../services/offlineCatalog': {deviceIsOnline:()=>true,readOfflineCatalog:async()=>null,saveOfflineCatalog:async()=>false},
     '../utils/imageUrl': { normalizeProductImage: x => x || '/product-placeholder.svg', normalizeProductImages: x => x || [] },
+    '../utils/bulkProductUpdate': { applyBulkPatchToProduct: p => p, validateBulkProductPatch: () => ({ valid: true, patch: {} }) },
     '../utils/visitorAttribution': { getOrCaptureVisitorAttribution: () => ({}) },
     '../utils/seo': { applyPageSeo() {}, buildProductJsonLd: () => [], buildStoreJsonLd: () => [], syncSiteVerificationMeta() {} },
     '../utils/metaPixel': { initMetaPixel: () => false, trackMetaEvent() {} },

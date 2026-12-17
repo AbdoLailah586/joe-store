@@ -18,6 +18,7 @@ import {
   priceLabel,
 } from "../utils/amazonEnricher";
 import { useProductInfo } from "./useProductInfo";
+import { hasProductWarranty, formatProductWarranty } from "../utils/detailModels";
 import { normalizeProductImage, getOptimizedImageUrl, getImageFallbackUrl } from "../utils/imageUrl";
 import { ProductWatermark } from "./ProductWatermark";
 
@@ -205,12 +206,14 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; highl
           </div>
         )}
         {notice && <button type="button" onClick={showProductInfo} className="joe-product-notice text-start">{notice}</button>}
-        {product.warranty_months > 0 && (
+        {hasProductWarranty(product) && (
           <button type="button" onClick={showWarranty} className="joe-product-warranty text-start">
             <ShieldCheck size={13} />
-            {ar
-              ? `ضمان ${product.warranty_months} شهر`
-              : `${product.warranty_months} month warranty`}
+            {product.warranty_months > 0
+              ? (ar
+                ? `ضمان ${product.warranty_months} شهر`
+                : `${product.warranty_months} month warranty`)
+              : formatProductWarranty(product, ar, "", "")}
           </button>
         )}
         <div className="joe-product-purchase">

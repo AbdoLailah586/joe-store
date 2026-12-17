@@ -7,7 +7,19 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { canAccessSection, isFullAdmin, normalizePermissions, publicUser, OWNER_EMAIL } from '../lib/access.js';
-import { normalizePhone, buildPhoneCustomerEmail } from '../src/utils/deliveryAddress.js';
+import { normalizePhone, buildPhoneCustomerEmail, decodeDeliveryNotes } from '../src/utils/deliveryAddress.js';
+import {
+  resolvePointsSettings,
+  calculateOrderEarnedPoints,
+  calculateServerPointsRedemption,
+  grantPoints,
+  grantWelcomeBonusPoints,
+  getUserPointsSummary,
+  redeemPointsFifo,
+  reverseOrderPoints,
+  getAdminPointsOverview,
+  adminAdjustCustomerPoints
+} from '../lib/points.js';
 import { saveOrder, cancelOrder as cancelStoredOrder } from '../server/orderWrites.js';
 import { buildServerOrderWhatsAppMessage, dispatchWhatsAppViaCrm, resolveCrmConfig } from '../server/whatsappCrm.js';
 import {
@@ -51,7 +63,7 @@ const hasAny = (user: any, sections: string[]) => sections.some(section=>canAcce
 const productSections=['products','inventory','quality','stocktake','reorder','labels','suppliers'];
 const orderSections=['overview','analytics','orders','crm'];
 const policies: Record<string,string[]> = {
-  toggleProductVisibility:['products'],updateProduct:['products'],deleteProduct:['products'],bulkInsertProducts:['products'],
+  toggleProductVisibility:['products'],updateProduct:['products'],bulkUpdateProducts:['products'],deleteProduct:['products'],bulkInsertProducts:['products'],
   getAllUsers:['users'],getUserInsights:['users'],getGuestVisitors:['users','crm','guests'],getGuestInsights:['users','crm','guests'],
   getActiveCarts:['crm'],updateOrderState:['orders'],
   getCoverOverrides:['covers'],saveCoverOverride:['covers'],addCoverEntry:['covers'],getCoverAdditions:['covers'],
@@ -73,7 +85,10 @@ const policies: Record<string,string[]> = {
   regeneratePrintStationToken:['orders','fulfillment','settings'],
   requeueOrderPrint:['orders','fulfillment','settings'],
   createImageUploadUrl:['products','overview','settings'],
-  fetchProductImageForExport:['products']
+  fetchProductImageForExport:['products'],
+  getAdminPointsOverview:['points'],
+  adminAdjustUserPoints:['points'],
+  savePointsSettings:['points','settings','overview']
 };
 function safeSettings(settings: any) {
   if (!settings || typeof settings !== 'object') return settings;
@@ -275,6 +290,51 @@ function extractMetaTrackingCookies(req: any): { fbp?: string; fbc?: string } {
   }
 }
 
+async function awardOrderPointsForOrder(sql: any, orderIdOrNumber: string, settings?: any, overrideUserId?: string) {
+  if (typeof sql !== 'function' || !orderIdOrNumber) return 0;
+  try {
+    const cfg = resolvePointsSettings(settings);
+    if (!cfg.enabled || cfg.points_per_100_egp <= 0) return 0;
+    const rows = await sql`
+      SELECT id, order_number, customer_id, customer_email, subtotal, discount, notes, status
+      FROM orders
+      WHERE id = ${orderIdOrNumber} OR order_number = ${orderIdOrNumber}
+      LIMIT 1;
+    `.catch(() => []);
+    const row = rows?.[0];
+    if (!row || row.status === 'cancelled') return 0;
+    const parsedNotes = decodeDeliveryNotes(row.notes || '');
+    const ptsDiscount = Number(parsedNotes.points_discount || 0);
+    const eligible = Math.max(0, Number(row.subtotal || 0) - Number(row.discount || 0) - ptsDiscount);
+    const earned = calculateOrderEarnedPoints(eligible, settings);
+    if (earned <= 0) return 0;
+
+    let targetUserId = overrideUserId || '';
+    if (!targetUserId) {
+      const uRows = await sql`
+        SELECT id FROM users
+        WHERE id = ${row.customer_id || ''}
+           OR (NULLIF(${row.customer_email || ''}, '') IS NOT NULL AND lower(email) = lower(${row.customer_email || ''}))
+        LIMIT 1;
+      `.catch(() => []);
+      targetUserId = uRows?.[0]?.id || '';
+    }
+    if (!targetUserId) return 0;
+    const ordNum = row.order_number || orderIdOrNumber;
+    const entry = await grantPoints(sql, {
+      userId: targetUserId,
+      points: earned,
+      source: 'order_reward',
+      referenceId: ordNum,
+      note: `نقاط مكافأة على الطلب #${ordNum} (+${earned} نقطة)`,
+      expiryMonths: cfg.expiry_months
+    });
+    return entry ? earned : 0;
+  } catch {
+    return 0;
+  }
+}
+
 async function autoProvisionCheckoutAccount(
   sql: any,
   req: any,
@@ -290,6 +350,7 @@ async function autoProvisionCheckoutAccount(
     longitude?: number;
     sessionId?: string;
     orderId: string;
+    settings?: any;
   }
 ): Promise<any | null> {
   if (typeof sql !== 'function') return null;
@@ -384,6 +445,8 @@ async function autoProvisionCheckoutAccount(
       WHERE session_id = ${String(params.sessionId).slice(0, 160)} AND customer_id IS NULL;
     `.catch(() => {});
   }
+
+  await grantWelcomeBonusPoints(sql, created.id, params.settings).catch(() => null);
 
   if (typeof issueSession === 'function') {
     await issueSession(req, res, created.id, sql, true);
@@ -723,6 +786,55 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     if(!hasAny(user,orderSections)) throw forbidden();
     return store.getOrdersPaginated(args[0] || {});
   }
+  if(method==='getMyPoints') {
+    const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
+    return getUserPointsSummary(sql, user?.id || null, rawSettings);
+  }
+  if(method==='getAdminPointsOverview') {
+    const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
+    return getAdminPointsOverview(sql, rawSettings);
+  }
+  if(method==='savePointsSettings') {
+    const current = store.getStoreSettings ? (await store.getStoreSettings().catch(() => null)) || {} : {};
+    const nextPointsSettings = resolvePointsSettings({ points_settings: args[0] });
+    const updated = { ...current, points_settings: nextPointsSettings };
+    const saved = store.updateStoreSettings ? await store.updateStoreSettings(updated) : { success: true };
+    if (!deps && user) {
+      await logAudit({
+        actorId: user.id,
+        actorName: user.name,
+        action: 'POINTS_SETTINGS_UPDATED',
+        entity: 'settings',
+        entityId: 'points_settings',
+        after: nextPointsSettings
+      });
+    }
+    return { success: saved?.success !== false, points_settings: nextPointsSettings };
+  }
+  if(method==='adminAdjustUserPoints') {
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
+    const cfg = resolvePointsSettings(rawSettings);
+    const resAdj = await adminAdjustCustomerPoints(sql, {
+      userId: input.userId,
+      deltaPoints: input.deltaPoints,
+      note: input.note,
+      expiryMonths: input.expiryMonths !== undefined ? Number(input.expiryMonths) : cfg.expiry_months,
+      actorId: user.id
+    });
+    if (!resAdj.success) throw fail(400, resAdj.error || 'تعذر تعديل نقاط العميل.');
+    if (!deps && user) {
+      await logAudit({
+        actorId: user.id,
+        actorName: user.name,
+        action: 'ADMIN_POINTS_ADJUSTED',
+        entity: 'user',
+        entityId: String(input.userId || ''),
+        after: { deltaPoints: input.deltaPoints, note: input.note }
+      });
+    }
+    return resAdj;
+  }
   if(method==='getStoreSettings') {
     const raw = store.getStoreSettings ? await store.getStoreSettings() : null;
     return safeSettings(raw);
@@ -786,11 +898,16 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         'store_email',
         'store_maps_url',
         'print_settings',
-        'deposit_settings'
+        'deposit_settings',
+        'free_shipping_enabled',
+        'points_settings'
       ]) {
         if (incoming[cfgKey] === undefined && current[cfgKey] !== undefined) {
           incoming[cfgKey] = current[cfgKey];
         }
+      }
+      if (incoming.points_settings && typeof incoming.points_settings === 'object') {
+        incoming.points_settings = resolvePointsSettings(incoming);
       }
       if (incoming.print_settings && typeof incoming.print_settings === 'object' && current.print_settings?.print_station_token) {
         incoming.print_settings = {
@@ -845,6 +962,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       VALUES (${id}, ${name}, ${email}, ${phone||null}, ${passwordHash(password)}, ${role}, 'email', true, ${JSON.stringify(permissions)}::jsonb, NOW(), NOW())
       RETURNING *
     `;
+    if(rows[0] && role==='customer') await grantWelcomeBonusPoints(sql, id).catch(() => {});
     if(!deps) await logAudit({actorId:user.id,actorName:user.name,action:'USER_CREATED_BY_ADMIN',entity:'user',entityId:id,after:{email,role,permissions}});
     return {success:true,user:publicUser(rows[0])};
   }
@@ -1028,14 +1146,34 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       const rows=await sql`SELECT customer_email,status FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`;
       if(!rows[0]||rows[0].customer_email?.toLowerCase()!==user.email.toLowerCase()||!['pending','confirmed'].includes(rows[0].status)) throw forbidden();
     }
-    return cancelStoredOrder(sql,args[0],String(args[1]||'').slice(0,1000),canAccessSection(user,'orders')?'admin':'customer_whatsapp');
+    const ordLookup = await sql`SELECT order_number FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`.catch(() => []);
+    const ordRef = ordLookup?.[0]?.order_number || String(args[0] || '');
+    const cancelledOk = await cancelStoredOrder(sql,args[0],String(args[1]||'').slice(0,1000),canAccessSection(user,'orders')?'admin':'customer_whatsapp');
+    if (cancelledOk) {
+      const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
+      await reverseOrderPoints(sql, ordRef, rawSettings).catch(() => {});
+    }
+    return cancelledOk;
   }
   if(method==='updateOrderState') {
     const changes=args[1]||{},statuses=['pending','confirmed','processing','shipped','out_for_delivery','delivered','cancelled'];
     if(changes.order_status&&!statuses.includes(changes.order_status)) throw fail(400,'حالة الطلب غير صالحة.');
     if(changes.payment_status&&!['unpaid','paid','verified'].includes(changes.payment_status)) throw fail(400,'حالة الدفع غير صالحة.');
-    if(changes.order_status==='cancelled') return cancelStoredOrder(sql,args[0],'إلغاء من لوحة الإدارة','admin');
+    if(changes.order_status==='cancelled') {
+      const ordLookup = await sql`SELECT order_number FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`.catch(() => []);
+      const ordRef = ordLookup?.[0]?.order_number || String(args[0] || '');
+      const cancelledOk = await cancelStoredOrder(sql,args[0],'إلغاء من لوحة الإدارة','admin');
+      if (cancelledOk) {
+        const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
+        await reverseOrderPoints(sql, ordRef, rawSettings).catch(() => {});
+      }
+      return cancelledOk;
+    }
     await sql`UPDATE orders SET status=COALESCE(${changes.order_status||null},status),payment_status=COALESCE(${changes.payment_status||null},payment_status),updated_at=NOW() WHERE id=${args[0]} OR order_number=${args[0]}`;
+    if (changes.order_status === 'delivered') {
+      const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
+      await awardOrderPointsForOrder(sql, args[0], rawSettings).catch(() => 0);
+    }
     try {
       const settings = store.getStoreSettings ? await store.getStoreSettings() : null;
       const crm = resolveCrmConfig(settings);
@@ -1182,10 +1320,38 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     if (couponResult.error) throw fail(400, couponResult.error);
 
     const serverDiscount = couponResult.discount;
-    const serverTotal = Math.max(0, subtotal - serverDiscount + serverShipping);
+    const pointsCfg = resolvePointsSettings(orderSettings);
+    let serverPointsRedeemed = 0;
+    let serverPointsDiscount = 0;
+    const wantsPoints = Boolean(order.use_points) || Number(order.points_redeemed || 0) > 0 || Number(order.points_discount || 0) > 0;
+    if (wantsPoints) {
+      if (!pointsCfg.enabled) throw fail(400, 'نظام النقاط متوقف حالياً.');
+      if (!user?.id) throw fail(401, 'سجّل الدخول لاستخدام نقاطك في الخصم.');
+      const ptsSummary = await getUserPointsSummary(sql, user.id, orderSettings);
+      const redemption = calculateServerPointsRedemption({
+        activeBalance: ptsSummary.active_balance,
+        subtotalAfterCoupon: Math.max(0, subtotal - serverDiscount),
+        requestedPoints: order.points_redeemed !== undefined ? Number(order.points_redeemed) : undefined,
+        settings: orderSettings
+      });
+      if (redemption.error) throw fail(400, redemption.error);
+      if (order.points_redeemed !== undefined && Math.abs(Number(order.points_redeemed) - redemption.pointsUsed) > 0.01) {
+        throw fail(400, 'عدد النقاط المستبدلة غير مطابق لرصيدك أو للحد المسموح.');
+      }
+      if (order.points_discount !== undefined && Math.abs(Number(order.points_discount) - redemption.discountEgp) > 0.011) {
+        throw fail(400, 'قيمة خصم النقاط غير مطابقة لحساب السيرفر.');
+      }
+      serverPointsRedeemed = redemption.pointsUsed;
+      serverPointsDiscount = redemption.discountEgp;
+    }
+
+    const serverTotal = Math.max(0, subtotal - serverDiscount - serverPointsDiscount + serverShipping);
     if (!Number.isFinite(order.total) || Math.abs(Number(order.total) - serverTotal) > 0.011) {
       throw fail(400, 'إجمالي الطلب غير مطابق للحساب المعتمد على السيرفر.');
     }
+
+    const eligibleAmountForPoints = Math.max(0, subtotal - serverDiscount - serverPointsDiscount);
+    const expectedEarnedPoints = pointsCfg.enabled ? calculateOrderEarnedPoints(eligibleAmountForPoints, orderSettings) : 0;
 
     const requestedScope = order.payment_scope === 'deposit' ? 'deposit' : 'full';
     const rawServerDeposit = typeof calculateServerDepositAmount === 'function'
@@ -1232,6 +1398,9 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       items: authoritativeItems,
       subtotal,
       discount: serverDiscount,
+      points_redeemed: serverPointsRedeemed,
+      points_discount: serverPointsDiscount,
+      points_earned: expectedEarnedPoints,
       coupon_code: couponResult.couponCode,
       shipping_fee: serverShipping,
       total: serverTotal,
@@ -1252,6 +1421,18 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const saved = await saveOrder(sql, fullOrder);
     if (!saved) return saved;
 
+    if (serverPointsRedeemed > 0 && user?.id) {
+      const redeemRes = await redeemPointsFifo(sql, {
+        userId: user.id,
+        pointsToRedeem: serverPointsRedeemed,
+        orderNumber: safeOrderNumber
+      });
+      if (!redeemRes.ok) {
+        await cancelStoredOrder(sql, safeOrderId, 'رصيد النقاط المتاح غير كافٍ', 'admin').catch(() => {});
+        throw fail(409, 'رصيد النقاط المتاح تغيّر. حدّث الصفحة وحاول مجدداً.');
+      }
+    }
+
     let autoAccount: any = null;
     if (!user) {
       try {
@@ -1265,12 +1446,29 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           latitude: order.latitude,
           longitude: order.longitude,
           sessionId: order.session_id,
-          orderId: safeOrderId
+          orderId: safeOrderId,
+          settings: orderSettings
         });
         if (autoAccount?.email) {
           fullOrder.customer_email = autoAccount.email;
         }
       } catch {}
+    }
+
+    if (pointsCfg.enabled && pointsCfg.award_order_on === 'order_placed' && expectedEarnedPoints > 0) {
+      const rewardUserId = user?.id || autoAccount?.id || '';
+      if (rewardUserId) {
+        await grantPoints(sql, {
+          userId: rewardUserId,
+          points: expectedEarnedPoints,
+          source: 'order_reward',
+          referenceId: safeOrderNumber,
+          note: `نقاط مكافأة على الطلب #${safeOrderNumber} (+${expectedEarnedPoints} نقطة)`,
+          expiryMonths: pointsCfg.expiry_months
+        }).catch(() => {});
+      } else {
+        await awardOrderPointsForOrder(sql, safeOrderNumber, orderSettings).catch(() => 0);
+      }
     }
 
     // Server-side coupon redemption persistence so customers cannot tamper or fail settings ACL
@@ -1303,6 +1501,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         });
       } catch (gwErr: any) {
         await cancelStoredOrder(sql, safeOrderId, 'تعذر تهيئة رابط بوابة الدفع الإلكتروني', 'admin').catch(() => {});
+        await reverseOrderPoints(sql, safeOrderNumber, orderSettings).catch(() => {});
         await recordOperationalAlert(sql, {
           severity: 'error',
           source: 'createOrder.gatewayInit',
@@ -1345,6 +1544,9 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         invoice_number: invoiceNumber,
         subtotal,
         discount: serverDiscount,
+        points_redeemed: serverPointsRedeemed,
+        points_discount: serverPointsDiscount,
+        points_earned: expectedEarnedPoints,
         shipping_fee: serverShipping,
         total: serverTotal,
         payment_scope: effectiveScope,
@@ -1447,6 +1649,9 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       invoice_number: invoiceNumber,
       subtotal,
       discount: serverDiscount,
+      points_redeemed: serverPointsRedeemed,
+      points_discount: serverPointsDiscount,
+      points_earned: expectedEarnedPoints,
       shipping_fee: serverShipping,
       total: serverTotal,
       ...(autoAccount ? { user: autoAccount } : {})
@@ -1477,7 +1682,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           .filter((img: string | undefined): img is string => Boolean(img))
           .slice(0, 3)
       : [];
-    return store.submitProductReview({
+    const revResult = await store.submitProductReview({
       product_id: productId,
       product_name_ar: data.product_name_ar ? String(data.product_name_ar).slice(0, 200) : undefined,
       author_name: authorName,
@@ -1488,6 +1693,21 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       comment,
       images
     });
+    if (revResult?.success && revResult?.review?.id && user?.id) {
+      const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
+      const ptsCfg = resolvePointsSettings(rawSettings);
+      if (ptsCfg.enabled && !ptsCfg.award_review_on_approval && ptsCfg.review_bonus_points > 0) {
+        await grantPoints(sql, {
+          userId: user.id,
+          points: ptsCfg.review_bonus_points,
+          source: 'review_bonus',
+          referenceId: `review:${revResult.review.id}`,
+          note: `مكافأة إضافة تقييم على منتج (+${ptsCfg.review_bonus_points} نقطة)`,
+          expiryMonths: ptsCfg.expiry_months
+        }).catch(() => {});
+      }
+    }
+    return revResult;
   }
   if(method==='getProductReviews') {
     const [productId, sessionId] = args;
@@ -1553,6 +1773,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     }
     const actor=user?{id:user.id,name:user.name}:undefined;
     if(method==='updateProduct')args[2]=actor;
+    if(method==='bulkUpdateProducts')args[2]=actor;
     if(method==='deleteProduct') {
       const productId = String(args[0] || '').trim();
       if(!productId) throw fail(400,'معرّف المنتج غير صالح.');
@@ -1598,6 +1819,30 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       return rec;
     }
     const result = await store[method](...args);
+    if (method === 'updateProductReviewStatus' && args[1] === 'approved' && result?.success) {
+      try {
+        const revRows = await sql`SELECT id, user_id, product_name_ar FROM product_reviews WHERE id = ${String(args[0] || '')} LIMIT 1`.catch(() => []);
+        const revRow = revRows?.[0];
+        if (revRow?.user_id) {
+          const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
+          const ptsCfg = resolvePointsSettings(rawSettings);
+          if (ptsCfg.enabled && ptsCfg.review_bonus_points > 0) {
+            await grantPoints(sql, {
+              userId: revRow.user_id,
+              points: ptsCfg.review_bonus_points,
+              source: 'review_bonus',
+              referenceId: `review:${revRow.id}`,
+              note: `مكافأة نشر تقييمك (+${ptsCfg.review_bonus_points} نقطة)`,
+              expiryMonths: ptsCfg.expiry_months
+            }).catch(() => {});
+          }
+        }
+      } catch {}
+    }
+    if (method === 'updateOrderStatus' && args[1] === 'delivered' && result?.success !== false) {
+      const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
+      await awardOrderPointsForOrder(sql, String(args[0] || ''), rawSettings).catch(() => 0);
+    }
     const pushNotify = deps?.notifyPrintQueueChanged || (!deps ? notifyPrintQueueChanged : null);
     if (
       pushNotify &&

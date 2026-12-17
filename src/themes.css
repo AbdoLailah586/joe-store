@@ -54,7 +54,7 @@ html.dark[data-theme="royal_gold"] {
   --joe-accent-soft: rgba(245, 158, 11, 0.14);
 }
 
-/* Theme 1: monochrome_noir (Balanced Black, White & Layered Gray + Hexagon Mesh) */
+/* Theme 1: monochrome_noir (Balanced Black, White & Gray + Tactile Macro Leather/Weave Micro-Grain) */
 html[data-theme="monochrome_noir"] {
   --joe-paper: #e8eaef;
   --joe-surface: #f8f9fb;
@@ -82,10 +82,12 @@ html[data-theme="monochrome_noir"] {
 
   --joe-btn-radius: 10px;
 
-  --joe-hex-light-on-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cg fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.095'%3E%3Cpath d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
-  --joe-hex-light-strong: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cg fill-rule='evenodd'%3E%3Cg fill='%23e6e9f2' fill-opacity='0.14'%3E%3Cpath d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
-  --joe-hex-dark-on-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cg fill-rule='evenodd'%3E%3Cg fill='%2318191e' fill-opacity='0.068'%3E%3Cpath d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
-  --joe-hex-ambient: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cg fill-rule='evenodd'%3E%3Cg fill='%2318191e' fill-opacity='0.028'%3E%3Cpath d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  /* Macro pebbled-leather & diagonal woven twill micro-grain (subtle light/shadow relief pores) */
+  --joe-leather-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='%23000000' fill-opacity='0.18'%3E%3Ccircle cx='3' cy='4' r='1.1'/%3E%3Ccircle cx='9' cy='2' r='0.9'/%3E%3Ccircle cx='16' cy='5' r='1.2'/%3E%3Ccircle cx='21' cy='3' r='0.8'/%3E%3Ccircle cx='6' cy='9' r='1.0'/%3E%3Ccircle cx='13' cy='10' r='0.9'/%3E%3Ccircle cx='19' cy='11' r='1.1'/%3E%3Ccircle cx='2' cy='15' r='0.9'/%3E%3Ccircle cx='10' cy='16' r='1.2'/%3E%3Ccircle cx='17' cy='17' r='0.8'/%3E%3Ccircle cx='22' cy='15' r='1.0'/%3E%3Ccircle cx='5' cy='21' r='1.1'/%3E%3Ccircle cx='14' cy='22' r='0.9'/%3E%3Ccircle cx='20' cy='21' r='1.0'/%3E%3C/g%3E%3Cg fill='%23ffffff' fill-opacity='0.045'%3E%3Ccircle cx='2.3' cy='3.3' r='0.85'/%3E%3Ccircle cx='8.4' cy='1.4' r='0.7'/%3E%3Ccircle cx='15.3' cy='4.3' r='0.9'/%3E%3Ccircle cx='5.3' cy='8.3' r='0.8'/%3E%3Ccircle cx='12.3' cy='9.3' r='0.7'/%3E%3Ccircle cx='18.3' cy='10.3' r='0.85'/%3E%3Ccircle cx='9.3' cy='15.3' r='0.9'/%3E%3Ccircle cx='16.3' cy='16.3' r='0.7'/%3E%3Ccircle cx='4.3' cy='20.3' r='0.85'/%3E%3Ccircle cx='13.3' cy='21.3' r='0.75'/%3E%3Cpath d='M0 6h2v1H0zm7 7h2v1H7zm13-5h2v1h-2zm-4 12h2v1h-2zM3 18h2v1H3z'/%3E%3C/g%3E%3C/svg%3E");
+  --joe-leather-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='%2318191e' fill-opacity='0.088'%3E%3Ccircle cx='3' cy='4' r='1.05'/%3E%3Ccircle cx='9' cy='2' r='0.9'/%3E%3Ccircle cx='16' cy='5' r='1.15'/%3E%3Ccircle cx='21' cy='3' r='0.85'/%3E%3Ccircle cx='6' cy='9' r='1.0'/%3E%3Ccircle cx='13' cy='10' r='0.9'/%3E%3Ccircle cx='19' cy='11' r='1.05'/%3E%3Ccircle cx='2' cy='15' r='0.9'/%3E%3Ccircle cx='10' cy='16' r='1.15'/%3E%3Ccircle cx='17' cy='17' r='0.85'/%3E%3Ccircle cx='22' cy='15' r='1.0'/%3E%3Ccircle cx='5' cy='21' r='1.05'/%3E%3Ccircle cx='14' cy='22' r='0.9'/%3E%3Ccircle cx='20' cy='21' r='1.0'/%3E%3C/g%3E%3Cg fill='%23ffffff' fill-opacity='0.36'%3E%3Ccircle cx='2.3' cy='3.3' r='0.85'/%3E%3Ccircle cx='15.3' cy='4.3' r='0.9'/%3E%3Ccircle cx='5.3' cy='8.3' r='0.8'/%3E%3Ccircle cx='18.3' cy='10.3' r='0.85'/%3E%3Ccircle cx='9.3' cy='15.3' r='0.9'/%3E%3Ccircle cx='4.3' cy='20.3' r='0.85'/%3E%3Cpath d='M0 6h2v1H0zm7 7h2v1H7zm13-5h2v1h-2zm-4 12h2v1h-2zM3 18h2v1H3z'/%3E%3C/g%3E%3C/svg%3E");
+  /* Ultra-fine micro-dimpled leather/cloth pore lattice (replaces coarse wire grid while echoing FB grain) */
+  --joe-micro-dimple-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='28' viewBox='0 0 16 28'%3E%3Cg fill='%23000000' fill-opacity='0.14'%3E%3Crect x='2' y='2' width='5' height='5' rx='2'/%3E%3Crect x='10' y='9' width='5' height='5' rx='2'/%3E%3Crect x='2' y='16' width='5' height='5' rx='2'/%3E%3Crect x='10' y='23' width='5' height='5' rx='2'/%3E%3C/g%3E%3Cg fill='%23ffffff' fill-opacity='0.032'%3E%3Crect x='1.4' y='1.4' width='5' height='5' rx='2'/%3E%3Crect x='9.4' y='8.4' width='5' height='5' rx='2'/%3E%3Crect x='1.4' y='15.4' width='5' height='5' rx='2'/%3E%3Crect x='9.4' y='22.4' width='5' height='5' rx='2'/%3E%3C/g%3E%3C/svg%3E");
+  --joe-micro-dimple-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='28' viewBox='0 0 16 28'%3E%3Cg fill='%2318191e' fill-opacity='0.062'%3E%3Crect x='2' y='2' width='5' height='5' rx='2'/%3E%3Crect x='10' y='9' width='5' height='5' rx='2'/%3E%3Crect x='2' y='16' width='5' height='5' rx='2'/%3E%3Crect x='10' y='23' width='5' height='5' rx='2'/%3E%3C/g%3E%3Cg fill='%23ffffff' fill-opacity='0.28'%3E%3Crect x='1.4' y='1.4' width='5' height='5' rx='2'/%3E%3Crect x='9.4' y='8.4' width='5' height='5' rx='2'/%3E%3Crect x='1.4' y='15.4' width='5' height='5' rx='2'/%3E%3Crect x='9.4' y='22.4' width='5' height='5' rx='2'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 html.dark[data-theme="monochrome_noir"],
@@ -113,8 +115,6 @@ html.dark[data-theme="monochrome_noir"] .joe-storefront {
   --joe-scroll-track: #181a20;
   --joe-scroll-thumb: #555b6c;
   --joe-scroll-hover: #cfd3de;
-
-  --joe-hex-ambient: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cg fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.032'%3E%3Cpath d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
 }
 
 /* Theme 2: vanilla_espresso (Vanilla Latte x Espresso Brown) */
@@ -286,16 +286,16 @@ html[data-theme="vanilla_espresso_gold"] .joe-section-heading .text-rose-600 {
   color: var(--joe-accent-text) !important;
 }
 
-/* Subtle Honeycomb Pattern Helper for Monochrome Noir Dark Surfaces (matches FB Banner) */
+/* Masked Macro Leather/Micro-Weave Spotlight Pattern for Monochrome Noir (matches FB cover graduated falloff) */
 html[data-theme="monochrome_noir"] .joe-top-highlights,
 html[data-theme="monochrome_noir"] .joe-footer {
-  background-color: #191b22;
+  background-color: #181a20;
   background-image:
-    radial-gradient(circle at 18% 20%, rgba(255, 255, 255, 0.12) 0%, transparent 45%),
-    radial-gradient(circle at 82% 80%, rgba(226, 229, 238, 0.08) 0%, transparent 48%),
-    var(--joe-hex-light-strong),
-    linear-gradient(145deg, #252831 0%, #16181e 100%);
-  background-size: 100% 100%, 100% 100%, 28px 49px, 100% 100%;
+    radial-gradient(ellipse 68% 60% at 32% 24%, rgba(255, 255, 255, 0.045) 0%, rgba(23, 25, 31, 0.68) 46%, rgba(21, 23, 29, 0.96) 78%),
+    var(--joe-micro-dimple-dark),
+    var(--joe-leather-dark),
+    linear-gradient(145deg, #272a34 0%, #16181e 100%);
+  background-size: 100% 100%, 10px 17.5px, 14px 14px, 100% 100%;
 }
 
 /* --------------------------------------------------------------------------
@@ -310,8 +310,11 @@ html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-navbar {
 
 html[data-theme="monochrome_noir"] .joe-utility {
   background-color: #1a1c22;
-  background-image: var(--joe-hex-light-on-dark), linear-gradient(90deg, #22252d 0%, #181a20 50%, #22252d 100%);
-  background-size: 20px 35px, 100% 100%;
+  background-image:
+    linear-gradient(90deg, rgba(25, 27, 34, 0.95) 0%, rgba(27, 29, 36, 0.18) 28%, rgba(26, 28, 35, 0.88) 65%, rgba(24, 26, 32, 0.98) 100%),
+    var(--joe-leather-dark),
+    linear-gradient(90deg, #22252d 0%, #181a20 50%, #22252d 100%);
+  background-size: 100% 100%, 12px 12px, 100% 100%;
   color: #d5d9e2;
   border-bottom: 1px solid #353946;
 }
@@ -520,19 +523,25 @@ html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-product-
   overflow: hidden;
 }
 
-/* --- Theme 1: Monochrome Noir Balanced Gunmetal/Silver + Hexagon Mesh + Spot-UV --- */
+/* --- Theme 1: Monochrome Noir Balanced Gunmetal/Silver + Soft Leather Grain + Spot-UV --- */
 html[data-theme="monochrome_noir"] .joe-button-primary,
 html[data-theme="monochrome_noir"] .joe-buy-box > button:first-of-type {
   background-color: #2c2f38;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #3c404b 0%, #242730 58%, #1a1c23 100%);
-  background-size: 14px 24.5px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(44, 48, 58, 0.08) 0%, rgba(32, 35, 42, 0.85) 68%, rgba(24, 26, 33, 0.96) 100%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #3c404b 0%, #242730 58%, #1a1c23 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   color: #f8f9fb;
   border: 1px solid #565b69;
   box-shadow: 0 10px 24px -8px rgba(24, 25, 30, 0.42);
 }
 html[data-theme="monochrome_noir"] .joe-button-primary:hover,
 html[data-theme="monochrome_noir"] .joe-buy-box > button:first-of-type:hover {
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #4a4f5c 0%, #2c303a 100%);
+  background-image:
+    linear-gradient(135deg, rgba(58, 63, 76, 0.05) 0%, rgba(38, 41, 50, 0.8) 70%, rgba(28, 30, 38, 0.94) 100%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #4a4f5c 0%, #2c303a 100%);
   border-color: #707687;
 }
 html[data-theme="monochrome_noir"] .joe-button-primary::after,
@@ -552,14 +561,20 @@ html[data-theme="monochrome_noir"] .joe-product-actions > button:not(:disabled):
 html[data-theme="monochrome_noir"] .joe-button-dark,
 html[data-theme="monochrome_noir"] .joe-buy-box > button:nth-of-type(2) {
   background-color: #dfe2ea;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #f2f4f8 0%, #d8dce5 100%);
-  background-size: 14px 24.5px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(235, 238, 244, 0.12) 0%, rgba(223, 226, 234, 0.88) 70%, rgba(214, 218, 228, 0.98) 100%),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #f2f4f8 0%, #d8dce5 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   color: #1c1e24;
   border: 1.5px solid #8c92a2;
 }
 html[data-theme="monochrome_noir"] .joe-button-dark:hover,
 html[data-theme="monochrome_noir"] .joe-buy-box > button:nth-of-type(2):hover {
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #353843 0%, #22252c 100%);
+  background-image:
+    linear-gradient(135deg, rgba(44, 48, 58, 0.1) 0%, rgba(30, 33, 40, 0.88) 72%, rgba(22, 24, 30, 0.98) 100%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #353843 0%, #22252c 100%);
   color: #f8f9fb;
   border-color: #4d5260;
 }
@@ -570,8 +585,11 @@ html[data-theme="monochrome_noir"] .joe-product-actions > button {
 }
 html[data-theme="monochrome_noir"] .joe-product-actions > button:not(:disabled):hover {
   background-color: #2d3039;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #3c404b 0%, #23262e 100%);
-  background-size: 14px 24.5px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(44, 48, 58, 0.08) 0%, rgba(30, 33, 40, 0.85) 70%, rgba(24, 26, 33, 0.96) 100%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #3c404b 0%, #23262e 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   color: #f8f9fb;
   border-color: #4f5462;
 }
@@ -579,8 +597,11 @@ html[data-theme="monochrome_noir"] .joe-product-actions > button:not(:disabled):
 html.dark[data-theme="monochrome_noir"] .joe-button-primary,
 html.dark[data-theme="monochrome_noir"] .joe-buy-box > button:first-of-type {
   background-color: #c8cdd8;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #e1e4ec 0%, #bec4d1 100%);
-  background-size: 14px 24.5px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(220, 224, 234, 0.1) 0%, rgba(202, 207, 219, 0.84) 68%, rgba(188, 194, 208, 0.96) 100%),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #e1e4ec 0%, #bec4d1 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   color: #15171d;
   border-color: #eff1f6;
   box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.45);
@@ -588,8 +609,11 @@ html.dark[data-theme="monochrome_noir"] .joe-buy-box > button:first-of-type {
 html.dark[data-theme="monochrome_noir"] .joe-button-dark,
 html.dark[data-theme="monochrome_noir"] .joe-buy-box > button:nth-of-type(2) {
   background-color: #252831;
-  background-image: var(--joe-hex-light-on-dark), linear-gradient(135deg, #2d303b 0%, #1e2027 100%);
-  background-size: 14px 24.5px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(40, 44, 54, 0.12) 0%, rgba(30, 33, 40, 0.88) 70%, rgba(24, 26, 32, 0.98) 100%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #2d303b 0%, #1e2027 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   color: #eff1f6;
   border-color: #5b6172;
 }
@@ -600,8 +624,11 @@ html.dark[data-theme="monochrome_noir"] .joe-product-actions > button {
 }
 html.dark[data-theme="monochrome_noir"] .joe-product-actions > button:not(:disabled):hover {
   background-color: #d0d4df;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #e2e5ee 0%, #c0c5d2 100%);
-  background-size: 14px 24.5px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(220, 224, 234, 0.1) 0%, rgba(202, 207, 219, 0.84) 68%, rgba(188, 194, 208, 0.96) 100%),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #e2e5ee 0%, #c0c5d2 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   color: #15171d;
   border-color: #e6e9f2;
 }
@@ -743,8 +770,8 @@ html[data-theme="vanilla_espresso_gold"] section[aria-label*="عروض المت�
 }
 html[data-theme="monochrome_noir"] .joe-shimmer-badge {
   background-color: #2b2e37 !important;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #3c404b 0%, #22252c 100%) !important;
-  background-size: 14px 24.5px, 100% 100% !important;
+  background-image: var(--joe-leather-dark), linear-gradient(135deg, #3c404b 0%, #22252c 100%) !important;
+  background-size: 10px 10px, 100% 100% !important;
   color: #f8f9fb !important;
   border-color: #707687 !important;
 }
@@ -885,8 +912,8 @@ html[data-storefront-active="true"]:not([data-theme="royal_gold"]) .joe-product-
 }
 html[data-theme="monochrome_noir"] .joe-product-badges .joe-discount {
   background-color: #2f323b;
-  background-image: var(--joe-hex-light-on-dark), linear-gradient(135deg, #3c404b 0%, #242730 100%);
-  background-size: 12px 21px, 100% 100%;
+  background-image: var(--joe-leather-dark), linear-gradient(135deg, #3c404b 0%, #242730 100%);
+  background-size: 10px 10px, 100% 100%;
   color: #f8f9fb;
   border-color: #5d6272;
 }
@@ -950,9 +977,13 @@ html[data-theme="monochrome_noir"] .joe-discovery-a {
   border: 1px solid #b8beca;
 }
 html[data-theme="monochrome_noir"] .joe-discovery-b {
-  background-color: #22252d;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #2f333e 0%, #191b22 100%);
-  background-size: 22px 38.5px, 100% 100%;
+  background-color: #1f222a;
+  background-image:
+    radial-gradient(ellipse 64% 62% at 24% 26%, rgba(255, 255, 255, 0.04) 0%, rgba(26, 29, 36, 0.72) 48%, rgba(22, 24, 30, 0.97) 80%),
+    var(--joe-micro-dimple-dark),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #2d313c 0%, #191b22 100%);
+  background-size: 100% 100%, 10px 17.5px, 14px 14px, 100% 100%;
   color: #f3f4f8;
   border: 1px solid #494e5e;
 }
@@ -1046,7 +1077,10 @@ html[data-theme="monochrome_noir"] .joe-footer {
   color: #eff1f6;
 }
 html[data-theme="monochrome_noir"] .joe-footer::before {
-  background: radial-gradient(circle at 25% 20%, rgba(220, 224, 236, 0.1) 0%, transparent 65%);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(ellipse 52% 68% at 24% 35%, rgba(220, 224, 236, 0.055) 0%, transparent 72%);
 }
 html[data-theme="monochrome_noir"] .joe-footer-install,
 html[data-theme="monochrome_noir"] .joe-footer-bottom {
@@ -1073,10 +1107,13 @@ html[data-theme="monochrome_noir"] .joe-footer-payment {
   border: 1px solid rgba(220, 224, 236, 0.24);
   color: #f1f3f8;
 }
-html[data-theme="monochrome_noir"] .joe-footer-install button {
+html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .joe-footer-install button {
   background-color: #dce0ea !important;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #eceef4 0%, #c6cbd7 100%) !important;
-  background-size: 14px 24.5px, 100% 100% !important;
+  background-image:
+    linear-gradient(135deg, rgba(232, 235, 242, 0.14) 0%, rgba(215, 220, 230, 0.85) 70%, rgba(198, 203, 215, 0.96) 100%),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #eceef4 0%, #c6cbd7 100%) !important;
+  background-size: 100% 100%, 11px 11px, 100% 100% !important;
   color: #16181f !important;
   border: 1px solid #f4f5f8 !important;
   border-radius: 10px;
@@ -1195,44 +1232,62 @@ html[data-theme="vanilla_espresso_gold"] .joe-social-circle:hover {
 
 html[data-theme="monochrome_noir"] .joe-liquid-glass-dock {
   background-color: rgba(235, 237, 243, 0.9);
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(155deg, rgba(247, 248, 251, 0.92) 0%, rgba(218, 222, 230, 0.84) 100%);
-  background-size: 18px 31.5px, 100% 100%;
+  background-image:
+    radial-gradient(ellipse 55% 80% at 75% 30%, rgba(235, 238, 244, 0.15) 0%, rgba(226, 229, 236, 0.88) 70%),
+    var(--joe-leather-light),
+    linear-gradient(155deg, rgba(247, 248, 251, 0.92) 0%, rgba(218, 222, 230, 0.84) 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   border-color: #bfc4d0;
   box-shadow: 0 18px 40px -10px rgba(24, 25, 30, 0.28);
 }
 html.dark[data-theme="monochrome_noir"] .joe-liquid-glass-dock {
   background-color: rgba(29, 32, 39, 0.92);
-  background-image: var(--joe-hex-light-on-dark), linear-gradient(155deg, rgba(39, 43, 53, 0.94) 0%, rgba(22, 24, 30, 0.9) 100%);
-  background-size: 18px 31.5px, 100% 100%;
+  background-image:
+    radial-gradient(ellipse 55% 80% at 75% 30%, rgba(30, 33, 40, 0.15) 0%, rgba(25, 27, 34, 0.9) 72%),
+    var(--joe-leather-dark),
+    linear-gradient(155deg, rgba(39, 43, 53, 0.94) 0%, rgba(22, 24, 30, 0.9) 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   border-color: rgba(195, 200, 214, 0.28);
 }
 html[data-theme="monochrome_noir"] .joe-liquid-glass-pill {
   background-color: #2d3039;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #3c404c 0%, #23262e 100%);
-  background-size: 14px 24.5px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(48, 52, 63, 0.15) 0%, rgba(31, 34, 42, 0.85) 75%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #3c404c 0%, #23262e 100%);
+  background-size: 100% 100%, 10px 10px, 100% 100%;
   color: #f8f9fb !important;
   border-color: #5b6170;
   box-shadow: 0 4px 12px rgba(24, 25, 30, 0.28);
 }
 html.dark[data-theme="monochrome_noir"] .joe-liquid-glass-pill {
   background-color: #ccd1dc;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #dde0e9 0%, #b4bac8 100%);
-  background-size: 14px 24.5px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(220, 224, 234, 0.18) 0%, rgba(188, 194, 208, 0.85) 75%),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #dde0e9 0%, #b4bac8 100%);
+  background-size: 100% 100%, 10px 10px, 100% 100%;
   color: #15171d !important;
   border-color: #e6e9f2;
 }
 html[data-theme="monochrome_noir"] .joe-dock-cart-orb {
   background-color: #2b2e37 !important;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #3f4452 0%, #1d2027 100%) !important;
-  background-size: 14px 24.5px, 100% 100% !important;
+  background-image:
+    radial-gradient(circle at 30% 25%, rgba(62, 67, 80, 0.1) 0%, rgba(25, 28, 35, 0.85) 75%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #3f4452 0%, #1d2027 100%) !important;
+  background-size: 100% 100%, 10px 10px, 100% 100% !important;
   color: #f8f9fb !important;
   border-color: #e9ecf2 !important;
   box-shadow: 0 10px 24px -4px rgba(24, 25, 30, 0.5) !important;
 }
 html.dark[data-theme="monochrome_noir"] .joe-dock-cart-orb {
   background-color: #363a46 !important;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #4b5060 0%, #252831 100%) !important;
-  background-size: 14px 24.5px, 100% 100% !important;
+  background-image:
+    radial-gradient(circle at 30% 25%, rgba(74, 79, 94, 0.1) 0%, rgba(33, 36, 45, 0.85) 75%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #4b5060 0%, #252831 100%) !important;
+  background-size: 100% 100%, 10px 10px, 100% 100% !important;
   color: #f8f9fb !important;
   border-color: #9ba1b2 !important;
   box-shadow: 0 10px 24px -4px rgba(0, 0, 0, 0.58) !important;
@@ -1357,16 +1412,22 @@ html[data-theme="vanilla_espresso_gold"] .joe-storefront .bg-gradient-to-r.from-
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-amber-500,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-gradient-to-r.from-amber-500 {
   background-color: #2c2f38 !important;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #3c404b 0%, #242730 58%, #1a1c23 100%) !important;
-  background-size: 14px 24.5px, 100% 100% !important;
+  background-image:
+    linear-gradient(135deg, rgba(44, 48, 58, 0.08) 0%, rgba(32, 35, 42, 0.85) 68%, rgba(24, 26, 33, 0.96) 100%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #3c404b 0%, #242730 58%, #1a1c23 100%) !important;
+  background-size: 100% 100%, 11px 11px, 100% 100% !important;
   color: #f8f9fb !important;
   border-color: #565b69 !important;
 }
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-amber-500,
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-gradient-to-r.from-amber-500 {
   background-color: #c8cdd8 !important;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #e1e4ec 0%, #bec4d1 100%) !important;
-  background-size: 14px 24.5px, 100% 100% !important;
+  background-image:
+    linear-gradient(135deg, rgba(220, 224, 234, 0.1) 0%, rgba(202, 207, 219, 0.84) 68%, rgba(188, 194, 208, 0.96) 100%),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #e1e4ec 0%, #bec4d1 100%) !important;
+  background-size: 100% 100%, 11px 11px, 100% 100% !important;
   color: #15171d !important;
   border-color: #eff1f6 !important;
 }
@@ -1694,45 +1755,61 @@ html[data-storefront-active="true"][data-theme="vanilla_espresso_gold"] .joe-sto
   color: #23130d !important;
 }
 
-/* Ambient Hex Lattice Background on Monochrome Noir Canvas */
+/* Clean Smooth Matte Storefront Canvas (reserves tactile spotlight grain for feature surfaces) */
 html[data-storefront-active="true"][data-theme="monochrome_noir"] body,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront {
   background-color: var(--joe-paper) !important;
-  background-image: var(--joe-hex-ambient) !important;
-  background-size: 32px 56px !important;
+  background-image: none !important;
 }
 
-/* Monochrome Hero, Service Strip & Navigation Search/Tab Buttons with Hex Personality */
+/* Monochrome Hero, Service Strip & Navigation Search/Tab Buttons with Masked Spotlight Micro-Grain */
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront section[aria-label*="Hero"],
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront section[aria-label*="عروض المتجر"] {
   background-color: #eceef3 !important;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #f7f8fb 0%, #e1e4ec 100%) !important;
-  background-size: 26px 45.5px, 100% 100% !important;
+  background-image:
+    radial-gradient(ellipse 62% 65% at 72% 28%, rgba(236, 238, 243, 0.02) 0%, rgba(232, 235, 242, 0.62) 56%, rgba(235, 238, 244, 0.97) 86%),
+    var(--joe-micro-dimple-light),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #f7f8fb 0%, #dfe3ec 100%) !important;
+  background-size: 100% 100%, 10px 17.5px, 14px 14px, 100% 100% !important;
 }
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront section[aria-label*="Hero"],
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront section[aria-label*="عروض المتجر"] {
-  background-color: #1c1e25 !important;
-  background-image: var(--joe-hex-light-on-dark), linear-gradient(135deg, #252832 0%, #17191f 100%) !important;
-  background-size: 26px 45.5px, 100% 100% !important;
+  background-color: #1a1c23 !important;
+  background-image:
+    radial-gradient(ellipse 58% 60% at 72% 28%, rgba(255, 255, 255, 0.035) 0%, rgba(25, 28, 35, 0.72) 48%, rgba(23, 25, 31, 0.97) 80%),
+    var(--joe-micro-dimple-dark),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #242731 0%, #16181e 100%) !important;
+  background-size: 100% 100%, 10px 17.5px, 14px 14px, 100% 100% !important;
 }
 
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .joe-service-strip {
   background-color: #dde0e8 !important;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(90deg, #e4e7ef 0%, #d5d9e3 100%) !important;
-  background-size: 24px 42px, 100% 100% !important;
+  background-image:
+    linear-gradient(90deg, rgba(226, 229, 236, 0.96) 0%, rgba(223, 226, 234, 0.25) 30%, rgba(220, 224, 232, 0.9) 65%, rgba(214, 218, 228, 0.98) 100%),
+    var(--joe-leather-light),
+    linear-gradient(90deg, #e4e7ef 0%, #d5d9e3 100%) !important;
+  background-size: 100% 100%, 12px 12px, 100% 100% !important;
 }
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .joe-service-strip {
   background-color: #21242c !important;
-  background-image: var(--joe-hex-light-on-dark), linear-gradient(90deg, #272a34 0%, #1d2027 100%) !important;
-  background-size: 24px 42px, 100% 100% !important;
+  background-image:
+    linear-gradient(90deg, rgba(31, 34, 42, 0.96) 0%, rgba(35, 38, 47, 0.22) 30%, rgba(31, 34, 42, 0.9) 65%, rgba(28, 31, 38, 0.98) 100%),
+    var(--joe-leather-dark),
+    linear-gradient(90deg, #272a34 0%, #1d2027 100%) !important;
+  background-size: 100% 100%, 12px 12px, 100% 100% !important;
 }
 
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-header-search form button,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-collection-tabs button[aria-pressed="true"],
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-slate-900 {
   background-color: #2c2f38 !important;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #3c404b 0%, #242730 100%) !important;
-  background-size: 14px 24.5px, 100% 100% !important;
+  background-image:
+    linear-gradient(135deg, rgba(44, 48, 58, 0.1) 0%, rgba(30, 33, 40, 0.85) 72%, rgba(24, 26, 32, 0.96) 100%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #3c404b 0%, #242730 100%) !important;
+  background-size: 100% 100%, 11px 11px, 100% 100% !important;
   color: #f8f9fb !important;
   border-color: #565b69 !important;
 }
@@ -1740,8 +1817,11 @@ html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-head
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-collection-tabs button[aria-pressed="true"],
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .bg-slate-900 {
   background-color: #ccd1dc !important;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #e1e4ec 0%, #bcc2cf 100%) !important;
-  background-size: 14px 24.5px, 100% 100% !important;
+  background-image:
+    linear-gradient(135deg, rgba(220, 224, 234, 0.12) 0%, rgba(202, 207, 219, 0.85) 72%, rgba(188, 194, 208, 0.96) 100%),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #e1e4ec 0%, #bcc2cf 100%) !important;
+  background-size: 100% 100%, 11px 11px, 100% 100% !important;
   color: #15171d !important;
   border-color: #eff1f6 !important;
 }
@@ -1749,29 +1829,41 @@ html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefron
   color: inherit !important;
 }
 
-/* Monochrome Chargers / Spotlight Gradient Boxes with Hex Mesh vs Plain Cables Box */
+/* Monochrome Chargers / Spotlight Gradient Boxes with Masked Corner Grain vs Plain Cables Box */
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .from-amber-50\/75,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .from-amber-50\/90,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .from-amber-500\/20 {
   background-color: #dfe2eb !important;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #eaecf2 0%, #d4d8e2 100%) !important;
-  background-size: 22px 38.5px, 100% 100% !important;
+  background-image:
+    radial-gradient(ellipse 65% 60% at 22% 24%, rgba(228, 231, 239, 0.05) 0%, rgba(221, 225, 234, 0.74) 48%, rgba(215, 219, 229, 0.98) 80%),
+    var(--joe-micro-dimple-light),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #eaecf2 0%, #d4d8e2 100%) !important;
+  background-size: 100% 100%, 10px 17.5px, 14px 14px, 100% 100% !important;
   border-color: #9ea4b4 !important;
 }
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .from-amber-50\/75,
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .from-amber-50\/90,
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .from-amber-500\/20 {
   background-color: #252832 !important;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #2d313d 0%, #1e2028 100%) !important;
-  background-size: 22px 38.5px, 100% 100% !important;
+  background-image:
+    radial-gradient(ellipse 65% 60% at 22% 24%, rgba(255, 255, 255, 0.035) 0%, rgba(35, 38, 47, 0.72) 48%, rgba(29, 32, 40, 0.97) 80%),
+    var(--joe-micro-dimple-dark),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #2d313d 0%, #1e2028 100%) !important;
+  background-size: 100% 100%, 10px 17.5px, 14px 14px, 100% 100% !important;
   border-color: #4d5364 !important;
 }
 
-/* Visit Store Card & Catalog Boxes with Monochrome Hex Texture */
+/* Visit Store Card & Catalog Boxes with Graduated Leather/Weave Emergent Spotlight */
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-visit {
-  background-color: #252831 !important;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #323642 0%, #1c1e26 100%) !important;
-  background-size: 24px 42px, 100% 100% !important;
+  background-color: #22252e !important;
+  background-image:
+    radial-gradient(ellipse 56% 72% at 78% 35%, rgba(255, 255, 255, 0.04) 0%, rgba(31, 34, 42, 0.7) 48%, rgba(26, 28, 36, 0.98) 80%),
+    var(--joe-micro-dimple-dark),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #303440 0%, #1a1c24 100%) !important;
+  background-size: 100% 100%, 10px 17.5px, 14px 14px, 100% 100% !important;
   border-color: #4d5364 !important;
   color: #f1f3f8 !important;
 }
@@ -1785,8 +1877,11 @@ html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-visit .jo
 }
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-visit .joe-button-primary {
   background-color: #e4e7f0 !important;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #f4f5f9 0%, #cdd2de 100%) !important;
-  background-size: 14px 24.5px, 100% 100% !important;
+  background-image:
+    linear-gradient(135deg, rgba(235, 238, 245, 0.14) 0%, rgba(215, 220, 230, 0.85) 72%, rgba(205, 210, 222, 0.98) 100%),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #f4f5f9 0%, #cdd2de 100%) !important;
+  background-size: 100% 100%, 11px 11px, 100% 100% !important;
   color: #15171d !important;
   border-color: #ffffff !important;
 }
@@ -1794,55 +1889,73 @@ html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-visit .jo
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .joe-catalog-toolbar,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .joe-catalog aside {
   background-color: #e5e7ef !important;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(160deg, #eff1f6 0%, #dcdfe8 100%) !important;
-  background-size: 22px 38.5px, 100% 100% !important;
+  background-image:
+    radial-gradient(ellipse 68% 54% at 24% 20%, rgba(232, 235, 242, 0.06) 0%, rgba(226, 229, 237, 0.78) 50%, rgba(221, 225, 233, 0.98) 82%),
+    var(--joe-leather-light),
+    linear-gradient(160deg, #eff1f6 0%, #dcdfe8 100%) !important;
+  background-size: 100% 100%, 13px 13px, 100% 100% !important;
   border-color: #b7bcc9 !important;
 }
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .joe-catalog-toolbar,
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .joe-catalog aside {
   background-color: #21242c !important;
-  background-image: var(--joe-hex-light-on-dark), linear-gradient(160deg, #282c36 0%, #1c1e26 100%) !important;
-  background-size: 22px 38.5px, 100% 100% !important;
+  background-image:
+    radial-gradient(ellipse 68% 54% at 24% 20%, rgba(255, 255, 255, 0.03) 0%, rgba(33, 36, 44, 0.76) 50%, rgba(28, 31, 38, 0.98) 82%),
+    var(--joe-leather-dark),
+    linear-gradient(160deg, #282c36 0%, #1c1e26 100%) !important;
+  background-size: 100% 100%, 13px 13px, 100% 100% !important;
   border-color: #3f4454 !important;
 }
 
-/* Alternating Brand Pills (Odd = Subtle Gray Hex, Even = Solid Clean Surface) */
+/* Alternating Brand Pills (Odd = Subtle Tapered Micro-Grain, Even = Solid Clean Surface) */
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-brand-pill:nth-child(odd) {
   background-color: #e4e7ef;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #eff1f6 0%, #dcdfe8 100%);
-  background-size: 16px 28px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(232, 235, 242, 0.14) 0%, rgba(224, 227, 235, 0.88) 72%, rgba(220, 223, 232, 0.98) 100%),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #eff1f6 0%, #dcdfe8 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   border-color: #b7bcc9;
 }
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-brand-pill:nth-child(odd) {
   background-color: #252832;
-  background-image: var(--joe-hex-light-on-dark), linear-gradient(135deg, #2c303b 0%, #20232b 100%);
-  background-size: 16px 28px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(40, 44, 54, 0.14) 0%, rgba(34, 37, 46, 0.88) 72%, rgba(32, 35, 43, 0.98) 100%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #2c303b 0%, #20232b 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   border-color: #464b5b;
 }
 
-/* Alternating Product Cards (Odd Card = Gray + Hex Mesh Personality, Even Card = Clean Plain) */
+/* Alternating Product Cards (Odd Card = Gray + Soft Masked Leather/Weave Grain, Even Card = Clean Smooth Matte) */
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-product-grid > .joe-product-card:nth-child(odd),
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > .joe-product-card:nth-child(odd),
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > div:nth-child(odd) > .joe-product-card {
   background-color: #e2e5ed !important;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(165deg, #edeff5 0%, #d8dce6 100%) !important;
-  background-size: 20px 35px, 100% 100% !important;
+  background-image:
+    radial-gradient(ellipse 88% 65% at 78% 70%, rgba(225, 228, 237, 0.02) 0%, rgba(224, 227, 236, 0.62) 55%, rgba(220, 224, 233, 0.97) 86%),
+    var(--joe-micro-dimple-light),
+    var(--joe-leather-light),
+    linear-gradient(165deg, #edeff5 0%, #d8dce6 100%) !important;
+  background-size: 100% 100%, 10px 17.5px, 14px 14px, 100% 100% !important;
   border-color: #aeb4c4 !important;
 }
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-product-grid > .joe-product-card:nth-child(odd) .joe-product-media,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > .joe-product-card:nth-child(odd) .joe-product-media,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > div:nth-child(odd) > .joe-product-card .joe-product-media {
   background-color: #f4f5f8;
-  background-image: radial-gradient(circle at center, rgba(248, 249, 251, 0.92) 45%, rgba(226, 229, 237, 0.55) 100%), var(--joe-hex-dark-on-light);
-  background-size: 100% 100%, 20px 35px;
+  background-image: radial-gradient(circle at center, rgba(248, 249, 251, 0.96) 58%, rgba(228, 231, 239, 0.85) 100%);
   border-color: #c2c7d4;
 }
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-product-grid > .joe-product-card:nth-child(odd) .joe-product-actions > button,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > .joe-product-card:nth-child(odd) .joe-product-actions > button,
 html[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > div:nth-child(odd) > .joe-product-card .joe-product-actions > button {
   background-color: #2f323b;
-  background-image: var(--joe-hex-light-strong), linear-gradient(135deg, #3c404b 0%, #242730 100%);
-  background-size: 14px 24.5px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(48, 52, 62, 0.1) 0%, rgba(33, 36, 44, 0.86) 72%, rgba(25, 28, 35, 0.96) 100%),
+    var(--joe-leather-dark),
+    linear-gradient(135deg, #3c404b 0%, #242730 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   color: #f8f9fb;
   border-color: #565b69;
 }
@@ -1851,8 +1964,12 @@ html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-prod
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > .joe-product-card:nth-child(odd),
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > div:nth-child(odd) > .joe-product-card {
   background-color: #252832 !important;
-  background-image: var(--joe-hex-light-strong), linear-gradient(165deg, #2d313d 0%, #1f222a 100%) !important;
-  background-size: 20px 35px, 100% 100% !important;
+  background-image:
+    radial-gradient(ellipse 85% 60% at 80% 72%, rgba(255, 255, 255, 0.03) 0%, rgba(35, 38, 47, 0.72) 48%, rgba(31, 34, 42, 0.98) 82%),
+    var(--joe-micro-dimple-dark),
+    var(--joe-leather-dark),
+    linear-gradient(165deg, #2d313d 0%, #1f222a 100%) !important;
+  background-size: 100% 100%, 10px 17.5px, 14px 14px, 100% 100% !important;
   border-color: #494f60 !important;
 }
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-product-grid > .joe-product-card:nth-child(odd) .joe-product-media,
@@ -1865,8 +1982,11 @@ html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-prod
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .grid > .joe-product-card:nth-child(odd) .joe-product-actions > button,
 html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .grid > div:nth-child(odd) > .joe-product-card .joe-product-actions > button {
   background-color: #ccd1dc;
-  background-image: var(--joe-hex-dark-on-light), linear-gradient(135deg, #e0e3ec 0%, #b7bdc9 100%);
-  background-size: 14px 24.5px, 100% 100%;
+  background-image:
+    linear-gradient(135deg, rgba(220, 224, 234, 0.14) 0%, rgba(202, 207, 219, 0.85) 72%, rgba(188, 194, 208, 0.98) 100%),
+    var(--joe-leather-light),
+    linear-gradient(135deg, #e0e3ec 0%, #b7bdc9 100%);
+  background-size: 100% 100%, 11px 11px, 100% 100%;
   color: #15171d;
   border-color: #edf0f6;
 }
@@ -1877,6 +1997,12 @@ html.dark[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-stor
   background: var(--joe-surface-soft) !important;
   background-image: none !important;
   border-color: var(--joe-line) !important;
+}
+
+/* Lock brushed-silver Footer Install CTA contrast over Tailwind .bg-amber-500.text-slate-950 in both modes */
+html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .joe-footer .joe-footer-install button.bg-amber-500,
+html[data-storefront-active="true"][data-theme="monochrome_noir"] .joe-storefront .joe-footer .joe-footer-install button.bg-amber-500 * {
+  color: #16181f !important;
 }
 
 /* Prevent mismatched gradient vs text-color transition flashes during instant Light/Dark toggle */

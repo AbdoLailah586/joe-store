@@ -1,8 +1,11 @@
 import { neon } from '@neondatabase/serverless';
+import { randomBytes } from 'node:crypto';
 import { DEFAULT_GOOGLE_CLIENT_ID, verifyGoogleCredential } from '../lib/googleCredential.js';
 import { issueSession, sameOrigin, applyCors } from '../lib/session.js';
 import { publicUser } from '../lib/access.js';
 import { checkRateLimit, extractClientIp } from '../lib/rateLimit.js';
+import { stripUnsafeKeys } from '../lib/security.js';
+import { grantWelcomeBonusPoints } from '../lib/points.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -24,7 +27,8 @@ export default async function handler(req, res) {
     if (!gate.allowed) {
       return res.status(429).json({ success: false, error: 'محاولات دخول كثيرة. انتظر قليلاً ثم أعد المحاولة.' });
     }
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const rawBody = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const body = stripUnsafeKeys(rawBody || {});
     const audience = process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID;
     let identity;
     try {
@@ -35,7 +39,7 @@ export default async function handler(req, res) {
     const { name, email, avatar, googleId } = identity;
 
     const cleanEmail = email.trim().toLowerCase();
-    const userId = googleId ? `usr-google-${googleId}` : `usr-${Date.now()}`;
+    const userId = googleId ? `usr-google-${googleId}` : `usr-${Date.now()}-${randomBytes(4).toString('hex')}`;
 
     const userRows = await sql`
       INSERT INTO users (id, name, email, avatar, phone, role, provider, email_verified)
@@ -54,10 +58,13 @@ export default async function handler(req, res) {
         avatar = COALESCE(EXCLUDED.avatar, users.avatar),
         email_verified = true,
         updated_at = NOW()
-      RETURNING id, name, email, phone, avatar, role, provider, email_verified, addresses, created_at, admin_permissions, totp_enabled;
+      RETURNING id, name, email, phone, avatar, role, provider, email_verified, addresses, created_at, admin_permissions, totp_enabled, (xmax = 0) AS is_new_user;
     `;
 
     const user = userRows[0];
+    if (user?.is_new_user) {
+      await grantWelcomeBonusPoints(sql, user.id).catch(() => {});
+    }
     await issueSession(req,res,user.id,sql,!user.totp_enabled);
     if(user.totp_enabled) return res.status(200).json({success:false,requiresTotp:true,code:'TOTP_REQUIRED',error:'أدخل كود تطبيق المصادقة لإكمال الدخول.'});
 

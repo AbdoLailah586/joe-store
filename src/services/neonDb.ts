@@ -331,6 +331,16 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
   }>, actor?: { id: string; name: string }): Promise<boolean> { return callStore('updateProduct',[productId,updates]); },
 
   /**
+   * 3b. Bulk Update Selected Products
+   */
+  async bulkUpdateProducts(
+    productIds: string[],
+    patch: Record<string, any>
+  ): Promise<{ success: boolean; updatedCount: number; error?: string }> {
+    return await callStore('bulkUpdateProducts', [productIds, patch]);
+  },
+
+  /**
    * 4. Bulk Insert Products from Excel (Scales to 12,000+ items using chunked batches)
    */
   async bulkInsertProducts(products: Product[]): Promise<{ inserted: number; errors: number }> { return await callStore('bulkInsertProducts', [products]); },
@@ -710,5 +720,30 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     } catch {
       return null;
     }
+  },
+
+  async getMyPoints(): Promise<import('../types').CustomerPointsSummary | null> {
+    try {
+      return await callStore('getMyPoints', []);
+    } catch {
+      return null;
+    }
+  },
+
+  async getAdminPointsOverview(): Promise<{
+    settings: import('../types').PointsSettings;
+    summary: { total_active_points: number; total_earned_points: number; total_redeemed_points: number; participating_users: number };
+    customers: any[];
+    recent_ledger: import('../types').PointsLedgerEntry[];
+  } | null> {
+    return await callStore('getAdminPointsOverview', []);
+  },
+
+  async savePointsSettings(pointsSettings: import('../types').PointsSettings): Promise<{ success: boolean; points_settings?: import('../types').PointsSettings }> {
+    return await callStore('savePointsSettings', [pointsSettings]);
+  },
+
+  async adminAdjustUserPoints(params: { userId: string; deltaPoints: number; note?: string; expiryMonths?: number }): Promise<{ success: boolean; error?: string }> {
+    return await callStore('adminAdjustUserPoints', [params]);
   }
 };

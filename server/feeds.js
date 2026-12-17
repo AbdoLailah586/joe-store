@@ -121,7 +121,7 @@ export async function handleMetaFeed(req, res, deps) {
   const normalized = (products || []).map(p => {
     const specsObj = p.specs && typeof p.specs === 'object' ? p.specs : {};
     const details = specsObj.__product_data && typeof specsObj.__product_data === 'object' ? specsObj.__product_data : {};
-    const rawDesc = p.pd_desc_ar || p.sp_desc_ar || details.description_ar || specsObj.description_ar || `${p.name_ar} متوفر بضمان رسمي في متجر جو ستور بالمنصورة`;
+    const rawDesc = p.pd_desc_ar || p.sp_desc_ar || details.description_ar || specsObj.description_ar || `${p.name_ar} متوفر في متجر جو ستور بالمنصورة`;
     const imgs = (Array.isArray(p.images) && p.images.length ? p.images : ['/logo-og.jpg'])
       .map(src => toFullUrl(baseUrl, src))
       .filter(Boolean);

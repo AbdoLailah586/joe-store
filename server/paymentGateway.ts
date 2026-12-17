@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { buildServerOrderWhatsAppMessage, dispatchWhatsAppViaCrm, resolveCrmConfig } from './whatsappCrm.js';
 import { fetchWithTimeout, recordOperationalAlert } from './monitoring.js';
 import { sendMetaConversionEvent } from './metaCapi.js';
+import { resolveSafeOrigin } from '../lib/security.js';
 
 export type PaymentGatewayProvider = 'none' | 'kashier' | 'paymob';
 export type PaymentGatewayMode = 'test' | 'live';
@@ -283,10 +284,7 @@ export async function ensurePaymentTransactionsTable(sql: any) {
 }
 
 export function resolveRequestOrigin(req: any, fallbackOrigin = 'https://www.joestore-eg.com'): string {
-  const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').trim();
-  if (!host) return fallbackOrigin;
-  const proto = String(req?.headers?.['x-forwarded-proto'] || (/^(localhost|127\.0\.0\.1)(:|$)/i.test(host) ? 'http' : 'https')).trim();
-  return `${proto}://${host}`;
+  return resolveSafeOrigin(req, fallbackOrigin);
 }
 
 export async function createGatewayCheckoutSession(
@@ -640,7 +638,16 @@ export async function processPaymentGatewayCallback(params: {
         gatewayPaidAmount + 0.5 < expectedTotal
       ) {
         await params.sql`
-          UPDATE orders SET payment_status = 'unpaid', updated_at = NOW() WHERE id = ${updatedOrder.id};
+          UPDATE orders
+          SET payment_status = 'unpaid',
+              status = CASE WHEN status = 'confirmed' THEN 'pending' ELSE status END,
+              updated_at = NOW()
+          WHERE id = ${updatedOrder.id};
+        `.catch(() => {});
+        await params.sql`
+          UPDATE payment_transactions
+          SET status = 'failed', updated_at = NOW()
+          WHERE order_number = ${orderNumber};
         `.catch(() => {});
         await recordOperationalAlert(params.sql, {
           severity: 'critical',

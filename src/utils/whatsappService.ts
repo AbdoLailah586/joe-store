@@ -34,6 +34,21 @@ export const defaultSettings: StoreSettings = {
   admin_alert_whatsapp_number: '201554826209',
   shipping_fee_default: 35,
   free_shipping_threshold: 2500,
+  free_shipping_enabled: true,
+  points_settings: {
+    enabled: true,
+    welcome_bonus_points: 50,
+    welcome_discount_code: '',
+    points_per_100_egp: 5,
+    min_order_amount_for_points: 0,
+    review_bonus_points: 20,
+    award_review_on_approval: true,
+    expiry_months: 6,
+    egp_per_point: 1,
+    min_redeem_points: 20,
+    max_redeem_percent_of_order: 50,
+    award_order_on: 'order_placed',
+  },
   tiktok_url: 'https://www.tiktok.com/@joestore2026',
   instagram_url: 'https://www.instagram.com/joestorejoe/',
   facebook_url: 'https://www.facebook.com/JOESTORE2022',
@@ -249,7 +264,7 @@ export const buildOrderConfirmationMessage = (order: Order, settings: StoreSetti
     .map((item, i) => {
       const months = item.product.warranty_months ?? 0;
       const warrantySpec = item.product.specs?.['الضمان'] || item.product.specs?.['warranty'];
-      const hasWarranty = months > 0 || (Boolean(warrantySpec) && !/لا يوجد|بدون|غير متوفر/i.test(warrantySpec));
+      const hasWarranty = months > 0 || (Boolean(warrantySpec?.trim()) && !/لا\s*يوجد|بدون\s*ضمان|بلا\s*ضمان|غير\s*متوفر|غير\s*محدد|لم\s*تُ?حدد|اسأل|no\s*warranty|unspecified/i.test(warrantySpec));
       const warrantyTag = hasWarranty 
         ? ` [ضمان: ${months > 0 ? `${months} شهر` : warrantySpec}]` 
         : '';
@@ -342,7 +357,7 @@ export const buildDeliveredMessage = (order: Order): string => {
   const warrantedItems = order.items.filter(item => {
     const months = item.product.warranty_months ?? 0;
     const spec = item.product.specs?.['الضمان'] || item.product.specs?.['warranty'];
-    return months > 0 || (Boolean(spec) && !/لا يوجد|بدون|غير متوفر/i.test(spec));
+    return months > 0 || (Boolean(spec?.trim()) && !/لا\s*يوجد|بدون\s*ضمان|بلا\s*ضمان|غير\s*متوفر|غير\s*محدد|لم\s*تُ?حدد|اسأل|no\s*warranty|unspecified/i.test(spec));
   });
   const warrantyText = warrantedItems.length > 0
     ? `\n*الضمان:* الأجهزة والمنتجات المشمولة بالضمان في طلبك مفعل ضمانها المعتمد لدى متجر جو ستور وفقاً للشروط المحددة.`

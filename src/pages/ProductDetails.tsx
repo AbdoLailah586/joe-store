@@ -44,7 +44,13 @@ import { ProductCard } from '../components/ProductCard';
 import { enrichProductData, canPurchaseProduct, productNotice, priceLabel, publicSpecs, getCategoryComparisonRows } from '../utils/amazonEnricher';
 import { sortCatalogProducts } from '../utils/productSorting';
 import { neonDb } from '../services/neonDb';
-import { formatProductWarranty } from '../utils/detailModels';
+import {
+  filterDisplaySpecs,
+  formatProductWarranty,
+  hasProductWarranty,
+  isExplicitNoWarranty
+} from '../utils/detailModels';
+import { PaymentMethodsStrip } from '../components/PaymentMethodsStrip';
 import { Product } from '../types';
 import { ProductSocialPostButtons } from '../components/SocialIcons';
 import { ProductWatermark } from '../components/ProductWatermark';
@@ -367,6 +373,13 @@ export const ProductDetails: React.FC = () => {
   const canPurchase = canPurchaseProduct(product);
   const notice = productNotice(product, language);
   const displayedPrice = priceLabel(product, language, formatPrice);
+  const hasWarranty = hasProductWarranty(product);
+  const explicitNoWarranty = isExplicitNoWarranty(product);
+  const warrantyText = hasWarranty
+    ? formatProductWarranty(product, language === 'ar', '', '', 'شهور', 'months')
+    : '';
+  const displayedQuickSpecs = filterDisplaySpecs(enriched.quick_specs, hasWarranty);
+  const displayedSpecs = filterDisplaySpecs(publicSpecs(product.specs), hasWarranty);
 
   // Zoom handlers
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -886,7 +899,7 @@ export const ProductDetails: React.FC = () => {
             {/* MOBILE ONLY: Price + Stock + Action Buttons (Directly attached under image, Amazon-style) */}
             <div className="lg:hidden w-full mt-1 p-4 rounded-2xl bg-white border border-amber-500/30 space-y-3.5 shadow-md">
               {/* Price row */}
-              <div className="space-y-1">
+              <div className="space-y-2">
                 <div className="flex items-baseline gap-2.5 flex-wrap">
                   {product.discount_percentage > 0 && (
                     <span className="text-xl font-black text-rose-700 font-outfit">
@@ -900,9 +913,22 @@ export const ProductDetails: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  {language === 'ar' ? 'سعر البيع المسجل شامل كافة التفاصيل لدى المحل' : 'Store-listed price includes all details'}
+                {hasWarranty && (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+                    <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>{language === 'ar' ? `ضمان معتمد: ${warrantyText}` : `Certified warranty: ${warrantyText}`}</span>
+                  </div>
+                )}
+                <p className="text-[11px] text-slate-600">
+                  {hasWarranty
+                    ? (language === 'ar'
+                      ? 'تأكد من الملحقات والضمان والتوافق مع المحل قبل الشراء.'
+                      : 'Confirm included items, warranty and compatibility with the store before buying.')
+                    : (language === 'ar'
+                      ? 'تأكد من الملحقات والتوافق مع المحل قبل الشراء.'
+                      : 'Confirm included items and compatibility with the store before buying.')}
                 </p>
+                <PaymentMethodsStrip language={language} compact />
               </div>
 
               {/* Stock status */}
@@ -1077,7 +1103,7 @@ export const ProductDetails: React.FC = () => {
               </div>
 
               {/* Price Box */}
-              <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-2">
+              <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3">
                 <div className="flex items-baseline gap-3 flex-wrap">
                   {product.discount_percentage > 0 && (
                     <span className="text-2xl font-black text-rose-700 font-outfit">
@@ -1092,14 +1118,26 @@ export const ProductDetails: React.FC = () => {
                   )}
                 </div>
 
+                {hasWarranty && (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+                    <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>{language === 'ar' ? `ضمان معتمد: ${warrantyText}` : `Certified warranty: ${warrantyText}`}</span>
+                  </div>
+                )}
+
                 <p className="text-[11px] text-slate-600">
-                  {language === 'ar' ? 'تأكد من الملحقات والضمان والتوافق مع المحل قبل الشراء.' : 'Confirm included items, warranty and compatibility with the store before buying.'}
+                  {hasWarranty
+                    ? (language === 'ar'
+                      ? 'تأكد من الملحقات والضمان والتوافق مع المحل قبل الشراء.'
+                      : 'Confirm included items, warranty and compatibility with the store before buying.')
+                    : (language === 'ar'
+                      ? 'تأكد من الملحقات والتوافق مع المحل قبل الشراء.'
+                      : 'Confirm included items and compatibility with the store before buying.')}
                 </p>
 
-                {/* Installment teaser */}
-                <div className="pt-2 border-t border-slate-200 flex items-center gap-2 text-[11px] text-amber-700">
-                  <Zap className="w-3.5 h-3.5 text-amber-700 flex-shrink-0" />
-                  <span>{language === 'ar' ? 'اسأل المحل عن خيارات الدفع المتاحة.' : 'Ask the store about available payment options.'}</span>
+                {/* Live Animated Payment Options */}
+                <div className="pt-2 border-t border-slate-200">
+                  <PaymentMethodsStrip language={language} />
                 </div>
               </div>
             </div>
@@ -1184,17 +1222,19 @@ export const ProductDetails: React.FC = () => {
             )}
 
             {/* Quick Specs Attribute Table */}
-            <div className="pt-2 border-t border-slate-200 space-y-2">
-              <h3 className="text-xs font-bold text-slate-600">المواصفات الأساسية:</h3>
-              <div className="rounded-xl border border-slate-200 bg-slate-100/60 overflow-hidden divide-y divide-slate-200 text-xs">
-                {Object.entries(enriched.quick_specs).map(([key, val]) => (
-                  <div key={key} className="w-full text-start grid grid-cols-12 px-3 py-2">
-                    <span className="col-span-5 text-slate-600 font-medium">{key}</span>
-                    <span className="col-span-7 text-slate-900 font-bold">{val}</span>
-                  </div>
-                ))}
+            {displayedQuickSpecs.length > 0 && (
+              <div className="pt-2 border-t border-slate-200 space-y-2">
+                <h3 className="text-xs font-bold text-slate-600">المواصفات الأساسية:</h3>
+                <div className="rounded-xl border border-slate-200 bg-slate-100/60 overflow-hidden divide-y divide-slate-200 text-xs">
+                  {displayedQuickSpecs.map(([key, val]) => (
+                    <div key={key} className="w-full text-start grid grid-cols-12 px-3 py-2">
+                      <span className="col-span-5 text-slate-600 font-medium">{key}</span>
+                      <span className="col-span-7 text-slate-900 font-bold">{val}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* About This Item (Amazon Bullet Points) */}
             <div id="about-item" className="pt-4 border-t border-slate-200 space-y-3">
@@ -1712,7 +1752,7 @@ export const ProductDetails: React.FC = () => {
           </h2>
           <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              {Object.entries(publicSpecs(product.specs)).map(([key, val]) => (
+              {displayedSpecs.map(([key, val]) => (
                 <div key={key} className="w-full text-start flex justify-between gap-3 items-center p-3 rounded-xl bg-slate-100 border border-slate-200">
                   <span className="text-slate-600 font-medium">{key}</span>
                   <span className="text-slate-900 font-bold">{val}</span>
@@ -1722,10 +1762,17 @@ export const ProductDetails: React.FC = () => {
                 <span className="text-slate-600 font-medium">{language === 'ar' ? 'كود المنتج' : 'Product code'}</span>
                 <span className="text-slate-900 font-mono font-bold">{product.sku || product.id}</span>
               </div>
-              <div className="flex justify-between items-center p-3 rounded-xl bg-slate-100 border border-slate-200">
-                <span className="text-slate-600 font-medium">الضمان المعتمد</span>
-                <span className="text-emerald-700 font-bold">{formatProductWarranty(product, language === 'ar', 'اسأل المحل عن الضمان', 'Ask about warranty', 'شهور', 'months')}</span>
-              </div>
+              {hasWarranty ? (
+                <div className="flex justify-between items-center p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                  <span className="text-slate-700 font-medium">{language === 'ar' ? 'الضمان المعتمد' : 'Certified Warranty'}</span>
+                  <span className="text-emerald-700 font-bold">{warrantyText}</span>
+                </div>
+              ) : explicitNoWarranty && !displayedSpecs.some(([k]) => ['الضمان', 'warranty'].includes(k.trim().toLowerCase())) ? (
+                <div className="flex justify-between items-center p-3 rounded-xl bg-slate-100 border border-slate-200">
+                  <span className="text-slate-600 font-medium">{language === 'ar' ? 'الضمان' : 'Warranty'}</span>
+                  <span className="text-slate-600 font-bold">{language === 'ar' ? 'بدون ضمان' : 'No warranty'}</span>
+                </div>
+              ) : null}
             </div>
           </div>
         </div>
@@ -1742,6 +1789,15 @@ export const ProductDetails: React.FC = () => {
               <p className="text-xs text-slate-600 mt-1">
                 المراجعات الحقيقية من مشتري المنتج وعملاء المتجر.
               </p>
+              {settings.points_settings?.enabled !== false && (settings.points_settings?.review_bonus_points ?? 20) > 0 && (
+                <p className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
+                  <Award className="w-3.5 h-3.5 text-amber-600" />
+                  <span>
+                    اكسب +{settings.points_settings?.review_bonus_points ?? 20} نقطة مكافأة عند كتابة تقييمك وتعليقك
+                    {(settings.points_settings?.award_review_on_approval ?? true) ? ' ونشره من الإدارة' : ''}
+                  </span>
+                </p>
+              )}
             </div>
 
             <button
@@ -2085,6 +2141,12 @@ export const ProductDetails: React.FC = () => {
             </div>
 
             <form onSubmit={handleAddReview} className="space-y-3 text-xs">
+              {settings.points_settings?.enabled !== false && (settings.points_settings?.review_bonus_points ?? 20) > 0 && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold flex items-center gap-2">
+                  <Award className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>سجّل تقييمك واحصل على +{settings.points_settings?.review_bonus_points ?? 20} نقطة في رصيد مكافآتك!</span>
+                </div>
+              )}
               <div>
                 <label className="block text-slate-700 font-bold mb-1">اسمك الكامل *:</label>
                 <input

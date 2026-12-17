@@ -19,12 +19,13 @@ import {
   ShoppingCart,
   Map as MapIcon,
   Navigation,
-  Wallet
+  Wallet,
+  Coins
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { egyptianGovernorates, findAddressGovernorate } from '../data/governorates';
-import { PaymentMethod, PaymentScope, DiscountCoupon } from '../types';
+import { PaymentMethod, PaymentScope, DiscountCoupon, CustomerPointsSummary } from '../types';
 import { useAuth } from '../context/AuthContext';
 import confetti from 'canvas-confetti';
 import { InfoButton, useDetails } from '../components/DetailsDialog';
@@ -63,6 +64,33 @@ export const Checkout: React.FC = () => {
   const [appliedCoupon, setAppliedCoupon] = useState<DiscountCoupon | null>(null);
   const [couponError, setCouponError] = useState('');
   const [couponSuccess, setCouponSuccess] = useState('');
+
+  // Loyalty Points States
+  const [pointsSummary, setPointsSummary] = useState<CustomerPointsSummary | null>(null);
+  const [usePoints, setUsePoints] = useState(false);
+
+  const pointsCfg = useMemo(() => ({
+    enabled: settings.points_settings?.enabled !== false,
+    points_per_100_egp: Number(settings.points_settings?.points_per_100_egp ?? 5),
+    min_order_amount_for_points: Number(settings.points_settings?.min_order_amount_for_points ?? 0),
+    egp_per_point: Number(settings.points_settings?.egp_per_point ?? 1),
+    min_redeem_points: Number(settings.points_settings?.min_redeem_points ?? 20),
+    max_redeem_percent_of_order: Number(settings.points_settings?.max_redeem_percent_of_order ?? 50),
+    award_order_on: settings.points_settings?.award_order_on === 'delivered' ? 'delivered' : 'order_placed'
+  }), [settings.points_settings]);
+
+  useEffect(() => {
+    let active = true;
+    if (!user?.id || !pointsCfg.enabled) {
+      setPointsSummary(null);
+      setUsePoints(false);
+      return;
+    }
+    neonDb.getMyPoints().then((res) => {
+      if (active && res) setPointsSummary(res);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [user?.id, pointsCfg.enabled]);
 
   // Address States
   const [selectedGovId, setSelectedGovId] = useState(egyptianGovernorates[0].id);
@@ -174,7 +202,9 @@ export const Checkout: React.FC = () => {
   }, [currentGov, settings.custom_cities, settings.disabled_cities]);
 
   // Dynamic Shipping Fee calculation (City-specific > Governorate-specific > Base Default)
-  const isFreeShipping = cartSubtotal >= (settings.free_shipping_threshold ?? 2500);
+  const freeShippingThreshold = settings.free_shipping_threshold ?? 2500;
+  const freeShippingEnabled = settings.free_shipping_enabled !== false && freeShippingThreshold > 0;
+  const isFreeShipping = freeShippingEnabled && cartSubtotal >= freeShippingThreshold;
   const shippingFee = useMemo(() => {
     if (isFreeShipping) return 0;
     if (settings.custom_shipping_rates && settings.custom_shipping_rates.length > 0) {
@@ -207,7 +237,30 @@ export const Checkout: React.FC = () => {
     return Math.round(disc);
   }, [appliedCoupon, cartSubtotal]);
 
-  const grandTotal = Math.max(0, cartSubtotal - couponDiscount + shippingFee);
+  const pointsRedemption = useMemo(() => {
+    const subtotalAfterCoupon = Math.max(0, cartSubtotal - couponDiscount);
+    const activeBalance = Math.max(0, Math.floor(Number(pointsSummary?.active_balance || 0)));
+    if (!pointsCfg.enabled || !user?.id || activeBalance < pointsCfg.min_redeem_points) {
+      return { maxRedeemablePoints: 0, pointsRedeemed: 0, pointsDiscount: 0 };
+    }
+    const maxDiscByPercent = Math.floor((subtotalAfterCoupon * pointsCfg.max_redeem_percent_of_order) / 100);
+    const maxPtsByOrder = Math.floor(maxDiscByPercent / (pointsCfg.egp_per_point || 1));
+    const allowedPts = Math.min(activeBalance, maxPtsByOrder);
+    if (!usePoints || allowedPts < pointsCfg.min_redeem_points) {
+      return { maxRedeemablePoints: allowedPts, pointsRedeemed: 0, pointsDiscount: 0 };
+    }
+    const discountEgp = Math.max(0, Math.min(subtotalAfterCoupon, Math.round(allowedPts * (pointsCfg.egp_per_point || 1))));
+    return { maxRedeemablePoints: allowedPts, pointsRedeemed: allowedPts, pointsDiscount: discountEgp };
+  }, [cartSubtotal, couponDiscount, pointsCfg, pointsSummary?.active_balance, usePoints, user?.id]);
+
+  const expectedEarnedPoints = useMemo(() => {
+    if (!pointsCfg.enabled || pointsCfg.points_per_100_egp <= 0) return 0;
+    const eligible = Math.max(0, cartSubtotal - couponDiscount - pointsRedemption.pointsDiscount);
+    if (eligible < pointsCfg.min_order_amount_for_points) return 0;
+    return Math.max(0, Math.floor((eligible / 100) * pointsCfg.points_per_100_egp));
+  }, [cartSubtotal, couponDiscount, pointsRedemption.pointsDiscount, pointsCfg]);
+
+  const grandTotal = Math.max(0, cartSubtotal - couponDiscount - pointsRedemption.pointsDiscount + shippingFee);
 
   const depositCfg = useMemo(() => resolveClientDepositSettings(settings), [settings.deposit_settings]);
   const computedDepositAmount = useMemo(
@@ -512,6 +565,10 @@ export const Checkout: React.FC = () => {
         shipping_fee: shippingFee,
         discount: couponDiscount,
         coupon_code: appliedCoupon ? appliedCoupon.code : undefined,
+        use_points: pointsRedemption.pointsRedeemed > 0,
+        points_redeemed: pointsRedemption.pointsRedeemed,
+        points_discount: pointsRedemption.pointsDiscount,
+        points_earned: expectedEarnedPoints,
         total: grandTotal,
         payment_method: paymentMethod,
         payment_scope: effectivePaymentScope,
@@ -1279,6 +1336,48 @@ export const Checkout: React.FC = () => {
               )}
             </div>
 
+            {/* Loyalty Points Redemption Box */}
+            {pointsCfg.enabled && (
+              <div className="pt-3 border-t border-slate-200 space-y-2 text-xs font-cairo">
+                {user?.id && pointsSummary && pointsSummary.active_balance >= pointsCfg.min_redeem_points && pointsRedemption.maxRedeemablePoints >= pointsCfg.min_redeem_points && (
+                  <label className="flex items-start justify-between gap-3 p-3 rounded-2xl border border-amber-200 bg-amber-50/70 cursor-pointer">
+                    <div className="flex items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={usePoints}
+                        onChange={(e) => setUsePoints(e.target.checked)}
+                        data-testid="checkout-use-points-checkbox"
+                        className="mt-1 rounded border-slate-300 text-amber-600"
+                      />
+                      <div>
+                        <strong className="text-slate-900 flex items-center gap-1.5">
+                          <Coins className="w-3.5 h-3.5 text-amber-600" />
+                          <span>{language === 'ar' ? `استخدم ${pointsRedemption.maxRedeemablePoints} نقطة لخصم فوري` : `Redeem ${pointsRedemption.maxRedeemablePoints} points`}</span>
+                        </strong>
+                        <span className="text-[11px] text-slate-600 block">
+                          {language === 'ar'
+                            ? `رصيدك المتاح: ${pointsSummary.active_balance} نقطة (خصم حتى ${pointsCfg.max_redeem_percent_of_order}%)`
+                            : `Available: ${pointsSummary.active_balance} pts`}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="font-outfit font-black text-emerald-700 shrink-0">
+                      -{formatPrice(Math.round(pointsRedemption.maxRedeemablePoints * (pointsCfg.egp_per_point || 1)))}
+                    </span>
+                  </label>
+                )}
+                {expectedEarnedPoints > 0 && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+                    <span className="flex items-center gap-1.5">
+                      <Coins className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{language === 'ar' ? 'ستحصل مع هذا الطلب على:' : 'Points earned with this order:'}</span>
+                    </span>
+                    <span className="font-outfit font-black">+{expectedEarnedPoints} {language === 'ar' ? 'نقطة' : 'pts'}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Calculations Breakdown */}
             <div className="space-y-2 pt-3 border-t border-slate-200 text-xs font-cairo">
               <div className="flex justify-between text-slate-600">
@@ -1293,9 +1392,16 @@ export const Checkout: React.FC = () => {
                 </div>
               )}
 
+              {pointsRedemption.pointsDiscount > 0 && (
+                <div className="flex justify-between text-amber-800 font-bold">
+                  <span>{language === 'ar' ? `خصم استبدال النقاط (${pointsRedemption.pointsRedeemed} نقطة):` : `Points Redemption (${pointsRedemption.pointsRedeemed} pts):`}</span>
+                  <span className="font-outfit">-{formatPrice(pointsRedemption.pointsDiscount)}</span>
+                </div>
+              )}
+
               <div className="flex justify-between text-slate-600">
                 <span>{language === 'ar' ? `مصاريف الشحن (${currentGov.name_ar}):` : `Shipping (${currentGov.name_en}):`}</span>
-                <button type="button" className="font-outfit detail-info-button" onClick={() => openDetails({ title: language === 'ar' ? 'حساب رسوم الشحن' : 'Shipping calculation', description: language === 'ar' ? 'تُحسب الرسوم حسب المحافظة المحددة وقيمة المنتجات في السلة. هذا عرض للتكلفة الحالية ولا يغيّر العنوان أو الطلب.' : 'Fees depend on your selected governorate and basket subtotal. Viewing this does not change your address or order.', facts: [{ label: language === 'ar' ? 'المحافظة' : 'Governorate', value: currentGov.name_ar }, { label: language === 'ar' ? 'حد الشحن المجاني' : 'Free-delivery threshold', value: formatPrice(settings.free_shipping_threshold ?? 2500) }, { label: language === 'ar' ? 'الشحن الحالي' : 'Current shipping fee', value: formatPrice(shippingFee) }] })}>
+                <button type="button" className="font-outfit detail-info-button" onClick={() => openDetails({ title: language === 'ar' ? 'حساب رسوم الشحن' : 'Shipping calculation', description: language === 'ar' ? 'تُحسب الرسوم حسب المحافظة المحددة وقيمة المنتجات في السلة. هذا عرض للتكلفة الحالية ولا يغيّر العنوان أو الطلب.' : 'Fees depend on your selected governorate and basket subtotal. Viewing this does not change your address or order.', facts: [{ label: language === 'ar' ? 'المحافظة' : 'Governorate', value: currentGov.name_ar }, ...(freeShippingEnabled ? [{ label: language === 'ar' ? 'حد الشحن المجاني' : 'Free-delivery threshold', value: formatPrice(freeShippingThreshold) }] : []), { label: language === 'ar' ? 'الشحن الحالي' : 'Current shipping fee', value: formatPrice(shippingFee) }] })}>
                   {isFreeShipping ? (
                     <span className="text-emerald-700 font-bold">{language === 'ar' ? 'شحن مجاني' : 'Free Shipping'}</span>
                   ) : (

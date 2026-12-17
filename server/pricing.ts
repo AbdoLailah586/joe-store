@@ -44,10 +44,11 @@ export function calculateServerShippingFee(params: {
   settings?: any;
 }): number {
   const s = params.settings && typeof params.settings === 'object' ? params.settings : {};
+  const freeShippingEnabled = s.free_shipping_enabled !== false;
   const threshold = Number.isFinite(Number(s.free_shipping_threshold))
     ? Number(s.free_shipping_threshold)
     : 2500;
-  if (threshold > 0 && params.subtotal >= threshold) return 0;
+  if (freeShippingEnabled && threshold > 0 && params.subtotal >= threshold) return 0;
 
   const baseDefault = Number.isFinite(Number(s.shipping_fee_default))
     ? Number(s.shipping_fee_default)

@@ -189,8 +189,8 @@ export function productDetail(
         value: formatProductWarranty(
           product,
           ar,
-          "غير محدد؛ اسأل المحل",
-          "Not specified; ask the store"
+          "غير محدد (بدون ضمان)",
+          "Not specified (no warranty)"
         ),
       },
       { label: "SKU", value: product.sku || product.id },
@@ -213,7 +213,7 @@ export function productDetail(
             },
           ]
         : []),
-      ...Object.entries(publicSpecs(product.specs)).map(([label, value]) => ({
+      ...filterDisplaySpecs(publicSpecs(product.specs), hasProductWarranty(product)).map(([label, value]) => ({
         label,
         value,
       })),
@@ -246,20 +246,84 @@ export function productRows(
   }));
 }
 
+const NON_WARRANTY_SPEC_REGEX = /^(?:[-—.\s]*|n\/a|none|null|0)$/i;
+const EXPLICIT_NO_WARRANTY_REGEX =
+  /بدون\s*ضمان|لا\s*يوجد\s*ضمان|بلا\s*ضمان|no\s*warranty|without\s*warranty/i;
+const UNSPECIFIED_WARRANTY_REGEX =
+  /لا\s*يوجد|غير\s*محدد|غير\s*متوفر|لم\s*تُ?حدد|اسأل\s*المحل|اسأل\s*عن\s*الضمان|ask\s*(?:the\s*)?store|ask\s*about\s*warranty|unspecified|not\s*specified/i;
+
+export function getExplicitWarrantySpec(
+  product: Pick<Product, "specs" | "quick_specs">
+): string {
+  const raw =
+    product.specs?.["الضمان"] ??
+    product.specs?.["warranty"] ??
+    product.quick_specs?.["الضمان"] ??
+    product.quick_specs?.["warranty"] ??
+    "";
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+export function isWarrantyPlaceholderSpec(value: string): boolean {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) return true;
+  return (
+    NON_WARRANTY_SPEC_REGEX.test(trimmed) ||
+    UNSPECIFIED_WARRANTY_REGEX.test(trimmed)
+  );
+}
+
+export function isExplicitNoWarranty(
+  product: Pick<Product, "warranty_months" | "specs" | "quick_specs">
+): boolean {
+  if (Number(product.warranty_months || 0) > 0) return false;
+  const explicit = getExplicitWarrantySpec(product);
+  return Boolean(explicit) && EXPLICIT_NO_WARRANTY_REGEX.test(explicit);
+}
+
+export function hasProductWarranty(
+  product: Pick<Product, "warranty_months" | "specs" | "quick_specs">
+): boolean {
+  if (Number(product.warranty_months || 0) > 0) return true;
+  const explicit = getExplicitWarrantySpec(product);
+  if (!explicit) return false;
+  if (EXPLICIT_NO_WARRANTY_REGEX.test(explicit)) return false;
+  if (isWarrantyPlaceholderSpec(explicit)) return false;
+  return true;
+}
+
+export function filterDisplaySpecs(
+  specs: Record<string, string> | undefined,
+  hasWarranty: boolean
+): [string, string][] {
+  return Object.entries(specs || {}).filter(([key, val]) => {
+    if (typeof val !== "string") return false;
+    const lowerKey = key.trim().toLowerCase();
+    if ((lowerKey === "الضمان" || lowerKey === "warranty") && !hasWarranty && isWarrantyPlaceholderSpec(val)) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export function formatProductWarranty(
-  product: Pick<Product, "warranty_months" | "specs">,
+  product: Pick<Product, "warranty_months" | "specs" | "quick_specs">,
   ar: boolean,
   fallbackAr: string,
   fallbackEn: string,
   unitAr = "شهر",
   unitEn = "months"
 ): string {
-  if (product.warranty_months > 0) {
-    return `${product.warranty_months} ${ar ? unitAr : unitEn}`;
+  const months = Number(product.warranty_months || 0);
+  if (months > 0) {
+    return `${months} ${ar ? unitAr : unitEn}`;
   }
-  const explicit = product.specs?.["الضمان"]?.trim();
-  if (explicit && /بدون\s*ضمان|لا\s*يوجد\s*ضمان|no\s*warranty/i.test(explicit)) {
+  const explicit = getExplicitWarrantySpec(product);
+  if (explicit && EXPLICIT_NO_WARRANTY_REGEX.test(explicit)) {
     return ar ? "بدون ضمان" : "No warranty";
+  }
+  if (explicit && !isWarrantyPlaceholderSpec(explicit)) {
+    return explicit;
   }
   return ar ? fallbackAr : fallbackEn;
 }

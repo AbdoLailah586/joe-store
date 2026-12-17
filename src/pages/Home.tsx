@@ -23,6 +23,8 @@ import {
   Zap,
   Smartphone,
   CheckCircle,
+  Coins,
+  Gift,
 } from "lucide-react";
 import { useStore } from "../context/StoreContext";
 import { useLanguage } from "../context/LanguageContext";
@@ -183,10 +185,11 @@ export const Home: React.FC = () => {
       return;
     }
     if (slide.link_type === 'url' && slide.link_target) {
-      if (slide.link_target.startsWith('http')) {
-        window.open(slide.link_target, '_blank');
-      } else {
-        window.location.href = slide.link_target;
+      const target = slide.link_target.trim();
+      if (/^https?:\/\//i.test(target)) {
+        window.open(target, '_blank', 'noopener,noreferrer');
+      } else if (target.startsWith('/') && !target.startsWith('//')) {
+        window.location.assign(target);
       }
       return;
     }
@@ -640,8 +643,8 @@ export const Home: React.FC = () => {
           {[
             {
               icon: PackageCheck,
-              a: "فحص فني وضمان رسمي",
-              e: "100% Tested & Official Warranty",
+              a: "فحص فني وأجهزة أصلية",
+              e: "100% Tested & Genuine",
             },
             {
               icon: Truck,
@@ -669,8 +672,8 @@ export const Home: React.FC = () => {
                   description:
                     index === 0
                       ? ar
-                        ? "جميع أجهزتنا تخضع لفحص فني شامل لأكثر من 30 نقطة، مع ضمان استبدال رسمي وفاتورة شراء معتمدة."
-                        : "All devices undergo a 30-point technical check with official replacement warranty."
+                        ? "تخضع الأجهزة لفحص فني دقيق لأكثر من 30 نقطة، مع إرفاق تفاصيل الضمان للمنتجات المشمولة بالضمان وفاتورة شراء معتمدة."
+                        : "Devices undergo a 30-point technical inspection, with warranty terms listed on warranted items and an official receipt."
                       : index === 1
                       ? ar
                         ? "شحن سريع لكافة محافظات مصر. يتم تأكيد الموعد والتفاصيل هاتفياً قبل خروج الشحنة."
@@ -683,7 +686,7 @@ export const Home: React.FC = () => {
                       ? "منتجات أصلية من كبرى الشركات العالمية مثل Apple وAnker وONMUST وJoyroom."
                       : "Genuine products from leading global brands.",
                   facts:
-                    index === 1
+                    index === 1 && settings.free_shipping_enabled !== false && (settings.free_shipping_threshold ?? 2500) > 0
                       ? [
                           {
                             label: ar ? "حد الشحن المجاني" : "Free Shipping Threshold",
@@ -706,6 +709,56 @@ export const Home: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {/* ==============================================================
+          2B. LOYALTY POINTS & REWARDS SPOTLIGHT (نظام النقاط والمكافآت)
+          ============================================================== */}
+      {settings.points_settings?.enabled !== false && (
+        <section className="joe-container my-5" data-testid="home-points-banner">
+          <div className="rounded-3xl bg-gradient-to-l from-slate-950 via-slate-900 to-amber-950 text-white p-5 sm:p-6 shadow-md border border-amber-500/30 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-sm">
+                <Coins className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[11px] font-black">
+                    {ar ? "جديد • نظام النقاط والمكافآت" : "NEW • Rewards Program"}
+                  </span>
+                  {settings.points_settings?.welcome_discount_code && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold font-outfit">
+                      {ar ? `كود ترحيب: ${settings.points_settings.welcome_discount_code}` : `Code: ${settings.points_settings.welcome_discount_code}`}
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-base sm:text-lg font-black text-white">
+                  {ar
+                    ? `اجمع نقاطك من أول حساب (+${settings.points_settings?.welcome_bonus_points ?? 50} نقطة)، وكل طلب، وكل تعليق!`
+                    : `Earn +${settings.points_settings?.welcome_bonus_points ?? 50} welcome points, order points & review rewards!`}
+                </h2>
+                <p className="text-xs text-slate-300">
+                  {ar
+                    ? `${settings.points_settings?.points_per_100_egp ?? 5} نقاط لكل 100 ج.م على طلباتك + ${settings.points_settings?.review_bonus_points ?? 20} نقطة على تقييم المنتجات — حوّلها لخصم مباشر في طلبك القادم.`
+                    : `${settings.points_settings?.points_per_100_egp ?? 5} pts per 100 EGP + ${settings.points_settings?.review_bonus_points ?? 20} pts per product review.`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                data-testid="home-points-cta"
+                onClick={() => navigate("points")}
+                className="px-5 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm inline-flex items-center gap-2 shadow-sm transition-transform active:scale-95 cursor-pointer"
+              >
+                <Gift className="w-4 h-4" />
+                <span>{ar ? "صفحة نقاطي ومكافآتي" : "Open My Points & Rewards"}</span>
+                <ArrowUpLeft className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* ==============================================================
           3. SHOP BY CATEGORY (تسوق حسب الفئات - Dubai Phone Style)

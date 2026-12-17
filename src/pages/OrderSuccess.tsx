@@ -12,7 +12,8 @@ import {
   Check,
   Clock,
   MapPin,
-  Receipt
+  Receipt,
+  Coins
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -256,6 +257,21 @@ export const OrderSuccess: React.FC = () => {
             <div className="flex justify-between text-emerald-700">
               <span>الخصم:</span>
               <span className="font-outfit">-{formatPrice(activeOrder.discount)}</span>
+            </div>
+          )}
+          {Number(activeOrder.points_discount || 0) > 0 && (
+            <div className="flex justify-between text-amber-700 font-bold">
+              <span>خصم النقاط ({Number(activeOrder.points_redeemed || 0)} نقطة):</span>
+              <span className="font-outfit">-{formatPrice(Number(activeOrder.points_discount))}</span>
+            </div>
+          )}
+          {Number(activeOrder.points_earned || 0) > 0 && (
+            <div className="flex justify-between items-center p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+              <span className="flex items-center gap-1.5">
+                <Coins className="w-4 h-4 text-emerald-600" />
+                <span>نقاط المكافأة المكتسبة من الطلب:</span>
+              </span>
+              <span className="font-outfit">+{activeOrder.points_earned} نقطة</span>
             </div>
           )}
           <div className="flex justify-between text-slate-600">

@@ -20,7 +20,7 @@ export const WhatsAppFloatingButton: React.FC = () => {
 
   const handleSend = (text: string) => {
     const url = generateWhatsAppWebLink(settings.store_whatsapp, text);
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
     setIsOpen(false);
   };
 

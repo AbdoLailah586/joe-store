@@ -153,25 +153,31 @@ export function extractSpecValue(p: Product, aliases: string[]): string {
   const pSpecs = publicSpecs(p.specs);
   const pQuick = publicSpecs(p.quick_specs);
   const merged = { ...pSpecs, ...pQuick };
+  const isWarrantyField = aliases.some(a => /ضمان|warranty/i.test(a));
+  const isPlaceholderWarranty = (v: string) =>
+    /لم\s*تُ?حدد|غير\s*محدد|غير\s*متوفر|اسأل\s*المحل|اسأل\s*عن\s*الضمان|unspecified|not\s*specified|ask\s*(?:the\s*)?store/i.test(v);
 
   // 1. Direct exact match
   for (const alias of aliases) {
-    if (merged[alias] && merged[alias].trim()) return merged[alias].trim();
+    const raw = merged[alias]?.trim();
+    if (raw && !(isWarrantyField && isPlaceholderWarranty(raw))) return raw;
   }
 
   // 2. Contains match
   for (const [key, val] of Object.entries(merged)) {
-    if (!val || !val.trim()) continue;
+    const trimmed = val?.trim();
+    if (!trimmed) continue;
     for (const alias of aliases) {
       if (key.includes(alias) || alias.includes(key)) {
-        return val.trim();
+        if (isWarrantyField && isPlaceholderWarranty(trimmed)) continue;
+        return trimmed;
       }
     }
   }
 
   // 3. Fallbacks to explicit top-level properties
   for (const alias of aliases) {
-    if (alias.includes('ضمان') && p.warranty_months) {
+    if (alias.includes('ضمان') && Number(p.warranty_months || 0) > 0) {
       return `${p.warranty_months} شهراً`;
     }
     if ((alias.includes('موديل') || alias.includes('طراز') || alias.includes('model')) && p.model_name) {

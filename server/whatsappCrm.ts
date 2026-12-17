@@ -125,7 +125,7 @@ export const DEFAULT_WHATSAPP_TEMPLATES: Required<WhatsAppTemplates> = {
     `*تم توصيل طلبك بنجاح - جو ستور (JOE Store)* 🎉📱`,
     ``,
     `ألف مبروك استلام طلبك يا *{customer_name}*!`,
-    `يسعدنا إتمام تسليم طلبك رقم *#{order_number}* مع الضمان المعتمد من جو ستور.`
+    `يسعدنا إتمام تسليم طلبك رقم *#{order_number}* بنجاح.`
   ].join('\n'),
   cancelled: [
     `*تحديث بخصوص طلبك #{order_number} - متجر جو ستور*`,

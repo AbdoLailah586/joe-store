@@ -26,9 +26,10 @@ export const CartDrawer: React.FC = () => {
 
   const totalCount = cart.reduce((s, i) => s + i.quantity, 0);
   const freeShippingThreshold = settings.free_shipping_threshold ?? 2500;
-  const remainingForFreeShipping = Math.max(0, freeShippingThreshold - cartSubtotal);
-  const estimatedShipping = remainingForFreeShipping === 0 ? 0 : (settings.shipping_fee_default ?? 35);
-  const progressPercent = Math.min(100, Math.round((cartSubtotal / Math.max(1, freeShippingThreshold)) * 100));
+  const freeShippingEnabled = settings.free_shipping_enabled !== false && freeShippingThreshold > 0;
+  const remainingForFreeShipping = freeShippingEnabled ? Math.max(0, freeShippingThreshold - cartSubtotal) : Number.POSITIVE_INFINITY;
+  const estimatedShipping = freeShippingEnabled && remainingForFreeShipping === 0 ? 0 : (settings.shipping_fee_default ?? 35);
+  const progressPercent = freeShippingEnabled ? Math.min(100, Math.round((cartSubtotal / Math.max(1, freeShippingThreshold)) * 100)) : 0;
 
   const basketDetails = {
     title: language === 'ar' ? 'تفاصيل قيمة السلة' : 'Basket breakdown',
@@ -40,7 +41,7 @@ export const CartDrawer: React.FC = () => {
       { label: language === 'ar' ? 'قيمة المنتجات' : 'Subtotal', value: formatPrice(cartSubtotal) },
       { label: language === 'ar' ? 'الشحن المبدئي' : 'Provisional shipping', value: formatPrice(estimatedShipping) },
       { label: language === 'ar' ? 'الإجمالي المبدئي' : 'Provisional total', value: formatPrice(cartSubtotal + estimatedShipping) },
-      { label: language === 'ar' ? 'حد الشحن المجاني' : 'Free-delivery threshold', value: formatPrice(freeShippingThreshold) }
+      ...(freeShippingEnabled ? [{ label: language === 'ar' ? 'حد الشحن المجاني' : 'Free-delivery threshold', value: formatPrice(freeShippingThreshold) }] : [])
     ],
     rows: cart.map((item, i) => ({
       id: String(i),
@@ -117,7 +118,7 @@ export const CartDrawer: React.FC = () => {
         </div>
 
         {/* Slim Free-Shipping Progress */}
-        {cart.length > 0 && (
+        {cart.length > 0 && freeShippingEnabled && (
           <div className="px-3.5 py-1.5 bg-amber-500/10 border-b border-amber-500/20 text-[11px]">
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="flex items-center gap-1.5 text-amber-800 font-semibold truncate">

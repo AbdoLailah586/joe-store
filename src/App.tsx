@@ -21,6 +21,7 @@ const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard').then(m 
 const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
 const ShoppingPages = lazy(() => import('./pages/ShoppingPages').then(m => ({ default: m.ShoppingPages })));
 const PolicyPage = lazy(() => import('./pages/PolicyPage').then(m => ({ default: m.PolicyPage })));
+const PointsPage = lazy(() => import('./pages/PointsPage').then(m => ({ default: m.PointsPage })));
 
 export const App: React.FC = () => {
   const { currentTab, isOfflineCatalog } = useStore();
@@ -55,6 +56,7 @@ export const App: React.FC = () => {
           {currentTab === 'order-success' && <OrderSuccess />}
           {currentTab === 'track-order' && <OrderTracking />}
           {currentTab === 'profile' && <Profile />}
+          {currentTab === 'points' && <PointsPage />}
           {currentTab === 'admin' && (isOfflineCatalog ? <div className="max-w-xl mx-auto p-8 my-8 bg-white border border-slate-200 rounded-2xl text-center"><h1 className="text-xl font-black">لوحة الإدارة تحتاج اتصالًا بالإنترنت</h1><p className="mt-3 text-slate-600">اتصل بالإنترنت للتحقق من صلاحيات حسابك وعرض البيانات الحالية. يمكنك تصفح الكتالوج المحفوظ من المتجر.</p><a href="/catalog" className="inline-block mt-5 px-5 py-3 rounded-xl bg-amber-500 text-slate-950 font-bold">فتح الكتالوج</a></div> : <AdminDashboard />)}
         </Suspense>
       </main>

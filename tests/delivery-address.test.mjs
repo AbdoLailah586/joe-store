@@ -66,6 +66,7 @@ test('a failed order save keeps the cart and avoids success state changes', asyn
   const { StoreProvider } = compile('src/context/StoreContext.tsx', {
     '../services/offlineCatalog': {deviceIsOnline:()=>true,readOfflineCatalog:async()=>null,saveOfflineCatalog:async()=>false},
     '../utils/imageUrl': { normalizeProductImage: x => x || '/product-placeholder.svg', normalizeProductImages: x => x || [] },
+    '../utils/bulkProductUpdate': { applyBulkPatchToProduct: p => p, validateBulkProductPatch: () => ({ valid: true, patch: {} }) },
     '../utils/visitorAttribution': { getOrCaptureVisitorAttribution: () => ({}) },
     '../utils/seo': { applyPageSeo() {}, buildProductJsonLd: () => [], buildStoreJsonLd: () => [], syncSiteVerificationMeta() {} },
     '../utils/metaPixel': { initMetaPixel: () => false, trackMetaEvent() {} },
@@ -90,6 +91,7 @@ test('offline checkout refuses before any order write, stock change or cart muta
   const {StoreProvider}=compile('src/context/StoreContext.tsx',{
     react,'../services/offlineCatalog':{deviceIsOnline:()=>false},'../data/seedProducts':{initialProducts:[]},
     '../utils/imageUrl': { normalizeProductImage: x => x || '/product-placeholder.svg', normalizeProductImages: x => x || [] },
+    '../utils/bulkProductUpdate': { applyBulkPatchToProduct: p => p, validateBulkProductPatch: () => ({ valid: true, patch: {} }) },
     '../utils/visitorAttribution': { getOrCaptureVisitorAttribution: () => ({}) },
     '../utils/seo': { applyPageSeo() {}, buildProductJsonLd: () => [], buildStoreJsonLd: () => [], syncSiteVerificationMeta() {} },
     '../utils/metaPixel': { initMetaPixel: () => false, trackMetaEvent() {} },

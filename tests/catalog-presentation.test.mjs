@@ -131,15 +131,45 @@ test('direct product links show loading until the complete catalog arrives', () 
   assert.doesNotMatch(html, /هذا المنتج غير موجود/);
 });
 
-test('full details expose sources and uncertainty, hide reserved metadata and zero-review stars', () => {
+test('full details expose sources and uncertainty, hide reserved metadata, zero-review stars, and unconfigured warranty; show animated payment methods', () => {
   setContext();
   const html = renderToString(React.createElement(ProductDetails));
   assert.match(html, /صورة توضيحية ومواصفات تقديرية/);
   assert.match(html, /https:\/\/example.com\/product/);
   assert.match(html, /لا توجد مراجعات مسجلة/);
-  assert.match(html, /اسأل المحل عن الضمان/);
+  assert.match(html, /تأكد من الملحقات والتوافق مع المحل قبل الشراء\./);
+  assert.doesNotMatch(html, /تأكد من الملحقات والضمان/);
+  assert.doesNotMatch(html, /اسأل المحل عن الضمان|الضمان المعتمد/);
+  assert.doesNotMatch(html, /اسأل المحل عن خيارات الدفع المتاحة/);
+  assert.match(html, /خيارات الدفع المتاحة/);
+  assert.match(html, /فيزا/);
+  assert.match(html, /ماستر كارد/);
+  assert.match(html, /محفظة إلكترونية/);
+  assert.match(html, /إنستا باي/);
+  assert.match(html, /joe-pay-badge-a|joe-pay-shuttle/);
   assert.doesNotMatch(html, /__catalog_meta|40 ساعة|Qi اللاسلكي|أصلي معتمد 100%|توصيل سريع مجاني/);
   assert.doesNotMatch(html, /0 ج\.م/);
+
+  // Product with placeholder spec must not show warranty either
+  const placeholderProduct = {
+    ...product,
+    id: 'p-placeholder-w',
+    warranty_months: 0,
+    specs: { 'النوع': 'شاحن', 'الضمان': 'لم تُحدد مدة ضمان لهذا الصنف' }
+  };
+  setContext({ products: [placeholderProduct], selectedProductId: placeholderProduct.id, quickViewProduct: placeholderProduct });
+  const placeholderHtml = renderToString(React.createElement(ProductDetails));
+  const placeholderQuick = renderToString(React.createElement(QuickViewModal));
+  assert.doesNotMatch(placeholderHtml, /لم تُحدد مدة ضمان لهذا الصنف|الضمان المعتمد|تأكد من الملحقات والضمان/);
+  assert.doesNotMatch(placeholderQuick, /الضمان المعتمد|اسأل عن الضمان/);
+
+  // Product WITH explicit warranty displays warranty in both price box and specs
+  const warranted = { ...product, id: 'p-warranted', warranty_months: 12 };
+  setContext({ products: [warranted], selectedProductId: warranted.id, quickViewProduct: warranted });
+  const warrantedHtml = renderToString(React.createElement(ProductDetails));
+  assert.match(warrantedHtml, /ضمان معتمد: 12 شهور/);
+  assert.match(warrantedHtml, /تأكد من الملحقات والضمان والتوافق مع المحل قبل الشراء\./);
+  assert.match(warrantedHtml, /الضمان المعتمد/);
 });
 
 test('product social links sanitize unsafe URLs and render safe Facebook/TikTok/Instagram buttons', () => {

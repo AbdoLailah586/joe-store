@@ -8,6 +8,7 @@ import { renderToString } from 'react-dom/server';
 import { createRequire } from 'node:module';
 import * as access from '../lib/access.js';
 import * as totp from '../lib/totp.js';
+import * as pointsLib from '../lib/points.js';
 import { passwordHash, passwordMatches } from '../lib/session.js';
 
 const require = createRequire(import.meta.url);
@@ -854,4 +855,339 @@ test('CartDrawer renders as a compact floating bottom box with Continue, Preview
   assert.match(html, /معاينة السلة/);
   assert.match(html, /استمرار/);
   assert.doesNotMatch(html, /bg-black\/75/);
+});
+
+test('free_shipping_enabled flag controls server shipping and CartDrawer free shipping bar', () => {
+  const pricing = compile('server/pricing.ts', {
+    '../src/data/governorates.js': governorates,
+    '../src/utils/deliveryAddress.js': address,
+    '../src/utils/deposit.js': compile('src/utils/deposit.ts', { '../data/governorates': governorates })
+  });
+
+  // When enabled (default), subtotal >= 2500 gets 0 shipping
+  assert.equal(
+    pricing.calculateServerShippingFee({
+      subtotal: 3000,
+      governorate: 'الدقهلية',
+      city: 'المنصورة',
+      settings: { free_shipping_enabled: true, free_shipping_threshold: 2500, shipping_fee_default: 45 }
+    }),
+    0
+  );
+
+  // When disabled, threshold does not trigger free shipping
+  const paidFee = pricing.calculateServerShippingFee({
+    subtotal: 3000,
+    governorate: 'الدقهلية',
+    city: 'المنصورة',
+    settings: { free_shipping_enabled: false, free_shipping_threshold: 2500, shipping_fee_default: 45 }
+  });
+  assert.ok(paidFee > 0);
+
+  const iconsMod = new Proxy({}, { get: (_, name) => name === '__esModule' ? true : () => React.createElement('svg') });
+  const sampleItem = {
+    product: { id: 'p-fs', name_ar: 'شاحن', name_en: 'Charger', price: 300, stock: 3, images: ['/product-placeholder.svg'] },
+    quantity: 1
+  };
+  const { CartDrawer } = compile('src/components/CartDrawer.tsx', {
+    'lucide-react': iconsMod,
+    '../context/StoreContext': {
+      useStore: () => ({
+        cart: [sampleItem],
+        isCartOpen: true,
+        setIsCartOpen: () => {},
+        removeFromCart: () => {},
+        updateCartQuantity: () => {},
+        cartSubtotal: 300,
+        clearCart: () => {},
+        navigate: () => {},
+        currentTab: 'catalog',
+        settings: { free_shipping_enabled: false, free_shipping_threshold: 2500, shipping_fee_default: 35 }
+      })
+    },
+    '../context/LanguageContext': {
+      useLanguage: () => ({ t: (k) => k, language: 'ar', formatPrice: (v) => `${v} ج.م`, isRTL: true })
+    },
+    './DetailsDialog': { InfoButton: ({ children }) => React.createElement('span', null, children) },
+    '../utils/detailModels': { productDetail: () => ({ title: 'x', description: 'y' }) },
+    '../utils/imageUrl': { getOptimizedImageUrl: (u) => u, getImageFallbackUrl: () => '/product-placeholder.svg' },
+    './ProductWatermark': { ProductWatermark: () => null }
+  });
+
+  const html = renderToString(React.createElement(CartDrawer));
+  assert.doesNotMatch(html, /للحصول على شحن مجاني/);
+});
+
+test('Loyalty points helpers compute proportional order points, expiry dates, and redemption caps safely', async () => {
+  assert.equal(pointsLib.calculateOrderEarnedPoints(550, { points_settings: { enabled: true, points_per_100_egp: 10, min_order_amount_for_points: 200 } }), 55);
+  assert.equal(pointsLib.calculateOrderEarnedPoints(150, { points_settings: { enabled: true, points_per_100_egp: 10, min_order_amount_for_points: 200 } }), 0);
+  assert.equal(pointsLib.calculateOrderEarnedPoints(1000, { points_settings: { enabled: false, points_per_100_egp: 10 } }), 0);
+
+  assert.equal(pointsLib.computeExpiryDate(0), null);
+  assert.ok(typeof pointsLib.computeExpiryDate(6) === 'string');
+
+  const okRedeem = pointsLib.calculateServerPointsRedemption({
+    activeBalance: 500,
+    subtotalAfterCoupon: 400,
+    requestedPoints: 300,
+    settings: { points_settings: { enabled: true, egp_per_point: 1, min_redeem_points: 20, max_redeem_percent_of_order: 50 } }
+  });
+  assert.equal(okRedeem.pointsUsed, 200);
+  assert.equal(okRedeem.discountEgp, 200);
+
+  const disabledRedeem = pointsLib.calculateServerPointsRedemption({
+    activeBalance: 500,
+    subtotalAfterCoupon: 400,
+    requestedPoints: 50,
+    settings: { points_settings: { enabled: false } }
+  });
+  assert.ok(disabledRedeem.error);
+
+  const inserted = [];
+  const mockSql = Object.assign(
+    async (strings, ...params) => {
+      const q = strings.join('?');
+      if (/INSERT INTO loyalty_points_ledger/i.test(q)) {
+        inserted.push({ q, params });
+        return [{ id: params[0], points: params[2], source: params[4], expires_at: params[7] }];
+      }
+      return [];
+    },
+    { query: async () => [] }
+  );
+
+  const welcomed = await pointsLib.grantWelcomeBonusPoints(mockSql, 'usr-new-1', {
+    points_settings: { enabled: true, welcome_bonus_points: 75, expiry_months: 4 }
+  });
+  assert.equal(welcomed.points, 75);
+  assert.equal(welcomed.source, 'welcome_bonus');
+  assert.ok(welcomed.expires_at);
+
+  const disabledWelcome = await pointsLib.grantWelcomeBonusPoints(mockSql, 'usr-new-2', {
+    points_settings: { enabled: false, welcome_bonus_points: 75 }
+  });
+  assert.equal(disabledWelcome, null);
+});
+
+test('api/store enforces points ACL, redeems/earns/reverses points on orders, and awards points on approved reviews', async () => {
+  const ledgerWrites = [];
+  const ledgerUpdates = [];
+  let currentSettings = {
+    store_name_ar: 'جو ستور',
+    points_settings: {
+      enabled: true,
+      welcome_bonus_points: 50,
+      welcome_discount_code: 'WELCOME50',
+      points_per_100_egp: 10,
+      min_order_amount_for_points: 0,
+      review_bonus_points: 25,
+      award_review_on_approval: true,
+      expiry_months: 6,
+      egp_per_point: 1,
+      min_redeem_points: 20,
+      max_redeem_percent_of_order: 50,
+      award_order_on: 'order_placed'
+    }
+  };
+
+  const { execute } = compile('api/store.ts', {
+    '../server/store.js': { neonDb: {}, mapRowToOrder: r => r, logAudit: async () => {} },
+    '../server/whatsappCrm.js': whatsappCrm,
+    '../server/paymentGateway.js': paymentGateway,
+    '../server/monitoring.js': monMock,
+    '../server/pricing.js': { sanitizeUploadedImage: x => x, calculateServerShippingFee: () => 35, validateAndComputeCouponDiscount: () => ({ discount: 0 }) },
+    '../server/rateLimit.js': { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../lib/points.js': pointsLib,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': { saveOrder: async () => true, cancelOrder: async () => true },
+    '../lib/totp.js': totp,
+    '../lib/session.js': { database: () => ({}), currentUser: () => null, passwordMatches, passwordHash, pendingSecondFactor: async () => null, issueSession: async () => {} }
+  });
+
+  const sql = Object.assign(
+    async (strings, ...params) => {
+      const q = strings.join('?');
+      if (/COALESCE\(SUM\(CASE WHEN remaining_points/i.test(q)) {
+        return [{ active_balance: 100, total_earned: 100, total_redeemed: 0, expired_points: 0 }];
+      }
+      if (/SELECT id, remaining_points[\s\S]*FROM loyalty_points_ledger/i.test(q)) {
+        return [{ id: 'pts-batch-1', remaining_points: 100 }];
+      }
+      if (/UPDATE loyalty_points_ledger/i.test(q)) {
+        ledgerUpdates.push(params);
+        return [{ id: params[1] || 'pts-batch-1' }];
+      }
+      if (/INSERT INTO loyalty_points_ledger/i.test(q)) {
+        ledgerWrites.push({ q, params });
+        return [{ id: params[0], points: params[2], source: params[4] }];
+      }
+      if (/FROM orders/i.test(q)) {
+        return [{ order_number: 'JOE-99001', customer_email: 'c@example.com', status: 'pending' }];
+      }
+      if (/FROM loyalty_points_ledger[\s\S]*WHERE source = 'order_redeem'/i.test(q)) {
+        return [{ user_id: 'usr-cust-1', points: -50 }];
+      }
+      if (/FROM loyalty_points_ledger[\s\S]*WHERE source = 'order_reward'/i.test(q)) {
+        return [{ id: 'pts-rew-1', user_id: 'usr-cust-1', points: 35, remaining_points: 35 }];
+      }
+      if (/FROM product_reviews/i.test(q)) {
+        return [{ id: 'rev-1', user_id: 'usr-cust-1', product_name_ar: 'شاحن أصلي' }];
+      }
+      return [];
+    },
+    { query: async () => [] }
+  );
+
+  const storeMock = {
+    getStoreSettings: async () => currentSettings,
+    updateStoreSettings: async (next) => { currentSettings = next; return { success: true }; },
+    updateProductReviewStatus: async () => ({ success: true })
+  };
+
+  // Unauthorized / other-section staff must get 403 on points admin APIs
+  const customerUser = { id: 'usr-cust-1', email: 'c@example.com', name: 'عميل', role: 'customer', admin_permissions: [] };
+  const wrongAdmin = { id: 'adm-orders', email: 'o@example.com', name: 'أدمن طلبات', role: 'customer', admin_permissions: ['orders'] };
+  const pointsAdmin = { id: 'adm-pts', email: 'p@example.com', name: 'مدير النقاط', role: 'customer', admin_permissions: ['points'] };
+
+  await assert.rejects(execute({}, { setHeader() {} }, { method: 'getAdminPointsOverview', args: [] }, { user: customerUser, sql, store: storeMock }), e => e.status === 403);
+  await assert.rejects(execute({}, { setHeader() {} }, { method: 'savePointsSettings', args: [{ enabled: false }] }, { user: wrongAdmin, sql, store: storeMock }), e => e.status === 403);
+
+  // Points admin can update points settings & open overview
+  const savedPts = await execute({}, { setHeader() {} }, { method: 'savePointsSettings', args: [{ ...currentSettings.points_settings, expiry_months: 9 }] }, { user: pointsAdmin, sql, store: storeMock });
+  assert.equal(savedPts.success, true);
+  assert.equal(currentSettings.points_settings.expiry_months, 9);
+
+  // Authenticated customer redeems 50 pts on 400 EGP order -> 50 EGP discount, total = 400 - 50 + 35 = 385, earns 35 pts
+  const validOrder = {
+    id: 'ord-pts-1',
+    order_number: 'JOE-99001',
+    customer_name: 'عميل نقاط',
+    customer_phone: '01012345678',
+    governorate: 'الدقهلية',
+    city: 'المنصورة',
+    address_details: 'شارع الجمهورية',
+    items: [{ product: { id: 'p1', name_ar: 'شاحن', price: 400 }, quantity: 1 }],
+    subtotal: 400,
+    shipping_fee: 35,
+    discount: 0,
+    use_points: true,
+    points_redeemed: 50,
+    points_discount: 50,
+    total: 385,
+    payment_method: 'instapay'
+  };
+
+  // Tampering points discount fails with 400
+  await assert.rejects(
+    execute({}, { setHeader() {} }, { method: 'createOrder', args: [{ ...validOrder, points_discount: 999, total: 1 }] }, { user: customerUser, sql, store: storeMock }),
+    e => e.status === 400
+  );
+
+  const ordRes = await execute({}, { setHeader() {} }, { method: 'createOrder', args: [validOrder] }, { user: customerUser, sql, store: storeMock });
+  assert.equal(ordRes.success, true);
+  assert.equal(ordRes.points_redeemed, 50);
+  assert.equal(ordRes.points_discount, 50);
+  assert.equal(ordRes.points_earned, 35);
+  assert.ok(ledgerWrites.some(w => w.q.includes("'order_redeem'")));
+
+  // Approving a product review awards review bonus points
+  await execute({}, { setHeader() {} }, { method: 'updateProductReviewStatus', args: ['rev-1', 'approved'] }, { user: { id: 'adm-full', name: 'المدير', role: 'admin', email: access.OWNER_EMAIL, admin_permissions: [] }, sql, store: storeMock });
+  assert.ok(ledgerWrites.some(w => w.params.includes('review_bonus') && w.params.includes('review:rev-1')));
+
+  // Cancelling the order restores redeemed points and reverses earned reward
+  await execute({}, { setHeader() {} }, { method: 'cancelOrder', args: ['ord-pts-1', 'إلغاء'] }, { user: customerUser, sql, store: storeMock });
+  assert.ok(ledgerWrites.some(w => w.params.includes('refund_restore')));
+  assert.ok(ledgerWrites.some(w => w.q.includes("'order_cancel_reversal'")));
+});
+
+test('Home displays top points banner when enabled and hides it when disabled; PointsPage and PointsPanel render cleanly', () => {
+  const iconsMod = new Proxy({}, { get: (_, name) => name === '__esModule' ? true : () => React.createElement('svg') });
+  const renderHomeWithPoints = (enabled) => {
+    const { Home } = compile('src/pages/Home.tsx', {
+      'lucide-react': iconsMod,
+      '../context/StoreContext': {
+        useStore: () => ({
+          products: [],
+          isCatalogLoading: false,
+          navigate: () => {},
+          selectedCategory: 'all',
+          setSelectedCategory: () => {},
+          settings: {
+            free_shipping_enabled: true,
+            free_shipping_threshold: 2500,
+            shipping_fee_default: 35,
+            hero_slides: [],
+            home_banner_order: [],
+            points_settings: { enabled, welcome_bonus_points: 50, welcome_discount_code: 'WELCOME50', points_per_100_egp: 5, review_bonus_points: 20 }
+          },
+          recentlyViewedIds: [],
+          wishlist: [],
+          toggleWishlist: () => {},
+          addToCart: () => {},
+          themeMode: 'light'
+        })
+      },
+      '../context/LanguageContext': { useLanguage: () => ({ language: 'ar', t: k => k, formatPrice: v => `${v} ج.م`, isRTL: true }) },
+      '../components/ProductCard': { ProductCard: () => null },
+      '../components/Skeletons': { ProductGridSkeleton: () => null },
+      '../components/ProductWatermark': { ProductWatermark: () => null },
+      '../components/InfiniteCarouselMarquee': { InfiniteCarouselMarquee: ({ children }) => React.createElement('div', null, children) },
+      '../services/neonDb': { neonDb: {} },
+      '../components/motion/SpotlightCard': { SpotlightCard: ({ children }) => React.createElement('div', null, children) },
+      '../components/motion/AnimateStorefront': { AnimateStorefront: ({ children }) => React.createElement('div', null, children) },
+      '../components/DetailsDialog': { useDetails: () => ({ openDetails: () => {} }) },
+      '../utils/browserStorage': { readStoredArray: () => [], writeStoredJson: () => true },
+      '../utils/imageUrl': { getOptimizedImageUrl: u => u, getImageFallbackUrl: () => '/product-placeholder.svg' },
+      '../utils/productSorting': { sortCatalogProducts: arr => arr },
+      '../utils/categories': { CHARGING_SUBSECTIONS: [], STORE_CATEGORIES: [], countProductsInCategory: () => 0, productMatchesCategory: () => true }
+    });
+    return renderToString(React.createElement(Home));
+  };
+
+  const homeEnabled = renderHomeWithPoints(true);
+  assert.match(homeEnabled, /data-testid="home-points-banner"/);
+  assert.match(homeEnabled, /WELCOME50/);
+
+  const homeDisabled = renderHomeWithPoints(false);
+  assert.doesNotMatch(homeDisabled, /data-testid="home-points-banner"/);
+
+  const renderPointsPage = (enabled) => {
+    const { PointsPage } = compile('src/pages/PointsPage.tsx', {
+      'lucide-react': iconsMod,
+      '../context/StoreContext': {
+        useStore: () => ({
+          settings: { points_settings: { enabled, welcome_bonus_points: 50, welcome_discount_code: 'WELCOME50', points_per_100_egp: 5, review_bonus_points: 20, expiry_months: 6, egp_per_point: 1, min_redeem_points: 20, max_redeem_percent_of_order: 50 } },
+          navigate: () => {}
+        })
+      },
+      '../context/AuthContext': { useAuth: () => ({ user: null, openAuthModal: () => {} }) },
+      '../context/LanguageContext': { useLanguage: () => ({ language: 'ar', formatPrice: v => `${v} ج.م` }) },
+      '../services/neonDb': { neonDb: { getMyPoints: async () => null } }
+    });
+    return renderToString(React.createElement(PointsPage));
+  };
+  assert.match(renderPointsPage(true), /data-testid="customer-points-page"/);
+  assert.match(renderPointsPage(false), /data-testid="points-page-disabled"/);
+
+  const { PointsPanel } = compile('src/pages/admin/PointsPanel.tsx', {
+    'lucide-react': iconsMod,
+    '../../context/StoreContext': {
+      useStore: () => ({
+        settings: { coupons: [], points_settings: { enabled: true, welcome_bonus_points: 50, expiry_months: 6 } },
+        syncLocalSettings: () => {}
+      })
+    },
+    '../../context/LanguageContext': {
+      useLanguage: () => ({ formatPrice: v => `${v} ج.م` })
+    },
+    '../../services/neonDb': { neonDb: { getAdminPointsOverview: async () => null, savePointsSettings: async () => ({ success: true }), adminAdjustUserPoints: async () => ({ success: true }) } }
+  });
+  const panelHtml = renderToString(React.createElement(PointsPanel));
+  assert.match(panelHtml, /data-testid="admin-points-panel"/);
+  assert.match(panelHtml, /data-testid="toggle-points-system-btn"/);
+  assert.match(panelHtml, /data-testid="save-points-settings-btn"/);
 });

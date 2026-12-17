@@ -391,6 +391,9 @@ export const Profile: React.FC = () => {
           <nav aria-label="إعدادات الحساب" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-1">{([
             ['personal','الملف الشخصي',UserIcon], ['addresses','العناوين',MapPin], ['preferences','اللغة والتفضيلات',Sparkles], ['security','الأمان',Lock], ['danger','إدارة الحساب',AlertTriangle], ['orders','سجل المشتريات',ShoppingBag], ['payments','مدفوعاتي',FileText], ['warranties','الضمانات',ShieldCheck]
           ] as const).map(([key,title,Icon]) => <button key={key} onClick={() => setActiveTab(key)} aria-current={activeTab === key ? 'page' : undefined} className={`flex items-center gap-3 p-3 rounded-xl text-sm text-start ${activeTab === key ? 'bg-amber-50 text-amber-900 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}><Icon className="w-4 h-4 shrink-0" />{title}</button>)}</nav>
+          {settings.points_settings?.enabled !== false && (
+            <button onClick={() => navigate('points')} className="block px-3 py-3 text-sm font-bold text-amber-700">نقاطي ومكافآتي</button>
+          )}
           <button onClick={() => navigate('wishlist',undefined,{category:'all',search:''})} className="block px-3 py-3 text-sm text-slate-700">المفضلة</button><button onClick={() => navigate('recent',undefined,{category:'all',search:''})} className="block px-3 py-3 text-sm text-slate-700">شاهدتها مؤخرًا</button><button onClick={() => navigate('finder')} className="block px-3 py-3 text-sm text-slate-700">اختياراتي ومساعد الشراء</button>
         </aside>
         <div className="min-w-0 space-y-5">

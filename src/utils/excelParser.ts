@@ -9,6 +9,20 @@ export interface ParsedProductResult {
   totalRows: number;
 }
 
+function sanitizeImportedImageUrl(raw: string): string | undefined {
+  const s = String(raw || '').trim();
+  if (!s || /[\u0000-\u001f\u007f]/.test(s)) return undefined;
+  if (/^data:/i.test(s)) {
+    return /^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=\s]+$/i.test(s) ? s : undefined;
+  }
+  if (s.startsWith('/') && !s.startsWith('//')) return s;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
+  } catch {}
+  return undefined;
+}
+
 function toCell(v: string | number | undefined | null): CellObject {
   if (typeof v === 'number' && Number.isFinite(v)) return { type: Number, value: v };
   return { type: String, value: v == null ? '' : String(v) };
@@ -221,13 +235,20 @@ export const parseExcelFile = async (file: File): Promise<ParsedProductResult> =
       const storage = String(getVal('storage', 'المساحة', 'الذاكرة') || '').trim();
       const color_ar = String(getVal('color_ar', 'اللون بالعربي', 'اللون') || '').trim();
       const color_en = String(getVal('color_en', 'اللون بالإنجليزي') || color_ar).trim();
-      const warranty_months = Number(getVal('warranty_months', 'شهور الضمان', 'الضمان')) || 12;
+      const rawWarranty = getVal('warranty_months', 'شهور الضمان', 'الضمان');
+      const parsedWarranty = Number(rawWarranty);
+      const warranty_months = Number.isFinite(parsedWarranty) && parsedWarranty > 0
+        ? Math.floor(parsedWarranty)
+        : 0;
       const barcode = String(getVal('باركود', 'كود الصنف 1', 'رقم الصنف', 'barcode', 'sku') || '').trim();
 
       const rawImages = String(getVal('images', 'الصور', 'روابط الصور') || '').trim();
-      const images = rawImages ? rawImages.split(',').map(s => s.trim()).filter(Boolean) : ['/product-placeholder.svg'];
+      const parsedImages = rawImages
+        ? rawImages.split(',').map(sanitizeImportedImageUrl).filter((u): u is string => Boolean(u))
+        : [];
+      const images = parsedImages.length ? parsedImages : ['/product-placeholder.svg'];
 
-      const description_ar = String(getVal('description_ar', 'الوصف بالعربي', 'الوصف') || `${name_ar} متوفر الآن لدى متجر جو ستور بأفضل سعر وضمان معتمد`).trim();
+      const description_ar = String(getVal('description_ar', 'الوصف بالعربي', 'الوصف') || `${name_ar} متوفر الآن لدى متجر جو ستور بأفضل سعر`).trim();
       const description_en = String(getVal('description_en', 'الوصف بالإنجليزي') || `${name_en} available now at JOE Store`).trim();
 
       if (!name_ar) {
@@ -268,7 +289,7 @@ export const parseExcelFile = async (file: File): Promise<ParsedProductResult> =
           'الحالة': condition === 'brand_new' ? 'جديد متبرشم' : condition === 'mint' ? 'كسر زيرو' : 'استعمال ممتاز',
           ...(storage ? { 'المساحة': storage } : {}),
           ...(battery_health ? { 'صحة البطارية': `${battery_health}%` } : {}),
-          'الضمان': `${warranty_months} شهور من متجر جو ستور`
+          ...(warranty_months > 0 ? { 'الضمان': `${warranty_months} شهور من متجر جو ستور` } : {})
         },
         warranty_months,
         rating: 0,

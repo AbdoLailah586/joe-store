@@ -143,7 +143,9 @@ export function buildProductJsonLd(origin: string, product: Product, settings: P
     '@type': 'Product',
     name: product.name_ar,
     alternateName: product.name_en || undefined,
-    description: product.description_ar || `${product.name_ar} متوفر بضمان رسمي لدى متجر جو ستور بالمنصورة.`,
+    description: product.description_ar || (product.warranty_months > 0
+      ? `${product.name_ar} متوفر بضمان ${product.warranty_months} شهر لدى متجر جو ستور بالمنصورة.`
+      : `${product.name_ar} متوفر لدى متجر جو ستور بالمنصورة.`),
     sku: product.sku || product.id,
     image: imgs,
     brand: {

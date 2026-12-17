@@ -104,7 +104,7 @@ export function inventoryCsv(rows: Product[], columns: string[]) {
   const { values } = reportSheetData(rows, columns);
   const escape = (value: string | number) => {
     let text = String(value);
-    if (typeof value === 'string' && /^[\s\uFEFF]*[=+\-@]/.test(text)) text = "'" + text;
+    if (typeof value === 'string' && /^[\s\uFEFF\xA0]*[=+\-@\t\r]/.test(text)) text = "'" + text;
     return '"' + text.replace(/"/g, '""') + '"';
   };
   return '\uFEFF' + values.map(row => row.map(escape).join(',')).join('\r\n');

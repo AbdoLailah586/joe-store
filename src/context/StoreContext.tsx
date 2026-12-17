@@ -30,6 +30,11 @@ import {
   isStoredProduct, isStoredCartItem, isStoredOrder
 } from '../utils/browserStorage';
 import { normalizeProductImages } from '../utils/imageUrl';
+import {
+  BulkProductPatch,
+  applyBulkPatchToProduct,
+  validateBulkProductPatch
+} from '../utils/bulkProductUpdate';
 import { getOrCaptureVisitorAttribution } from '../utils/visitorAttribution';
 import { clearStoreThemePreview, getStoreThemeMeta, normalizeStoreTheme, resolveEffectiveStoreTheme } from '../utils/storeThemes';
 import {
@@ -102,6 +107,7 @@ export type AppTab =
   | 'order-success'
   | 'track-order'
   | 'profile'
+  | 'points'
   | 'admin'
   | 'terms' | 'privacy' | 'refund' | 'shipping'
   | 'wishlist' | 'deals' | 'recent' | 'brands' | 'finder' | 'help' | 'contact' | 'bundles';
@@ -118,6 +124,10 @@ interface StoreContextType {
   addProduct: (product: Partial<Product>) => Promise<boolean>;
   bulkAddProducts: (newProducts: Partial<Product>[]) => void;
   updateProduct: (id: string, updated: Partial<Product>) => Promise<boolean>;
+  bulkUpdateProducts: (
+    productIds: string[],
+    patch: BulkProductPatch
+  ) => Promise<{ success: boolean; updatedCount?: number; error?: string }>;
   deleteProduct: (id: string) => Promise<boolean>;
   duplicateProduct: (id: string) => void;
   toggleProductVisibility: (id: string, isActive: boolean) => Promise<boolean>;
@@ -172,6 +182,7 @@ interface StoreContextType {
   // Settings & WhatsApp
   settings: StoreSettings;
   updateSettings: (newSettings: Partial<StoreSettings>) => Promise<boolean>;
+  syncLocalSettings: (patch: Partial<StoreSettings>) => void;
   themeMode: 'light' | 'dark';
   toggleThemeMode: () => void;
   whatsappLogs: WhatsAppNotification[];
@@ -245,6 +256,7 @@ export const parseRouteFromLocation = (customUrl?: string): ParsedRoute => {
   if (pathname === '/order-success') return { tab: 'order-success' };
   if (pathname === '/track-order' || pathname === '/tracking') return { tab: 'track-order' };
   if (pathname === '/profile' || pathname === '/account') return { tab: 'profile' };
+  if (pathname === '/points' || pathname === '/rewards') return { tab: 'points' };
   if (pathname === '/admin') return { tab: 'admin' };
   if (pathname === '/cart') return { tab: 'cart' };
 
@@ -519,6 +531,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => { active = false; };
   }, []);
 
+  const syncLocalSettings = (patch: Partial<StoreSettings>) => {
+    const current = settingsRef.current || settings;
+    const nextUpdated: StoreSettings = { ...current, ...patch };
+    settingsRef.current = nextUpdated;
+    setSettings(nextUpdated);
+    writeStoredJson('joe_store_settings', nextUpdated);
+  };
+
   const updateSettings = async (newSettings: Partial<StoreSettings>): Promise<boolean> => {
     // Compute merged settings synchronously from settingsRef because React 18+ batches
     // setSettings(prev => ...) callbacks and defers running them until render.
@@ -770,6 +790,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       deals: [`العروض والخصومات | ${storeName}`, 'أقوى عروض وتخفيضات جو ستور على الهواتف والإكسسوارات الأصلية.'],
       finder: [`دليل اختيار الجراب والإسكرينة | ${storeName}`, 'اعثر على الكفر والإسكرينة المناسبة لموبايلك في ثوانٍ في جو ستور.'],
       'track-order': [`تتبع طلبك | ${storeName}`, 'تابع حالة شحنتك وطلبك لحظة بلحظة من جو ستور.'],
+      points: [`النقاط والمكافآت | ${storeName}`, 'اجمع نقاط مع كل طلب وتقييم وحوّلها لخصومات فورية في متجر جو ستور.'],
       checkout: [`إتمام الطلب | ${storeName}`, 'أكمل طلبك مع تحديد موقعك بدقة والدفع عند الاستلام أو أونلاين بأمان.'],
       terms: [`الشروط والأحكام | ${storeName}`, 'الشروط والأحكام المنظمة للتسوق والاستخدام في متجر جو ستور.'],
       privacy: [`سياسة الخصوصية | ${storeName}`, 'كيف نحمي بياناتك وموقع التوصيل وسرية معاملاتك في جو ستور.'],
@@ -924,6 +945,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       targetPath = '/track-order';
     } else if (tab === 'profile') {
       targetPath = options?.section ? `/profile?tab=${encodeURIComponent(options.section)}` : '/profile';
+    } else if (tab === 'points') {
+      targetPath = '/points';
     } else if (tab === 'admin') {
       targetPath = '/admin';
     } else if (tab === 'terms') {
@@ -1197,6 +1220,57 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const bulkUpdateProducts = async (
+    productIds: string[],
+    patch: BulkProductPatch
+  ): Promise<{ success: boolean; updatedCount?: number; error?: string }> => {
+    if (!accountSections.includes('products')) {
+      return { success: false, error: 'ليس لديك صلاحية تعديل المنتجات.' };
+    }
+    const cleanIds = Array.from(new Set(productIds.map(id => String(id || '').trim()).filter(Boolean)));
+    if (cleanIds.length === 0) {
+      return { success: false, error: 'اختر منتجًا واحدًا على الأقل.' };
+    }
+    const check = validateBulkProductPatch(patch);
+    if (!check.valid || !('patch' in check)) {
+      return { success: false, error: 'error' in check ? check.error : 'بيانات التعديل الجماعي غير صالحة.' };
+    }
+
+    const idSet = new Set(cleanIds);
+    const previousSnapshots = new Map<string, Product>();
+    products.forEach(p => {
+      if (idSet.has(p.id)) previousSnapshots.set(p.id, p);
+    });
+
+    productCacheDirty.current = true;
+    cleanIds.forEach(id => locallyEditedIds.current.add(id));
+    setProducts(prev =>
+      prev.map(p => (idSet.has(p.id) ? applyBulkPatchToProduct(p, check.patch) : p))
+    );
+
+    try {
+      const res = await neonDb.bulkUpdateProducts(cleanIds, check.patch);
+      if (!res?.success) {
+        setProducts(prev => prev.map(p => previousSnapshots.get(p.id) ?? p));
+        cleanIds.forEach(id => locallyEditedIds.current.delete(id));
+        return {
+          success: false,
+          error: res?.error || 'تعذر تنفيذ التعديل الجماعي في قاعدة البيانات.'
+        };
+      }
+      cleanIds.forEach(id => locallyEditedIds.current.delete(id));
+      if (locallyEditedIds.current.size === 0) removeStorage('joe_store_products');
+      return { success: true, updatedCount: res.updatedCount ?? cleanIds.length };
+    } catch (err: any) {
+      setProducts(prev => prev.map(p => previousSnapshots.get(p.id) ?? p));
+      cleanIds.forEach(id => locallyEditedIds.current.delete(id));
+      return {
+        success: false,
+        error: err?.message || 'حدث خطأ أثناء الاتصال بالخادم.'
+      };
+    }
+  };
+
   const toggleProductVisibility = async (id: string, isActive: boolean): Promise<boolean> => {
     const previous = products.find(p => p.id === id);
     productCacheDirty.current = true;
@@ -1411,6 +1485,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (persisted.invoice_number) newOrder.invoice_number = persisted.invoice_number;
       if (Number.isFinite(persisted.subtotal)) newOrder.subtotal = persisted.subtotal;
       if (Number.isFinite(persisted.discount)) newOrder.discount = persisted.discount;
+      if (Number.isFinite(persisted.points_redeemed)) newOrder.points_redeemed = persisted.points_redeemed;
+      if (Number.isFinite(persisted.points_discount)) newOrder.points_discount = persisted.points_discount;
+      if (Number.isFinite(persisted.points_earned)) newOrder.points_earned = persisted.points_earned;
       if (Number.isFinite(persisted.shipping_fee)) newOrder.shipping_fee = persisted.shipping_fee;
       if (Number.isFinite(persisted.total)) newOrder.total = persisted.total;
       if (persisted.payment_scope) newOrder.payment_scope = persisted.payment_scope;
@@ -1595,6 +1672,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addProduct,
     bulkAddProducts,
     updateProduct,
+    bulkUpdateProducts,
     deleteProduct,
     duplicateProduct,
     toggleProductVisibility,
@@ -1637,6 +1715,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSelectedCategory,
     settings,
     updateSettings,
+    syncLocalSettings,
     themeMode,
     toggleThemeMode,
     whatsappLogs,

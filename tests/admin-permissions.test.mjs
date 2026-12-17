@@ -29,7 +29,7 @@ test('section grants never imply full admin or unrelated tools, and malformed va
  assert.equal(access.isFullAdmin(limited),false);assert.equal(access.canAccessSection(limited,'users'),false);
  assert.equal(access.canAccessSection({...limited,admin_permissions:['tools']},'covers'),false);
  assert.deepEqual(access.normalizePermissions(['covers','covers','__proto__','unknown']),['covers']);
-  assert.deepEqual(access.normalizePermissions('*'),[]);assert.equal(access.permittedSections(admin).length,23);
+  assert.deepEqual(access.normalizePermissions('*'),[]);assert.equal(access.permittedSections(admin).length,24);
  assert.deepEqual(access.permittedSections(null),[]);
 });
 test('guests section permission controls guest visitor insights and protects deletion',async()=>{

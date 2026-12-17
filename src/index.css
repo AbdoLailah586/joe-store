@@ -81,3 +81,64 @@
     0 4px 12px rgba(180, 83, 9, 0.2),
     inset 0 1px 0 rgba(255, 255, 255, 1);
 }
+
+/* Animated Payment Methods Strip (Visa, Mastercard, E-Wallet, InstaPay) */
+@keyframes joePaySwayA {
+  0% { transform: translate3d(-2.5px, 0px, 0); }
+  50% { transform: translate3d(2.5px, -2px, 0); }
+  100% { transform: translate3d(-2.5px, 1px, 0); }
+}
+
+@keyframes joePaySwayB {
+  0% { transform: translate3d(2.5px, 1px, 0); }
+  50% { transform: translate3d(-2.5px, -2px, 0); }
+  100% { transform: translate3d(2.5px, 0px, 0); }
+}
+
+@keyframes joePaySpotlight {
+  0%, 100% {
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+    border-color: rgba(226, 232, 240, 0.95);
+  }
+  22% {
+    box-shadow: 0 6px 16px -4px rgba(245, 158, 11, 0.34), 0 0 0 1px rgba(245, 158, 11, 0.45);
+    border-color: rgba(245, 158, 11, 0.75);
+  }
+  45% {
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+    border-color: rgba(226, 232, 240, 0.95);
+  }
+}
+
+@keyframes joePayShimmerSweep {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(260%) skewX(-18deg); }
+}
+
+@keyframes joePayShuttle {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(220%); }
+}
+
+.joe-pay-badge-a {
+  animation: joePaySwayA 3.6s ease-in-out infinite alternate, joePaySpotlight 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.joe-pay-badge-b {
+  animation: joePaySwayB 3.6s ease-in-out infinite alternate, joePaySpotlight 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.joe-pay-group:hover .joe-pay-badge-a,
+.joe-pay-group:hover .joe-pay-badge-b {
+  animation-play-state: paused;
+}
+
+.joe-pay-sheen {
+  animation: joePayShimmerSweep 3.8s ease-in-out infinite;
+}
+
+.joe-pay-shuttle {
+  animation: joePayShuttle 2.8s ease-in-out infinite alternate;
+}
