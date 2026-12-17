@@ -115,11 +115,6 @@
   100% { transform: translateX(260%) skewX(-18deg); }
 }
 
-@keyframes joePayShuttle {
-  0% { transform: translateX(0%); }
-  100% { transform: translateX(220%); }
-}
-
 .joe-pay-badge-a {
   animation: joePaySwayA 3.6s ease-in-out infinite alternate, joePaySpotlight 4.8s ease-in-out infinite;
   will-change: transform;
@@ -137,8 +132,4 @@
 
 .joe-pay-sheen {
   animation: joePayShimmerSweep 3.8s ease-in-out infinite;
-}
-
-.joe-pay-shuttle {
-  animation: joePayShuttle 2.8s ease-in-out infinite alternate;
 }

@@ -47,53 +47,43 @@ const MastercardLogo: React.FC = () => (
 );
 
 const EWalletLogo: React.FC = () => (
-  <svg
-    viewBox="0 0 48 30"
-    className="w-9 h-6 flex-shrink-0 rounded-md shadow-xs"
-    aria-hidden="true"
-  >
-    <defs>
-      <linearGradient id="joeWalletGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stopColor="#E11D48" />
-        <stop offset="55%" stopColor="#F97316" />
-        <stop offset="100%" stopColor="#10B981" />
-      </linearGradient>
-    </defs>
-    <rect width="48" height="30" rx="6" fill="url(#joeWalletGrad)" />
-    <rect x="11" y="7" width="24" height="16" rx="3.5" fill="#FFFFFF" fillOpacity="0.96" />
-    <path
-      d="M27 12h9v6h-9a3 3 0 0 1 0-6z"
-      fill="#0F172A"
+  <span className="w-12 h-6 flex-shrink-0 rounded-md bg-white border border-slate-200/80 shadow-xs px-1 py-0.5 flex items-center justify-center overflow-hidden">
+    <img
+      src="/logos/vodafone-cash.webp"
+      alt=""
+      aria-hidden="true"
+      width={48}
+      height={24}
+      loading="eager"
+      decoding="async"
+      onError={(e) => {
+        if (!e.currentTarget.src.endsWith('/logos/vodafone-cash.png')) {
+          e.currentTarget.src = '/logos/vodafone-cash.png';
+        }
+      }}
+      className="w-full h-full object-contain"
     />
-    <circle cx="29.8" cy="15" r="1.4" fill="#FBBF24" />
-    <path d="M14.5 11.5h7M14.5 15h5" stroke="#E11D48" strokeWidth="1.8" strokeLinecap="round" />
-  </svg>
+  </span>
 );
 
 const InstaPayLogo: React.FC = () => (
-  <svg
-    viewBox="0 0 48 30"
-    className="w-9 h-6 flex-shrink-0 rounded-md shadow-xs"
-    aria-hidden="true"
-  >
-    <defs>
-      <linearGradient id="joeInstaGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stopColor="#4C1D95" />
-        <stop offset="60%" stopColor="#9333EA" />
-        <stop offset="100%" stopColor="#F97316" />
-      </linearGradient>
-    </defs>
-    <rect width="48" height="30" rx="6" fill="url(#joeInstaGrad)" />
-    <path
-      d="M15 9l6 6-6 6M22 9l6 6-6 6"
-      fill="none"
-      stroke="#FFFFFF"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+  <span className="w-10 h-6 flex-shrink-0 rounded-md bg-white border border-slate-200/80 shadow-xs px-1 py-0.5 flex items-center justify-center overflow-hidden">
+    <img
+      src="/logos/instapay.webp"
+      alt=""
+      aria-hidden="true"
+      width={40}
+      height={24}
+      loading="eager"
+      decoding="async"
+      onError={(e) => {
+        if (!e.currentTarget.src.endsWith('/logos/instapay.png')) {
+          e.currentTarget.src = '/logos/instapay.png';
+        }
+      }}
+      className="w-full h-full object-contain"
     />
-    <circle cx="34" cy="15" r="3.2" fill="#38BDF8" />
-  </svg>
+  </span>
 );
 
 export const PaymentMethodsStrip: React.FC<PaymentMethodsStripProps> = ({
@@ -178,15 +168,6 @@ export const PaymentMethodsStrip: React.FC<PaymentMethodsStripProps> = ({
             </span>
           </div>
         ))}
-      </div>
-
-      {/* Animated back-and-forth gradient shuttle rail */}
-      <div
-        aria-hidden="true"
-        dir="ltr"
-        className="relative z-10 h-1 w-full rounded-full bg-slate-200/75 overflow-hidden"
-      >
-        <div className="h-full w-1/3 rounded-full bg-gradient-to-r from-blue-600 via-amber-500 to-purple-600 joe-pay-shuttle" />
       </div>
     </div>
   );
