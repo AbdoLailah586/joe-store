@@ -334,6 +334,8 @@ export function MetricCard({
   onClick: () => void;
   disabled?: boolean;
 }) {
+  const { language } = useLanguage();
+  const ar = language === "ar";
   return (
     <button
       type="button"
@@ -354,7 +356,7 @@ export function MetricCard({
         </span>
       )}
       <span className="block text-[10px] text-amber-800 mt-3">
-        عرض التفاصيل ←
+        {ar ? "عرض التفاصيل ←" : "View details →"}
       </span>
     </button>
   );

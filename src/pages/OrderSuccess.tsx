@@ -28,7 +28,8 @@ import { hasAnalyticsConsent, initGa4, trackGa4Purchase } from '../utils/analyti
 export const OrderSuccess: React.FC = () => {
   const { currentOrder, navigate, settings } = useStore();
   const { user } = useAuth();
-  const { t, formatPrice } = useLanguage();
+  const { t, formatPrice, language, isRTL } = useLanguage();
+  const ar = language === 'ar';
   const [copied, setCopied] = React.useState(false);
   const [showInvoice, setShowInvoice] = React.useState(false);
 
@@ -88,12 +89,12 @@ export const OrderSuccess: React.FC = () => {
   if (!activeOrder && !queryOrderNumber) {
     return (
       <div className="max-w-md mx-auto my-16 p-8 rounded-3xl bg-white border border-slate-200 text-center space-y-4">
-        <h2 className="text-xl font-bold text-slate-900 font-cairo">لا يوجد طلب حالي</h2>
+        <h2 className="text-xl font-bold text-slate-900 font-cairo">{ar ? 'لا يوجد طلب حالي' : 'No Active Order'}</h2>
         <button
           onClick={() => navigate('home')}
           className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs"
         >
-          العودة للتسوق
+          {ar ? 'العودة للتسوق' : 'Back to Shop'}
         </button>
       </div>
     );
@@ -107,7 +108,7 @@ export const OrderSuccess: React.FC = () => {
 
   const whatsappText = activeOrder
     ? buildOrderConfirmationMessage(activeOrder, settings)
-    : `مرحباً جو ستور، أتابع حالة طلبي رقم #${orderNumber}`;
+    : (ar ? `مرحباً JOE Store، أتابع حالة طلبي رقم #${orderNumber}` : `Hello JOE Store, following up on my order #${orderNumber}`);
   const whatsappUrl = generateWhatsAppWebLink(
     activeOrder?.customer_whatsapp || activeOrder?.customer_phone || settings.store_whatsapp,
     whatsappText
@@ -128,30 +129,36 @@ export const OrderSuccess: React.FC = () => {
         </div>
         <h1 className="text-2xl sm:text-4xl font-black text-slate-900">
           {gatewayStatus === 'paid'
-            ? 'تم تأكيد الطلب والدفع الإلكتروني بنجاح!'
+            ? (ar ? 'تم تأكيد الطلب والدفع الإلكتروني بنجاح!' : 'Order & Online Payment Confirmed!')
             : gatewayStatus === 'failed' || gatewayStatus === 'unverified'
-              ? 'تم تسجيل الطلب وبانتظار تأكيد الدفع'
+              ? (ar ? 'تم تسجيل الطلب وبانتظار تأكيد الدفع' : 'Order Saved — Awaiting Payment Confirmation')
               : t('orderPlacedSuccess')}
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
           {gatewayStatus === 'paid' ? (
-            <>شكراً لاختيارك <strong>جو ستور (JOE STORE)</strong>! تم توثيق عملية الدفع الإلكتروني وجاري تجهيز شحنتك.</>
+            ar
+              ? <>شكراً لاختيارك <strong>JOE Store</strong>! تم توثيق عملية الدفع الإلكتروني وجاري تجهيز شحنتك.</>
+              : <>Thank you for choosing <strong>JOE Store</strong>! Your online payment is verified and we are preparing your shipment.</>
           ) : gatewayStatus === 'failed' || gatewayStatus === 'unverified' ? (
-            <>تم حفظ طلبك برقم <strong>#{orderNumber}</strong>، ولم يكتمل الدفع الإلكتروني بعد. يمكنك التنسيق عبر الواتساب لإتمام سداد العربون وتأكيد الشحن.</>
+            ar
+              ? <>تم حفظ طلبك برقم <strong>#{orderNumber}</strong>، ولم يكتمل الدفع الإلكتروني بعد. يمكنك التنسيق عبر الواتساب لإتمام سداد العربون وتأكيد الشحن.</>
+              : <>Your order <strong>#{orderNumber}</strong> was saved, pending online payment completion. Reach us on WhatsApp to finalize your deposit and confirm shipping.</>
           ) : (
-            <>شكراً لاختيارك متجر <strong>جو ستور (JOE STORE)</strong>! تم تسجيل طلبك بنجاح وجاري تجهيزه وتسليمه لشركة التوصيل.</>
+            ar
+              ? <>شكراً لاختيارك متجر <strong>JOE Store</strong>! تم تسجيل طلبك بنجاح وجاري تجهيزه وتسليمه لشركة التوصيل.</>
+              : <>Thank you for choosing <strong>JOE Store</strong>! Your order has been placed and is being prepared for delivery.</>
           )}
         </p>
 
         {gatewayStatus === 'paid' && (
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-            ✓ تم التحقق من الدفع الإلكتروني وحماية المعاملة
+            {ar ? '✓ تم التحقق من الدفع الإلكتروني وحماية المعاملة' : '✓ Online payment verified & secured'}
           </div>
         )}
 
         {user && (
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
-            ✓ تم ربط الطلب وتوثيق بياناتك بحسابك ({user.name}) لمتابعته في أي وقت
+            {ar ? `✓ تم ربط الطلب وتوثيق بياناتك بحسابك (${user.name}) لمتابعته في أي وقت` : `✓ Order linked to your account (${user.name}) for anytime tracking`}
           </div>
         )}
 
@@ -159,14 +166,14 @@ export const OrderSuccess: React.FC = () => {
         <div className="inline-flex items-center gap-3 px-5 py-2.5 rounded-2xl bg-white border border-amber-500/40 text-amber-700 shadow-md">
           <span className="text-xs text-slate-600 font-semibold">{t('orderNumber')}:</span>
           {activeOrder ? (
-            <InfoButton className="text-base font-black font-outfit text-slate-900" details={orderDetail(activeOrder, formatPrice)}>#{orderNumber}</InfoButton>
+            <InfoButton className="text-base font-black font-outfit text-slate-900" details={orderDetail(activeOrder, formatPrice, undefined, language)}>#{orderNumber}</InfoButton>
           ) : (
             <span className="text-base font-black font-outfit text-slate-900">#{orderNumber}</span>
           )}
           <button
             onClick={handleCopyOrderNumber}
             className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900"
-            title="نسخ رقم الطلب"
+            title={ar ? 'نسخ رقم الطلب' : 'Copy Order Number'}
           >
             {copied ? <Check className="w-4 h-4 text-emerald-700" /> : <Copy className="w-4 h-4" />}
           </button>
@@ -174,20 +181,24 @@ export const OrderSuccess: React.FC = () => {
       </div>
 
       {/* 2. WhatsApp Notification Callout Box */}
-      <div className="p-6 rounded-3xl bg-gradient-to-r from-emerald-50/80 to-teal-50/80 border border-emerald-500/30 text-right space-y-4 shadow-sm">
+      <div className={`p-6 rounded-3xl bg-gradient-to-r from-emerald-50/80 to-teal-50/80 border border-emerald-500/30 ${isRTL ? 'text-right' : 'text-left'} space-y-4 shadow-sm`}>
         <div className="flex items-start gap-3">
           <div className="p-2.5 rounded-2xl bg-emerald-500/20 text-emerald-700 border border-emerald-500/30 flex-shrink-0">
             <MessageCircle className="w-6 h-6" />
           </div>
           <div className="space-y-1">
             <h3 className="font-bold text-sm text-emerald-800">
-              إشعار واتساب فوري لطلبك (WhatsApp Receipt)
+              {ar ? 'إشعار واتساب فوري لطلبك (WhatsApp Receipt)' : 'Instant WhatsApp Receipt & Order Updates'}
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
               {activeOrder?.customer_whatsapp || activeOrder?.customer_phone ? (
-                <>تم تسجيل إشعار <strong>الواتساب</strong> على هاتفك (<strong>{activeOrder.customer_whatsapp || activeOrder.customer_phone}</strong>) وإبلاغ فريق المبيعات لتأكيد الطلب ومتابعة الشحن.</>
+                ar
+                  ? <>تم تسجيل إشعار <strong>الواتساب</strong> على هاتفك (<strong>{activeOrder.customer_whatsapp || activeOrder.customer_phone}</strong>) وإبلاغ فريق المبيعات لتأكيد الطلب ومتابعة الشحن.</>
+                  : <>WhatsApp notifications are linked to your phone (<strong dir="ltr">{activeOrder.customer_whatsapp || activeOrder.customer_phone}</strong>) for order confirmation and shipping updates.</>
               ) : (
-                <>يمكنك فتح محادثة واتساب مباشرة مع فريق جو ستور لمتابعة طلبك رقم <strong>#{orderNumber}</strong>.</>
+                ar
+                  ? <>يمكنك فتح محادثة واتساب مباشرة مع فريق JOE Store لمتابعة طلبك رقم <strong>#{orderNumber}</strong>.</>
+                  : <>Start a direct WhatsApp chat with JOE Store team to follow up on order <strong>#{orderNumber}</strong>.</>
               )}
             </p>
           </div>
@@ -195,7 +206,7 @@ export const OrderSuccess: React.FC = () => {
 
         <div className="pt-2 flex flex-col sm:flex-row gap-3 items-center justify-between border-t border-emerald-500/20">
           <span className="text-[11px] text-emerald-800">
-            هل ترغب في فتح محادثة الواتساب مع متجر جو ستور الآن للتواصل مع الدعم الفني؟
+            {ar ? 'هل ترغب في فتح محادثة الواتساب مع متجر JOE Store الآن للتواصل مع الدعم الفني؟' : 'Would you like to open a WhatsApp chat with JOE Store support now?'}
           </span>
           <a
             href={whatsappUrl}
@@ -204,17 +215,17 @@ export const OrderSuccess: React.FC = () => {
             className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all active:scale-95"
           >
             <MessageCircle className="w-4 h-4" />
-            <span>فتح المحادثة على واتساب</span>
+            <span>{ar ? 'فتح المحادثة على واتساب' : 'Open Chat on WhatsApp'}</span>
           </a>
         </div>
       </div>
 
       {/* 3. Order Details Summary Card */}
       {activeOrder && (
-      <div className="p-6 rounded-3xl bg-white border border-slate-200 text-right space-y-5">
+      <div className={`p-6 rounded-3xl bg-white border border-slate-200 ${isRTL ? 'text-right' : 'text-left'} space-y-5`}>
         <h3 className="font-bold text-sm text-slate-900 border-b border-slate-200 pb-3 flex items-center justify-between">
-          <span>تفاصيل الطلب والمنتجات</span>
-          <span className="text-xs text-amber-700 font-outfit">{activeOrder.items.length} أصناف</span>
+          <span>{ar ? 'تفاصيل الطلب والمنتجات' : 'Order Items & Summary'}</span>
+          <span className="text-xs text-amber-700 font-outfit">{ar ? `${activeOrder.items.length} أصناف` : `${activeOrder.items.length} item(s)`}</span>
         </h3>
 
         <div className="space-y-3 divide-y divide-slate-200">
@@ -234,9 +245,12 @@ export const OrderSuccess: React.FC = () => {
                   className="w-12 h-12 rounded-xl object-cover bg-slate-100 border border-slate-200"
                 />
                 <div>
-                  <h4 className="font-bold text-slate-900">{item.product.name_ar}</h4>
+                  <h4 className="font-bold text-slate-900">{ar ? (item.product.name_ar || item.product.name_en) : (item.product.name_en || item.product.name_ar)}</h4>
                   <p className="text-[11px] text-slate-600">
-                    {item.selected_storage || item.product.storage} • {item.selected_color || item.product.color_ar} × {item.quantity}
+                    {[
+                      item.selected_storage || item.product.storage,
+                      item.selected_color || (ar ? item.product.color_ar : (item.product.color_en || item.product.color_ar))
+                    ].filter(Boolean).join(' • ')} × {item.quantity}
                   </p>
                 </div>
               </div>
@@ -250,18 +264,18 @@ export const OrderSuccess: React.FC = () => {
         {/* Pricing Summary */}
         <div className="space-y-1.5 pt-4 border-t border-slate-200 text-xs">
           <div className="flex justify-between text-slate-600">
-            <span>المجموع الفرعي:</span>
+            <span>{ar ? 'المجموع الفرعي:' : 'Subtotal:'}</span>
             <span className="font-outfit text-slate-900">{formatPrice(activeOrder.subtotal)}</span>
           </div>
           {Number(activeOrder.discount || 0) > 0 && (
             <div className="flex justify-between text-emerald-700">
-              <span>الخصم:</span>
+              <span>{ar ? 'الخصم:' : 'Discount:'}</span>
               <span className="font-outfit">-{formatPrice(activeOrder.discount)}</span>
             </div>
           )}
           {Number(activeOrder.points_discount || 0) > 0 && (
             <div className="flex justify-between text-amber-700 font-bold">
-              <span>خصم النقاط ({Number(activeOrder.points_redeemed || 0)} نقطة):</span>
+              <span>{ar ? `خصم النقاط (${Number(activeOrder.points_redeemed || 0)} نقطة):` : `Points Discount (${Number(activeOrder.points_redeemed || 0)} pts):`}</span>
               <span className="font-outfit">-{formatPrice(Number(activeOrder.points_discount))}</span>
             </div>
           )}
@@ -269,29 +283,29 @@ export const OrderSuccess: React.FC = () => {
             <div className="flex justify-between items-center p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
               <span className="flex items-center gap-1.5">
                 <Coins className="w-4 h-4 text-emerald-600" />
-                <span>نقاط المكافأة المكتسبة من الطلب:</span>
+                <span>{ar ? 'نقاط المكافأة المكتسبة من الطلب:' : 'Loyalty Points Earned:'}</span>
               </span>
-              <span className="font-outfit">+{activeOrder.points_earned} نقطة</span>
+              <span className="font-outfit">+{activeOrder.points_earned} {ar ? 'نقطة' : 'pts'}</span>
             </div>
           )}
           <div className="flex justify-between text-slate-600">
-            <span>الشحن والتوصيل ({activeOrder.governorate}):</span>
+            <span>{ar ? `الشحن والتوصيل (${activeOrder.governorate}):` : `Shipping (${activeOrder.governorate}):`}</span>
             <span className="font-outfit text-slate-900">
-              {activeOrder.shipping_fee === 0 ? 'مجاني' : formatPrice(activeOrder.shipping_fee)}
+              {activeOrder.shipping_fee === 0 ? (ar ? 'مجاني' : 'Free') : formatPrice(activeOrder.shipping_fee)}
             </span>
           </div>
           <div className="flex justify-between text-sm font-black text-slate-900 pt-2 border-t border-slate-200">
-            <span>المبلغ الإجمالي المطلوب:</span>
-            <InfoButton className="font-outfit text-amber-700 text-lg" details={orderDetail(activeOrder, formatPrice)}>{formatPrice(activeOrder.total)}</InfoButton>
+            <span>{ar ? 'المبلغ الإجمالي المطلوب:' : 'Order Total:'}</span>
+            <InfoButton className="font-outfit text-amber-700 text-lg" details={orderDetail(activeOrder, formatPrice, undefined, language)}>{formatPrice(activeOrder.total)}</InfoButton>
           </div>
           {activeOrder.payment_scope === 'deposit' && Number(activeOrder.deposit_amount || 0) > 0 && (
             <>
               <div className="flex justify-between text-emerald-700 font-bold pt-1">
-                <span>العربون المبدئي المطلوب الآن:</span>
+                <span>{ar ? 'العربون المبدئي المطلوب الآن:' : 'Initial Deposit Required Now:'}</span>
                 <span className="font-outfit">{formatPrice(Number(activeOrder.deposit_amount))}</span>
               </div>
               <div className="flex justify-between text-slate-700 font-bold">
-                <span>المتبقي عند الاستلام للمندوب:</span>
+                <span>{ar ? 'المتبقي عند الاستلام للمندوب:' : 'Balance Due on Delivery:'}</span>
                 <span className="font-outfit">{formatPrice(Number(activeOrder.remaining_amount ?? Math.max(0, activeOrder.total - Number(activeOrder.deposit_amount))))}</span>
               </div>
             </>
@@ -301,11 +315,11 @@ export const OrderSuccess: React.FC = () => {
         {/* Delivery Address & Payment */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-200 text-xs">
           <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 space-y-1">
-            <span className="text-slate-600 block text-[11px]">عنوان التوصيل:</span>
+            <span className="text-slate-600 block text-[11px]">{ar ? 'عنوان التوصيل:' : 'Delivery Address:'}</span>
             <strong className="text-slate-900 block">
               {[activeOrder.governorate, activeOrder.city].filter(Boolean).join(' - ')}
             </strong>
-            <p className="text-[11px] text-slate-600">{formatDeliveryAddress({ ...activeOrder, governorate: undefined, city: undefined })}</p>
+            <p className="text-[11px] text-slate-600">{formatDeliveryAddress({ ...activeOrder, governorate: undefined, city: undefined }, language)}</p>
             {activeOrder.google_maps_url && (
               <a
                 href={activeOrder.google_maps_url}
@@ -314,28 +328,36 @@ export const OrderSuccess: React.FC = () => {
                 className="inline-flex items-center gap-1 text-[11px] text-amber-700 font-bold hover:underline pt-1"
               >
                 <MapPin className="w-3.5 h-3.5" />
-                <span>عرض الموقع على خرائط جوجل</span>
+                <span>{ar ? 'عرض الموقع على خرائط Google' : 'View Location on Google Maps'}</span>
               </a>
             )}
           </div>
 
           <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 space-y-1">
-            <span className="text-slate-600 block text-[11px]">طريقة الدفع المحددة:</span>
+            <span className="text-slate-600 block text-[11px]">{ar ? 'طريقة الدفع المحددة:' : 'Selected Payment Method:'}</span>
             <strong className="text-slate-900 block">
-              {activeOrder.payment_method === 'cod'
-                ? 'الدفع عند الاستلام (COD)'
-                : activeOrder.payment_method === 'instapay'
-                  ? 'إنستاباي (InstaPay)'
-                  : activeOrder.payment_method === 'vodafone_cash'
-                    ? 'فودافون كاش'
-                    : 'بطاقة بنكية أونلاين'}
+              {ar
+                ? (activeOrder.payment_method === 'cod'
+                    ? 'الدفع عند الاستلام (COD)'
+                    : activeOrder.payment_method === 'instapay'
+                      ? 'InstaPay'
+                      : activeOrder.payment_method === 'vodafone_cash'
+                        ? 'Vodafone Cash'
+                        : 'بطاقة بنكية أونلاين')
+                : (activeOrder.payment_method === 'cod'
+                    ? 'Cash on Delivery (COD)'
+                    : activeOrder.payment_method === 'instapay'
+                      ? 'InstaPay'
+                      : activeOrder.payment_method === 'vodafone_cash'
+                        ? 'Vodafone Cash'
+                        : 'Online Card Payment')}
             </strong>
             <span className="text-[10px] text-emerald-700">
               {gatewayStatus === 'paid' || activeOrder.payment_status === 'paid'
-                ? '✓ مدفوع إلكترونياً وموثق'
+                ? (ar ? '✓ مدفوع إلكترونياً وموثق' : '✓ Paid online & verified')
                 : activeOrder.payment_method === 'cod'
-                  ? '✓ يحق لك المعاينة قبل الدفع'
-                  : '✓ تم تسجيل بيانات العملية'}
+                  ? (ar ? '✓ يحق لك المعاينة قبل الدفع' : '✓ Inspect before paying allowed')
+                  : (ar ? '✓ تم تسجيل بيانات العملية' : '✓ Transaction details recorded')}
             </span>
           </div>
         </div>
@@ -351,7 +373,7 @@ export const OrderSuccess: React.FC = () => {
             className="px-6 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 font-extrabold text-xs inline-flex items-center justify-center gap-2 transition-all"
           >
             <Receipt className="w-4 h-4" />
-            <span>عرض الفاتورة الإلكترونية (QR / PDF)</span>
+            <span>{ar ? 'عرض الفاتورة الإلكترونية (QR / PDF)' : 'View Electronic Invoice (QR / PDF)'}</span>
           </button>
         )}
 

@@ -10,13 +10,21 @@ export const WhatsAppFloatingButton: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [customMsg, setCustomMsg] = useState('');
 
+  const ar = language === 'ar';
   // If in admin dashboard, we can keep it subtle or hidden
-  const quickQuestions = [
-    { text: 'السلام عليكم، أريد الاستفسار عن الآيفون كسر زيرو المتوفر وأسعاره اليوم.' },
-    { text: 'مرحباً، أود السؤال عن مواعيد العمل وعنوان المحل في المنصورة.' },
-    { text: 'أريد معرفة تفاصيل الضمان وإمكانية فحص الجهاز قبل الاستلام.' },
-    { text: 'أود تتبع شحنتي والتأكد من موعد وصول المندوب.' },
-  ];
+  const quickQuestions = ar
+    ? [
+        { text: 'السلام عليكم، أريد الاستفسار عن هواتف iPhone المتوفرة وأسعارها اليوم.' },
+        { text: 'مرحباً، أود السؤال عن مواعيد العمل وعنوان فرع JOE Store في المنصورة.' },
+        { text: 'أريد معرفة تفاصيل الضمان وإمكانية فحص الجهاز قبل الاستلام.' },
+        { text: 'أود تتبع شحنتي والتأكد من موعد وصول المندوب.' },
+      ]
+    : [
+        { text: 'Hello, I would like to ask about available iPhones and today’s prices.' },
+        { text: 'Hi, what are your working hours and branch address in El Mansoura?' },
+        { text: 'Could you share warranty details and inspect-before-paying terms?' },
+        { text: 'I would like to track my order and check courier delivery time.' },
+      ];
 
   const handleSend = (text: string) => {
     const url = generateWhatsAppWebLink(settings.store_whatsapp, text);
@@ -39,16 +47,16 @@ export const WhatsAppFloatingButton: React.FC = () => {
                 <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 border-2 border-emerald-700" />
               </div>
               <div>
-                <h3 className="font-bold text-sm font-cairo">خدمة عملاء جو ستور</h3>
+                <h3 className="font-bold text-sm font-cairo">{ar ? 'خدمة عملاء JOE Store' : 'JOE Store Customer Care'}</h3>
                 <p className="text-[11px] text-emerald-100 flex items-center gap-1 font-cairo">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
-                  <span>استفسارات عن المنتجات والطلبات</span>
+                  <span>{ar ? 'استفسارات عن المنتجات والطلبات' : 'Product & Order Inquiries'}</span>
                 </p>
               </div>
             </div>
 
             <button
-              aria-label="إغلاق محادثة واتساب"
+              aria-label={ar ? 'إغلاق محادثة واتساب' : 'Close WhatsApp chat'}
               onClick={() => setIsOpen(false)}
               className="p-1 rounded-full hover:bg-white/10 text-on-brand"
             >
@@ -59,19 +67,23 @@ export const WhatsAppFloatingButton: React.FC = () => {
           {/* Body */}
           <div className="p-4 space-y-3 bg-white">
             <div className="p-3 rounded-2xl bg-slate-100 border border-slate-200 text-xs text-slate-800 leading-relaxed font-cairo">
-              أهلاً بك في متجر <strong>جو ستور (JOE STORE)</strong>! كيف يمكننا مساعدتك اليوم بخصوص الهواتف، الإكسسوارات، أو طلباتك؟
+              {ar ? (
+                <>أهلاً بك في متجر <strong>JOE Store</strong>! كيف يمكننا مساعدتك اليوم بخصوص الهواتف، الإكسسوارات، أو طلباتك؟</>
+              ) : (
+                <>Welcome to <strong>JOE Store</strong>! How can we help you today with phones, genuine accessories, or your orders?</>
+              )}
             </div>
 
             {/* Quick Chips */}
             <div className="space-y-1.5">
               <p className="text-[10px] text-slate-600 font-bold uppercase tracking-wider font-cairo">
-                استفسارات سريعة شائعة:
+                {ar ? 'استفسارات سريعة شائعة:' : 'Quick Questions:'}
               </p>
               {quickQuestions.map((q, idx) => (
                 <button
                   key={idx}
                   onClick={() => handleSend(q.text)}
-                  className="w-full text-right p-2 rounded-xl bg-slate-100/80 hover:bg-emerald-500/15 border border-slate-200 hover:border-emerald-500/30 text-xs text-slate-600 transition-all flex items-center gap-2 group"
+                  className={`w-full ${isRTL ? 'text-right' : 'text-left'} p-2 rounded-xl bg-slate-100/80 hover:bg-emerald-500/15 border border-slate-200 hover:border-emerald-500/30 text-xs text-slate-600 transition-all flex items-center gap-2 group`}
                 >
                   <span className="flex-1 line-clamp-1 group-hover:text-emerald-700">{q.text}</span>
                 </button>
@@ -85,11 +97,11 @@ export const WhatsAppFloatingButton: React.FC = () => {
                 value={customMsg}
                 onChange={(e) => setCustomMsg(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && customMsg.trim() && handleSend(customMsg)}
-                placeholder="اكتب رسالتك مباشرة..."
+                placeholder={ar ? 'اكتب رسالتك مباشرة...' : 'Type your message...'}
                 className="flex-1 min-w-0 bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
               <button
-                aria-label="فتح الرسالة في واتساب"
+                aria-label={ar ? 'فتح الرسالة في واتساب' : 'Send via WhatsApp'}
                 disabled={!customMsg.trim()}
                 onClick={() => customMsg.trim() && handleSend(customMsg)}
                 className="p-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-on-brand flex items-center justify-center transition-all disabled:opacity-50"

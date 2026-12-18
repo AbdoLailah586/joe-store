@@ -259,7 +259,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
       // Search
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const combined = `${p.name_ar} ${p.name_en} ${p.brand} ${p.storage || ''} ${p.description_ar} ${p.specs?.['الموديل المتوافق'] || ''}`.toLowerCase();
+        const combined = `${p.name_ar} ${p.name_en} ${p.brand} ${p.storage || ''} ${p.description_ar} ${p.description_en || ''} ${p.specs?.['الموديل المتوافق'] || ''} ${p.specs_en?.['Compatible Model'] || ''}`.toLowerCase();
         if (!combined.includes(q)) return false;
       }
       return true;
@@ -387,19 +387,23 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
   return (
     <div ref={catalogRoot} className="joe-catalog joe-container space-y-6">
       <AnimateStorefront root={catalogRoot} motionKey={`${language}-${mode}`} />
-      {(isCatalogError ?? (!isCatalogLoading && !isCatalogReadyForReports && !isOfflineCatalog)) && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">تعذر تحديث الكتالوج الحالي. المعروض نسخة محلية مؤقتة؛ حدّث الصفحة بعد التأكد من الاتصال للحصول على أحدث المنتجات والأسعار.</p>}
+      {(isCatalogError ?? (!isCatalogLoading && !isCatalogReadyForReports && !isOfflineCatalog)) && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{isAr ? 'تعذر تحديث الكتالوج الحالي. المعروض نسخة محلية مؤقتة؛ حدّث الصفحة بعد التأكد من الاتصال للحصول على أحدث المنتجات والأسعار.' : 'Unable to refresh live catalog. Showing cached snapshot; reload once connected for the latest products and prices.'}</p>}
       {/* Header and Controls */}
       <div className="joe-catalog-intro flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200">
         <div>
           <span className="joe-eyebrow">{isAr ? 'تفاصيل تكمل يومك / JOE COLLECTION' : 'THE JOE COLLECTION / EVERYDAY UPGRADES'}</span>
           <h1 ref={catalogTitle} style={{ scrollMarginTop: 'calc(var(--store-header-height, 160px) + 20px)' }} className="text-2xl sm:text-3xl font-black text-slate-900 font-cairo flex items-center gap-2">
             <span key={language} data-split-title>{title}</span>
-            <button type="button" onClick={() => openDetails({ title: isAr ? 'تفاصيل نتائج الكتالوج' : 'Catalog results', description: isAr ? 'المنتجات المطابقة للفلاتر والبحث الحاليين. اضغط على الاسم لفتح صفحة المنتج.' : 'Products matching the current filters and search. Select a name to open its page.', rows: productRows(filteredProducts, formatPrice, p => navigate('product', p.id)) })} className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 font-bold border border-amber-500/30 hover:underline">
-              {filteredProducts.length} منتج
+            <button type="button" onClick={() => openDetails({ title: isAr ? 'تفاصيل نتائج الكتالوج' : 'Catalog results', description: isAr ? 'المنتجات المطابقة للفلاتر والبحث الحاليين. اضغط على الاسم لفتح صفحة المنتج.' : 'Products matching the current filters and search. Select a name to open its page.', rows: productRows(filteredProducts, formatPrice, p => navigate('product', p.id), false, language) })} className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 font-bold border border-amber-500/30 hover:underline">
+              {filteredProducts.length} {isAr ? 'منتج' : 'items'}
             </button>
           </h1>
           <p className="text-xs text-slate-600 font-cairo">
-            {isCatalogLoading ? 'جارٍ تحميل المنتجات…' : `عرض ${slice.from}–${slice.to} من ${filteredProducts.length} • صفحة ${slice.page} من ${slice.pages}`}
+            {isCatalogLoading
+              ? (isAr ? 'جارٍ تحميل المنتجات…' : 'Loading products…')
+              : (isAr
+                  ? `عرض ${slice.from}–${slice.to} من ${filteredProducts.length} • صفحة ${slice.page} من ${slice.pages}`
+                  : `Showing ${slice.from}–${slice.to} of ${filteredProducts.length} • Page ${slice.page} of ${slice.pages}`)}
           </p>
         </div>
 
@@ -858,7 +862,9 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
                   <a
                     href={generateWhatsAppWebLink(
                       settings.store_whatsapp,
-                      `مرحباً جو ستور، أريد الاستفسار عن الموديلات والأسعار المتوفرة حالياً في قسم: ${getCategoryLabel(selectedCategory, true)}${selectedSubSection !== 'all' ? ` (${CHARGING_SUBSECTIONS.find(s => s.key === selectedSubSection)?.ar || selectedSubSection})` : ''}`
+                      isAr
+                        ? `مرحباً JOE Store، أريد الاستفسار عن الموديلات والأسعار المتوفرة حالياً في قسم: ${getCategoryLabel(selectedCategory, true)}${selectedSubSection !== 'all' ? ` (${CHARGING_SUBSECTIONS.find(s => s.key === selectedSubSection)?.ar || selectedSubSection})` : ''}`
+                        : `Hello JOE Store, I would like to ask about available models and prices in category: ${getCategoryLabel(selectedCategory, false)}${selectedSubSection !== 'all' ? ` (${CHARGING_SUBSECTIONS.find(s => s.key === selectedSubSection)?.en || selectedSubSection})` : ''}`
                     )}
                     target="_blank"
                     rel="noopener noreferrer"

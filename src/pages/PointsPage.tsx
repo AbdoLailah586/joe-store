@@ -10,6 +10,7 @@ import {
   Copy,
   Check,
   ArrowLeft,
+  ArrowRight,
   AlertCircle,
   LogIn
 } from 'lucide-react';
@@ -121,7 +122,7 @@ export const PointsPage: React.FC = () => {
           <div className="space-y-3 max-w-2xl">
             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{ar ? 'برنامج نقاط ومكافآت جو ستور' : 'JOE Store Loyalty Rewards'}</span>
+              <span>{ar ? 'برنامج نقاط ومكافآت JOE Store' : 'JOE Store Loyalty Rewards'}</span>
             </span>
             <h1 className="text-2xl sm:text-3xl font-black leading-tight">
               {ar ? 'اجمع النقاط مع كل طلب وتقييم وحوّلها لخصومات فورية' : 'Earn points on every order & review and redeem instant discounts'}
@@ -219,7 +220,7 @@ export const PointsPage: React.FC = () => {
             className="text-xs font-black text-amber-700 hover:text-amber-800 inline-flex items-center gap-1 cursor-pointer"
           >
             <span>{ar ? 'ابدأ التسوق الآن' : 'Shop now'}</span>
-            <ArrowLeft className="w-4 h-4" />
+            {ar ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
           </button>
         </div>
 

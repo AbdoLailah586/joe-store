@@ -1,5 +1,8 @@
 import React from 'react';
 
+const isArHtml = (): boolean =>
+  typeof document === 'undefined' || document.documentElement?.lang !== 'en';
+
 export const ProductCardSkeleton: React.FC = () => (
   <article
     aria-hidden="true"
@@ -30,7 +33,7 @@ export const ProductCardSkeleton: React.FC = () => (
 export const ProductGridSkeleton: React.FC<{ count?: number }> = ({ count = 8 }) => (
   <div
     role="status"
-    aria-label="جاري تحميل المنتجات"
+    aria-label={isArHtml() ? 'جاري تحميل المنتجات' : 'Loading products'}
     className="joe-product-grid"
   >
     {Array.from({ length: count }).map((_, idx) => (
@@ -39,9 +42,11 @@ export const ProductGridSkeleton: React.FC<{ count?: number }> = ({ count = 8 })
   </div>
 );
 
-export const ProductDetailsSkeleton: React.FC = () => (
-  <div role="status" aria-label="جاري تحميل بيانات المنتج..." className="max-w-7xl mx-auto px-4 py-8 space-y-6">
-    <span className="sr-only">جاري تحميل بيانات المنتج...</span>
+export const ProductDetailsSkeleton: React.FC = () => {
+  const ar = isArHtml();
+  return (
+  <div role="status" aria-label={ar ? 'جاري تحميل بيانات المنتج...' : 'Loading product details...'} className="max-w-7xl mx-auto px-4 py-8 space-y-6">
+    <span className="sr-only">{ar ? 'جاري تحميل بيانات المنتج...' : 'Loading product details...'}</span>
     <div className="h-5 w-48 rounded-lg joe-skeleton-block" />
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
       <div className="space-y-4">
@@ -63,12 +68,16 @@ export const ProductDetailsSkeleton: React.FC = () => (
         </div>
         <div className="h-36 w-full rounded-2xl joe-skeleton-block" />
       </div>
+      {[0, 1, 2, 3].map(i => (
+        <div key={i} className="h-36" hidden />
+      ))}
     </div>
   </div>
-);
+  );
+};
 
 export const PageShellSkeleton: React.FC = () => (
-  <div role="status" aria-label="جاري تحميل الصفحة" className="max-w-7xl mx-auto px-4 py-10 space-y-6">
+  <div role="status" aria-label={isArHtml() ? 'جاري تحميل الصفحة' : 'Loading page'} className="max-w-7xl mx-auto px-4 py-10 space-y-6">
     <div className="h-9 w-56 rounded-xl joe-skeleton-block" />
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       {[0, 1, 2, 3].map(i => (

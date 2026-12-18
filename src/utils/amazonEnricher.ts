@@ -149,17 +149,25 @@ export const priceLabel = (product: Product, language: string, formatPrice: (val
 export const publicSpecs = (specs: Record<string, string> = {}): Record<string, string> =>
   Object.fromEntries(Object.entries(specs).filter(([key, value]) => !key.startsWith('__') && typeof value === 'string'));
 
-export function extractSpecValue(p: Product, aliases: string[]): string {
-  const pSpecs = publicSpecs(p.specs);
-  const pQuick = publicSpecs(p.quick_specs);
+export function extractSpecValue(p: Product, aliases: string[], language: string = 'ar'): string {
+  const ar = language === 'ar';
+  const enSpecs = publicSpecs(p.specs_en);
+  const enQuick = publicSpecs(p.quick_specs_en);
+  const arSpecs = publicSpecs(p.specs_ar || p.specs);
+  const arQuick = publicSpecs(p.quick_specs_ar || p.quick_specs);
+  const pSpecs = !ar && Object.keys(enSpecs).length > 0 ? enSpecs : arSpecs;
+  const pQuick = !ar && Object.keys(enQuick).length > 0 ? enQuick : arQuick;
   const merged = { ...pSpecs, ...pQuick };
+  const lowerMerged = Object.fromEntries(
+    Object.entries(merged).map(([k, v]) => [k.trim().toLowerCase(), v])
+  );
   const isWarrantyField = aliases.some(a => /ضمان|warranty/i.test(a));
   const isPlaceholderWarranty = (v: string) =>
     /لم\s*تُ?حدد|غير\s*محدد|غير\s*متوفر|اسأل\s*المحل|اسأل\s*عن\s*الضمان|unspecified|not\s*specified|ask\s*(?:the\s*)?store/i.test(v);
 
   // 1. Direct exact match
   for (const alias of aliases) {
-    const raw = merged[alias]?.trim();
+    const raw = (merged[alias] ?? lowerMerged[alias.trim().toLowerCase()])?.trim();
     if (raw && !(isWarrantyField && isPlaceholderWarranty(raw))) return raw;
   }
 
@@ -167,8 +175,10 @@ export function extractSpecValue(p: Product, aliases: string[]): string {
   for (const [key, val] of Object.entries(merged)) {
     const trimmed = val?.trim();
     if (!trimmed) continue;
+    const lowerKey = key.toLowerCase();
     for (const alias of aliases) {
-      if (key.includes(alias) || alias.includes(key)) {
+      const lowerAlias = alias.toLowerCase();
+      if (lowerKey.includes(lowerAlias) || lowerAlias.includes(lowerKey)) {
         if (isWarrantyField && isPlaceholderWarranty(trimmed)) continue;
         return trimmed;
       }
@@ -177,22 +187,28 @@ export function extractSpecValue(p: Product, aliases: string[]): string {
 
   // 3. Fallbacks to explicit top-level properties
   for (const alias of aliases) {
-    if (alias.includes('ضمان') && Number(p.warranty_months || 0) > 0) {
-      return `${p.warranty_months} شهراً`;
+    if (/ضمان|warranty/i.test(alias)) {
+      const explicitWarranty = (!ar ? p.warranty_en : p.warranty)?.trim();
+      if (explicitWarranty && !isPlaceholderWarranty(explicitWarranty)) {
+        return explicitWarranty;
+      }
+      if (Number(p.warranty_months || 0) > 0) {
+        return ar ? `${p.warranty_months} شهراً` : `${p.warranty_months} Months`;
+      }
     }
-    if ((alias.includes('موديل') || alias.includes('طراز') || alias.includes('model')) && p.model_name) {
+    if ((alias.includes('موديل') || alias.includes('طراز') || alias.toLowerCase().includes('model')) && p.model_name) {
       return p.model_name;
     }
-    if ((alias.includes('بطارية') || alias.includes('صحة')) && p.battery_health) {
+    if ((alias.includes('بطارية') || alias.includes('صحة') || alias.toLowerCase().includes('battery')) && p.battery_health) {
       return `${p.battery_health}%`;
     }
-    if ((alias.includes('تخزين') || alias.includes('ذاكرة')) && p.storage) {
+    if ((alias.includes('تخزين') || alias.includes('ذاكرة') || alias.toLowerCase().includes('storage')) && p.storage) {
       return p.storage;
     }
-    if ((alias.includes('حالة') || alias.includes('الحالة')) && p.condition) {
-      if (p.condition === 'brand_new') return 'جديد أصلي بالكرتونة';
-      if (p.condition === 'mint') return 'كسر زيرو (كالجديد)';
-      if (p.condition === 'used_good') return 'مستعمل بحالة ممتازة';
+    if ((alias.includes('حالة') || alias.includes('الحالة') || alias.toLowerCase().includes('condition')) && p.condition) {
+      if (p.condition === 'brand_new') return ar ? 'جديد أصلي بالكرتونة' : 'Brand New (Sealed)';
+      if (p.condition === 'mint') return ar ? 'كسر زيرو (كالجديد)' : 'Like New (Mint)';
+      if (p.condition === 'used_good') return ar ? 'مستعمل بحالة ممتازة' : 'Used - Excellent Condition';
     }
   }
 
@@ -204,17 +220,19 @@ export function getCategoryComparisonRows(
   comparisonItems: Product[],
   language: string = 'ar'
 ): ComparisonRow[] {
+  const ar = language === 'ar';
   const fields = CATEGORY_SPEC_FIELDS[product.category] || [];
   const rows: ComparisonRow[] = [];
   const coveredAliases = new Set<string>();
 
   // 1. Process category-configured fields
   for (const field of fields) {
-    field.aliases.forEach(a => coveredAliases.add(a));
-    const currentVal = extractSpecValue(product, field.aliases);
+    const fieldAliases = ar ? field.aliases : [field.label_en, ...field.aliases];
+    fieldAliases.forEach(a => coveredAliases.add(a.toLowerCase()));
+    const currentVal = extractSpecValue(product, fieldAliases, language);
     const compVals = comparisonItems.map(c => ({
       id: c.id,
-      value: extractSpecValue(c, field.aliases)
+      value: extractSpecValue(c, fieldAliases, language)
     }));
 
     // CRITICAL: Only include row if at least one product has a real recorded value!
@@ -222,7 +240,7 @@ export function getCategoryComparisonRows(
     if (!hasAny) continue;
 
     rows.push({
-      label: language === 'ar' ? field.label_ar : field.label_en,
+      label: ar ? field.label_ar : field.label_en,
       currentValue: currentVal,
       compValues: compVals
     });
@@ -231,17 +249,20 @@ export function getCategoryComparisonRows(
   // 2. Discover any additional custom specs present on current product or comparison items
   const allCompared = [product, ...comparisonItems];
   for (const item of allCompared) {
-    const itemSpecs = { ...publicSpecs(item.quick_specs), ...publicSpecs(item.specs) };
+    const enItemSpecs = { ...publicSpecs(item.quick_specs_en), ...publicSpecs(item.specs_en) };
+    const arItemSpecs = { ...publicSpecs(item.quick_specs_ar || item.quick_specs), ...publicSpecs(item.specs_ar || item.specs) };
+    const itemSpecs = !ar && Object.keys(enItemSpecs).length > 0 ? enItemSpecs : arItemSpecs;
     for (const [key, val] of Object.entries(itemSpecs)) {
       if (!val || !val.trim()) continue;
-      const isCovered = Array.from(coveredAliases).some(a => key.includes(a) || a.includes(key));
+      const lowerKey = key.toLowerCase();
+      const isCovered = Array.from(coveredAliases).some(a => lowerKey.includes(a) || a.includes(lowerKey));
       if (isCovered) continue;
 
-      coveredAliases.add(key);
-      const currentVal = extractSpecValue(product, [key]);
+      coveredAliases.add(lowerKey);
+      const currentVal = extractSpecValue(product, [key], language);
       const compVals = comparisonItems.map(c => ({
         id: c.id,
-        value: extractSpecValue(c, [key])
+        value: extractSpecValue(c, [key], language)
       }));
 
       const hasAny = Boolean(currentVal) || compVals.some(v => Boolean(v.value));
@@ -263,7 +284,8 @@ export function getCategoryComparisonRows(
 
 // Present saved catalog content. Specifications, identifiers, warranty, sales and
 // reviews are never inferred from a category or invented while rendering a page.
-export function enrichProductData(product: Product, allProducts: Product[]): EnrichedProductData {
+export function enrichProductData(product: Product, allProducts: Product[], language: string = 'ar'): EnrichedProductData {
+  const ar = language === 'ar';
   const reviews = (product.customer_reviews || []).filter(review =>
     Number.isInteger(review.rating) && review.rating >= 1 && review.rating <= 5);
   const emptyBreakdown: RatingBreakdown = { five_star: 0, four_star: 0, three_star: 0, two_star: 0, one_star: 0 };
@@ -275,16 +297,28 @@ export function enrichProductData(product: Product, allProducts: Product[]): Enr
     one_star: Math.round(reviews.filter(review => review.rating === 1).length / reviews.length * 100)
   } : emptyBreakdown);
   const activeProducts = allProducts.filter(item => item.is_active !== false && item.id !== product.id);
+  const arAbout = product.about_item_ar?.length ? product.about_item_ar : product.about_item;
+  const enAbout = product.about_item_en;
+  const localizedAbout = ar
+    ? (arAbout?.length ? [...arAbout] : (product.description_ar ? [product.description_ar] : []))
+    : (enAbout?.length ? [...enAbout] : (product.description_en ? [product.description_en] : (arAbout?.length ? [...arAbout] : [])));
+  const enQuick = publicSpecs(product.quick_specs_en || product.specs_en);
+  const arQuick = publicSpecs(product.quick_specs_ar || product.quick_specs || product.specs_ar || product.specs);
   return {
     detailed_title_ar: product.name_ar,
     detailed_title_en: product.name_en || product.name_ar,
     brand_store_name: product.brand || 'JOE Store',
     asin: product.asin || '',
     bought_past_month: product.bought_past_month > 0 ? product.bought_past_month : 0,
-    about_item: product.about_item?.length ? [...product.about_item]
-      : product.description_ar ? [product.description_ar] : [],
-    quick_specs: publicSpecs(product.quick_specs || product.specs),
-    feature_banners: product.feature_banners ? [...product.feature_banners] : [],
+    about_item: localizedAbout,
+    quick_specs: !ar && Object.keys(enQuick).length > 0 ? enQuick : arQuick,
+    feature_banners: (product.feature_banners || []).map(banner => ({
+      ...banner,
+      title: ar ? (banner.title_ar || banner.title) : (banner.title_en || banner.title),
+      subtitle: ar ? (banner.subtitle_ar || banner.subtitle) : (banner.subtitle_en || banner.subtitle),
+      description: ar ? (banner.description_ar || banner.description) : (banner.description_en || banner.description),
+      tag: ar ? (banner.tag_ar || banner.tag) : (banner.tag_en || banner.tag),
+    })),
     rating_breakdown: breakdown,
     customer_reviews: [...reviews],
     bundle_accessories: activeProducts.filter(item =>

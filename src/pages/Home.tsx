@@ -64,14 +64,16 @@ const defaultHeroSlides: HeroSlide[] = [
   {
     id: "slide-hunter-banner",
     slide_type: "banner",
-    badge: "جديد وحصري في جو ستور 🔥",
-    title_ar: "سلسلة شواحن هنتر الأصلية HUNTER Fast Charging Series",
+    badge: "جديد وحصري في JOE Store 🔥",
+    badge_en: "New & Exclusive at JOE Store 🔥",
+    title_ar: "سلسلة شواحن HUNTER الأصلية Fast Charging Series",
     title_en: "HUNTER Fast Charging Series (GaN 20W / 25W / 45W / 67W)",
     subtitle_ar: "تقنيات شحن ذكية GaN III فائقة السرعة مع ضمان استبدال رسمي 12 شهر",
     subtitle_en: "Next-gen GaN III ultra-fast charging with 12-month official replacement warranty",
     price: "280",
     oldPrice: "360",
-    tag: "شواحن هنتر الأصلية",
+    tag: "شواحن HUNTER الأصلية",
+    tag_en: "Original HUNTER Chargers",
     image: "/product-images/banner-hunter-charging-series.jpg",
     cat: "chargers" as CategoryKey,
     link_type: "search",
@@ -81,13 +83,15 @@ const defaultHeroSlides: HeroSlide[] = [
     id: "slide-case-bmw",
     slide_type: "product",
     badge: "الأكثر طلباً ومبيعاً ⚡",
-    title_ar: "جراب كفر BMW M Power جلد طبيعي فاخر - آيفون 17 برو ماكس",
+    badge_en: "Best Seller ⚡",
+    title_ar: "جراب كفر BMW M Power جلد طبيعي فاخر - iPhone 17 Pro Max",
     title_en: "BMW M Power Luxury Real Leather Case - iPhone 17 Pro Max",
     subtitle_ar: "جلد طبيعي مثقب عالي الجودة مع شريط سباقات M وشعار معدني ثلاثي الأبعاد",
     subtitle_en: "Premium perforated leather with iconic BMW M tri-color racing stripes",
     price: "75",
     oldPrice: "100",
     tag: "جلد طبيعي فاخر",
+    tag_en: "Luxury Genuine Leather",
     image: "/product-images/case-bmw-m-ip17promax-isolated.png",
     product_id: "prod-case-bmw-m-ip17promax",
     cat: "cases_protection" as CategoryKey,
@@ -96,13 +100,15 @@ const defaultHeroSlides: HeroSlide[] = [
     id: "slide-onmust-30w",
     slide_type: "product",
     badge: "تقنية الشحن فائق السرعة",
+    badge_en: "Ultra-Fast Charging Tech",
     title_ar: "رأس شاحن ONMUST الأصلي 30W بتقنية PD و Zolo",
     title_en: "Original ONMUST 30W PD Fast Charger (Zolo Series)",
     subtitle_ar: "شحن 60% في 30 دقيقة بتقنية التبريد الذكي وحماية البطارية",
     subtitle_en: "60% charge in 30 mins with smart low-temperature battery protection",
     price: "350",
     oldPrice: "450",
-    tag: "منفذ تايب سي فائق السرعة",
+    tag: "منفذ Type-C فائق السرعة",
+    tag_en: "High-Speed USB-C Port",
     image: "/product-images/onmust-zolo-30w-studio.jpg",
     product_id: "prod-onmust-zolo-30w-1006",
     cat: "chargers_cables" as CategoryKey,
@@ -111,13 +117,15 @@ const defaultHeroSlides: HeroSlide[] = [
     id: "slide-oraimo-freepods",
     slide_type: "product",
     badge: "صوت نقي وباس عميق",
-    title_ar: "سماعة أوريمو Oraimo FreePods 3C اللاسلكية الأصلية",
+    badge_en: "Pure Audio & Deep Bass",
+    title_ar: "سماعة Oraimo FreePods 3C اللاسلكية الأصلية",
     title_en: "Oraimo FreePods 3C True Wireless Earbuds",
     subtitle_ar: "عمر بطارية 36 ساعة مع علبة الشحن وميكروفونات عزل الضوضاء ENC",
     subtitle_en: "36-hour total battery life, 4-mic ENC noise reduction",
     price: "750",
     oldPrice: "950",
-    tag: "بلوتوث 5.3 رسمي",
+    tag: "Bluetooth 5.3 رسمي",
+    tag_en: "Official Bluetooth 5.3",
     image: "/product-images/oraimo-freepods-3c-box.jpg",
     product_id: "prod-oraimo-freepods-3c",
     cat: "audio" as CategoryKey,
@@ -160,6 +168,27 @@ export const Home: React.FC = () => {
   }, [settings.custom_categories]);
 
   const currentSlide = slides[slideIndex % slides.length];
+  const slideTextEn = (slide: HeroSlide, field: 'badge' | 'tag'): string => {
+    const explicit = field === 'badge' ? slide.badge_en : slide.tag_en;
+    if (explicit?.trim()) return explicit.trim();
+    const raw = String((field === 'badge' ? slide.badge : slide.tag) || '').trim();
+    if (!raw || !/[\u0600-\u06FF]/.test(raw)) return raw;
+    const known: [RegExp, string][] = [
+      [/عزل ضوضاء|ANC/i, 'Pure Audio & ANC'],
+      [/شواحن|HUNTER|GaN/i, 'Original Fast Chargers'],
+      [/iPhone|آيفون/i, 'iPhone Collection'],
+      [/تسبيح|Tasbih/i, 'Smart Tasbih Collection'],
+      [/ضمان.*12|12.*شهر/i, '12-Month Official Warranty'],
+      [/ضمان/i, 'Verified Warranty'],
+      [/جديد|حصري/i, 'New & Exclusive'],
+      [/الأكثر مبيعاً|الأكثر طلباً/i, 'Best Seller'],
+      [/عرض|تخفيض|خصم/i, 'Special Offer'],
+    ];
+    for (const [re, label] of known) {
+      if (re.test(raw)) return label;
+    }
+    return '';
+  };
   const Arrow = isRTL ? ArrowLeft : ArrowRight;
   const DiagonalArrow = isRTL ? ArrowUpLeft : ArrowUpRight;
   const shop = (category: CategoryKey = "all") =>
@@ -420,7 +449,7 @@ export const Home: React.FC = () => {
             </span>
             <div>
               <strong>{ar ? "منتجات أصلية 100%" : "100% Genuine Products"}</strong>
-              <span>{ar ? "كاش · إنستاباي · فودافون كاش" : "COD · InstaPay · Vodafone Cash"}</span>
+              <span>{ar ? "كاش · InstaPay · Vodafone Cash" : "COD · InstaPay · Vodafone Cash"}</span>
             </div>
           </div>
 
@@ -492,10 +521,10 @@ export const Home: React.FC = () => {
                         className="w-full h-auto max-h-[260px] xs:max-h-[320px] sm:max-h-[420px] md:max-h-[480px] object-cover sm:object-contain mx-auto transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.015]"
                       />
                       <ProductWatermark size="md" className="bottom-4 end-4" />
-                      {slide.badge && (
+                      {slide.badge && (ar || slideTextEn(slide, 'badge')) && (
                         <div className="absolute top-3 start-4 sm:top-5 sm:start-8 z-10 pointer-events-none">
                           <span className="joe-shimmer-badge inline-block px-3 py-1 rounded-full bg-slate-900/90 backdrop-blur-md text-amber-400 text-xs sm:text-sm font-black shadow-lg border border-amber-400/40 font-cairo">
-                            {slide.badge}
+                            {ar ? slide.badge : slideTextEn(slide, 'badge')}
                           </span>
                         </div>
                       )}
@@ -528,9 +557,9 @@ export const Home: React.FC = () => {
                               )}
                             </div>
                           )}
-                          {slide.tag && (
+                          {slide.tag && (ar || slideTextEn(slide, 'tag')) && (
                             <span className="hidden sm:inline-block px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200">
-                              {slide.tag}
+                              {ar ? slide.tag : slideTextEn(slide, 'tag')}
                             </span>
                           )}
                         </div>
@@ -617,7 +646,7 @@ export const Home: React.FC = () => {
                   <button
                     key={idx}
                     type="button"
-                    aria-label={`انتقل إلى العرض ${idx + 1}`}
+                    aria-label={ar ? `انتقل إلى العرض ${idx + 1}` : `Go to slide ${idx + 1}`}
                     onClick={() => setSlideIndex(idx)}
                     className={`h-2 rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       (slideIndex % slides.length) === idx
@@ -653,7 +682,7 @@ export const Home: React.FC = () => {
             },
             {
               icon: CreditCard,
-              a: "دفع عند الاستلام · إنستاباي · فودافون كاش",
+              a: "دفع عند الاستلام · InstaPay · Vodafone Cash",
               e: "COD · InstaPay · Vodafone Cash",
             },
             {
@@ -680,7 +709,7 @@ export const Home: React.FC = () => {
                         : "Fast shipping to all Egyptian governorates with phone confirmation."
                       : index === 2
                       ? ar
-                        ? "خيارات دفع مرنة تشمل الدفع نقداً عند الاستلام، أو التحويل الفوري عبر إنستاباي ومحافظ فودافون كاش."
+                        ? "خيارات دفع مرنة تشمل الدفع نقداً عند الاستلام، أو التحويل الفوري عبر InstaPay ومحافظ Vodafone Cash."
                         : "Flexible payment options: Cash on delivery, InstaPay, and Vodafone Cash."
                       : ar
                       ? "منتجات أصلية من كبرى الشركات العالمية مثل Apple وAnker وONMUST وJoyroom."
@@ -900,7 +929,7 @@ export const Home: React.FC = () => {
                     {ar ? "أقسام الكابلات حسب السوكيت" : "Cables by Connector"}
                   </h3>
                   <p className="text-[11px] text-slate-600">
-                    {ar ? "كابلات آيفون Lightning، تايب سي إلى تايب سي، USB-A، مايكرو و3×1" : "Lightning, Type-C to Type-C, USB-A to Type-C, Micro & 3-in-1"}
+                    {ar ? "كابلات iPhone Lightning وUSB-C إلى USB-C وUSB-A وMicro و3×1" : "Lightning, Type-C to Type-C, USB-A to Type-C, Micro & 3-in-1"}
                   </p>
                 </div>
               </div>
@@ -1054,7 +1083,7 @@ export const Home: React.FC = () => {
                   ? "على ذوقك"
                   : "JUST FOR YOU"
                 : ar
-                  ? "من تشكيلة جو ستور"
+                  ? "من تشكيلة JOE Store"
                   : "THE JOE SELECTION"}
             </span>
             <h2 className="text-xl sm:text-2xl md:text-3xl font-black text-slate-900">
@@ -1078,12 +1107,12 @@ export const Home: React.FC = () => {
         >
           {[
             { key: "all", a: "اختياراتنا", e: "Our picks" },
-            { key: "headsets", a: "هيدسيت وإيربودز", e: "Headsets" },
+            { key: "headsets", a: "سماعات لاسلكية وAirPods", e: "Headsets" },
             { key: "chargers", a: "شواحن سريعة", e: "Chargers" },
             { key: "smartwatches", a: "ساعات ذكية", e: "Watches" },
-            { key: "powerbanks", a: "باور بانك", e: "Power banks" },
+            { key: "powerbanks", a: "بنوك طاقة", e: "Power banks" },
             { key: "smart_rings", a: "خواتم التسبيح", e: "Smart Rings" },
-            { key: "cases_protection", a: "كفرات وجرابات", e: "Cases" },
+            { key: "cases_protection", a: "جرابات وحماية", e: "Cases" },
           ].map(({ key, a, e }) => (
             <button
               key={key}

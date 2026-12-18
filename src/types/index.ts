@@ -65,10 +65,18 @@ export type ProductCondition = 'brand_new' | 'mint' | 'used_good' | 'unknown' | 
 
 export interface ProductFeatureBanner {
   title: string;
+  title_ar?: string;
+  title_en?: string;
   subtitle?: string;
+  subtitle_ar?: string;
+  subtitle_en?: string;
   description: string;
+  description_ar?: string;
+  description_en?: string;
   image_url: string;
   tag?: string;
+  tag_ar?: string;
+  tag_en?: string;
 }
 
 export interface CustomerReviewItem {
@@ -145,6 +153,10 @@ export interface Product {
   description_ar: string;
   description_en: string;
   specs: { [key: string]: string };
+  specs_ar?: { [key: string]: string };
+  specs_en?: { [key: string]: string };
+  warranty?: string;
+  warranty_en?: string;
   warranty_months: number;
   rating: number;
   reviews_count: number;
@@ -156,7 +168,11 @@ export interface Product {
   created_at?: string;
   bought_past_month?: number;
   about_item?: string[];
+  about_item_ar?: string[];
+  about_item_en?: string[];
   quick_specs?: { [key: string]: string };
+  quick_specs_ar?: { [key: string]: string };
+  quick_specs_en?: { [key: string]: string };
   feature_banners?: ProductFeatureBanner[];
   frequently_bought_together?: string[];
   rating_breakdown?: RatingBreakdown;
@@ -349,13 +365,17 @@ export interface HeroSlide {
   id: string;
   slide_type?: 'product' | 'banner';
   badge: string;
+  badge_en?: string;
+  title?: string;
   title_ar: string;
   title_en: string;
+  subtitle?: string;
   subtitle_ar: string;
   subtitle_en: string;
   price?: string;
   oldPrice?: string;
   tag?: string;
+  tag_en?: string;
   image: string;
   cat?: CategoryKey;
   linked_product_id?: string;

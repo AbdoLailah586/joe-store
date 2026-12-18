@@ -52,13 +52,13 @@ export const Navbar: React.FC = () => {
   const headerRef = useRef<HTMLElement>(null);
   const menu = useRef<HTMLDialogElement>(null);
   const categories: { key: CategoryKey; ar: string; en: string }[] = [
-    { key: "iphones", ar: "هواتف آيفون", en: "iPhones" },
+    { key: "iphones", ar: "هواتف iPhone", en: "iPhones" },
     { key: "feature_phones", ar: "هواتف زراير", en: "Feature Phones" },
     { key: "chargers", ar: "شواحن", en: "Chargers" },
     { key: "cables", ar: "كابلات", en: "Cables" },
     { key: "car_chargers", ar: "شواحن سيارات", en: "Car Chargers" },
     { key: "wireless_chargers", ar: "شواحن لاسلكية", en: "Wireless Chargers" },
-    { key: "headsets", ar: "إيربودز وبلوتوث", en: "Bluetooth Earbuds" },
+    { key: "headsets", ar: "AirPods وبلوتوث", en: "Bluetooth Earbuds" },
     { key: "headphones", ar: "سماعات هيدفون", en: "Over-Ear Headphones" },
     { key: "wired_earphones", ar: "سماعات سلكية", en: "Wired Earphones" },
     { key: "retro_radios", ar: "راديو كلاسيك", en: "Retro Radios" },
@@ -141,7 +141,7 @@ export const Navbar: React.FC = () => {
             <span>
               <MapPin size={13} />
               {ar
-                ? "جو ستور · المنصورة، شارع الإمام محمد عبده"
+                ? "JOE Store · المنصورة، شارع الإمام محمد عبده"
                 : "JOE STORE · Mansoura, Imam Mohamed Abdo St."}
             </span>
             <div>

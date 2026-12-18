@@ -75,11 +75,19 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const isArLocale = (): boolean => {
+  if (typeof document !== 'undefined' && document.documentElement?.lang === 'en') return false;
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('joe_store_lang') === 'en') return false;
+  } catch {}
+  return true;
+};
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [pendingSecondFactor,setPendingSecondFactor]=useState(false);
   const acceptSignIn=(res:any)=>{
     if(res.requiresTotp){setUser(null);setPendingSecondFactor(true);return false}
-    if(!res.success||!res.user)throw new Error(res.error||'تعذر تسجيل الدخول.');
+    if(!res.success||!res.user)throw new Error(res.error||(isArLocale()?'تعذر تسجيل الدخول.':'Unable to sign in.'));
     activeUserId.current=res.user.id;setSessionReady(true);setUser(res.user);setPendingSecondFactor(false);closeAuthModal();return true;
   };
   const completeSecondFactor=async(code:string)=>{const res=await neonDb.verifyTotpLogin('',code);acceptSignIn(res)};
@@ -111,12 +119,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (activeUserId.current !== userId) return false;
       if (!result.success) {
         setUser(previous => previous?.id === userId ? { ...previous, role: 'customer', admin_permissions: [] } : previous);
-        setAccessRefreshError(result.error || 'تعذر تحديث صلاحيات الحساب. أعد المحاولة.');
+        setAccessRefreshError(result.error || (isArLocale() ? 'تعذر تحديث صلاحيات الحساب. أعد المحاولة.' : 'Unable to refresh account permissions. Please try again.'));
         return false;
       }
       if (!result.exists) {
         setUser(previous => previous?.id === userId ? { ...previous, role: 'customer', admin_permissions: [] } : previous);
-        setAccessRefreshError('سجّل الدخول مرة أخرى لتوثيق الجلسة وتحديث صلاحيات حسابك.');
+        setAccessRefreshError(isArLocale() ? 'سجّل الدخول مرة أخرى لتوثيق الجلسة وتحديث صلاحيات حسابك.' : 'Sign in again to verify your session and refresh account permissions.');
         return false;
       }
       const role = result.role === 'admin' ? 'admin' : 'customer';
@@ -124,7 +132,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return true;
     }).catch(() => {
       setUser(previous => previous?.id === userId ? { ...previous, role: 'customer', admin_permissions: [] } : previous);
-      if (activeUserId.current === userId) setAccessRefreshError('تعذر تحديث صلاحيات الحساب. تأكد من الاتصال وأعد المحاولة.');
+      if (activeUserId.current === userId) setAccessRefreshError(isArLocale() ? 'تعذر تحديث صلاحيات الحساب. تأكد من الاتصال وأعد المحاولة.' : 'Unable to refresh account permissions. Check your connection and try again.');
       return false;
     }).finally(() => {
       if (activeUserId.current === userId) setIsAccessRefreshing(false);
@@ -141,7 +149,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!cancelled && activeUserId.current === idAtStart) {
         setUser(result.user || null);
       }
-    }).catch(() => { if (!cancelled) setAccessRefreshError('تعذر توثيق الجلسة. سجّل الدخول وأعد المحاولة.'); })
+    }).catch(() => { if (!cancelled) setAccessRefreshError(isArLocale() ? 'تعذر توثيق الجلسة. سجّل الدخول وأعد المحاولة.' : 'Unable to verify session. Please sign in and try again.'); })
       .finally(() => { if (!cancelled) setSessionReady(true); });
     return () => { cancelled = true; };
   }, []);
@@ -209,11 +217,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // A Google login only succeeds after the server accepts the signed credential.
   const loginWithGoogle = async (data: { credential: string }) => {
-    if (!data?.credential) throw new Error('لم تكتمل موافقة Google. أعيدي المحاولة.');
+    if (!data?.credential) throw new Error(isArLocale() ? 'لم تكتمل موافقة Google. أعد المحاولة.' : 'Google authorization did not complete. Please try again.');
     const res = await neonDb.persistGoogleUser(data);
     if(res.requiresTotp){acceptSignIn(res);return}
     if (!res.success || !res.user) {
-      throw new Error(res.error || 'تعذّر تسجيل الدخول بحساب Google.');
+      throw new Error(res.error || (isArLocale() ? 'تعذّر تسجيل الدخول بحساب Google.' : 'Unable to sign in with Google.'));
     }
     activeUserId.current = res.user.id; setSessionReady(true);
     setUser({ ...res.user, role: res.user.role || 'customer' });
@@ -224,7 +232,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loginWithEmail = async (email: string, pass: string, totpCode?: string): Promise<boolean> => {
     const result = await neonDb.authenticateUser(email.trim().toLowerCase(), pass);
     if(result.requiresTotp){acceptSignIn(result);return false}
-    if (!result.success || !result.user) throw new Error(result.error || 'البريد الإلكتروني أو كلمة المرور غير صحيحة.');
+    if (!result.success || !result.user) throw new Error(result.error || (isArLocale() ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة.' : 'Invalid email or password.'));
     activeUserId.current = result.user.id; setUser(result.user); setSessionReady(true); closeAuthModal(); return true;
   };
 
@@ -247,14 +255,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         closeAuthModal();
         return { success: true };
       }
-      return { success: false, error: res.error || 'كود التأكيد غير صحيح.' };
+      return { success: false, error: res.error || (isArLocale() ? 'كود التأكيد غير صحيح.' : 'Invalid verification code.') };
     } catch (err: any) {
-      return { success: false, error: err.message || 'تعذر التحقق من الكود.' };
+      return { success: false, error: err.message || (isArLocale() ? 'تعذر التحقق من الكود.' : 'Unable to verify code.') };
     }
   };
 
   const registerWithEmail = async (_name: string, _email: string, _pass: string, _phone: string): Promise<boolean> => {
-    throw new Error('إنشاء الحساب يتطلب تأكيد البريد بالكود أولًا.');
+    throw new Error(isArLocale() ? 'إنشاء الحساب يتطلب تأكيد البريد بالكود أولًا.' : 'Creating an account requires verifying your email code first.');
   };
 
   const logout = () => {
@@ -274,9 +282,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(null);
         return { success: true };
       }
-      return { success: false, error: res?.error || 'تعذر تسجيل الخروج من الأجهزة.' };
+      return { success: false, error: res?.error || (isArLocale() ? 'تعذر تسجيل الخروج من الأجهزة.' : 'Unable to sign out from other devices.') };
     } catch (err: any) {
-      return { success: false, error: err?.message || 'تعذر تسجيل الخروج من الأجهزة.' };
+      return { success: false, error: err?.message || (isArLocale() ? 'تعذر تسجيل الخروج من الأجهزة.' : 'Unable to sign out from other devices.') };
     }
   };
 
@@ -290,7 +298,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Profile Update (Name, Phone, Avatar, Addresses, Bio)
   const updateProfile = async (data: Partial<User>): Promise<{ success: boolean; error?: string }> => {
-    if (!user) return { success: false, error: 'غير مسجل دخول' };
+    if (!user) return { success: false, error: isArLocale() ? 'غير مسجل دخول' : 'Not signed in' };
     try {
       const updatedUser: User = { ...user, ...data };
       if (isAccountAdmin(updatedUser)) {
@@ -304,45 +312,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         avatar: data.avatar,
         addresses: data.addresses || updatedUser.addresses
       });
-        if (!saved.success) return { success: false, error: saved.error || 'تعذّر حفظ البيانات.' };
+        if (!saved.success) return { success: false, error: saved.error || (isArLocale() ? 'تعذّر حفظ البيانات.' : 'Unable to save profile data.') };
         const persistedUser = saved.user ? { ...updatedUser, ...saved.user } : updatedUser;
         setUser(persistedUser);
         writeStoredJson('joe_store_user', persistedUser);
       return { success: true };
     } catch (err: any) {
       console.error('updateProfile error:', err);
-      return { success: false, error: err.message || 'حدث خطأ أثناء حفظ البيانات.' };
+      return { success: false, error: err.message || (isArLocale() ? 'حدث خطأ أثناء حفظ البيانات.' : 'An error occurred while saving profile data.') };
     }
   };
 
   // Change Password
   const changePassword = async (oldPass: string, newPass: string): Promise<{ success: boolean; error?: string }> => {
-    if (!user) return { success: false, error: 'غير مسجل دخول' };
+    if (!user) return { success: false, error: isArLocale() ? 'غير مسجل دخول' : 'Not signed in' };
     try {
       const res = await neonDb.changePassword(user.id, oldPass, newPass);
       return res;
     } catch (err: any) {
-      return { success: false, error: err.message || 'فشل تحديث كلمة المرور.' };
+      return { success: false, error: err.message || (isArLocale() ? 'فشل تحديث كلمة المرور.' : 'Failed to update password.') };
     }
   };
 
-  const updateEmail = async (_newEmail: string): Promise<{ success: boolean; error?: string }> => ({ success: false, error: 'تغيير البريد يتطلب تسجيل دخول موثق بالبريد الجديد. تواصل مع الإدارة لنقل بيانات حسابك.' });
+  const updateEmail = async (_newEmail: string): Promise<{ success: boolean; error?: string }> => ({
+    success: false,
+    error: isArLocale()
+      ? 'تغيير البريد يتطلب تسجيل دخول موثق بالبريد الجديد. تواصل مع الإدارة لنقل بيانات حسابك.'
+      : 'Changing your email requires signing in with the new verified email. Contact support to transfer your account.'
+  });
 
   // Delete Account
   const deleteAccount = async (): Promise<{ success: boolean; error?: string }> => {
-    if (!user) return { success: false, error: 'غير مسجل دخول' };
+    if (!user) return { success: false, error: isArLocale() ? 'غير مسجل دخول' : 'Not signed in' };
     try {
       await neonDb.deleteUser(user.id);
       removeStorage('joe_store_user');
       setUser(null);
       return { success: true };
     } catch (err: any) {
-      return { success: false, error: err.message || 'فشل حذف الحساب.' };
+      return { success: false, error: err.message || (isArLocale() ? 'فشل حذف الحساب.' : 'Failed to delete account.') };
     }
   };
 
   const addAddress = async (addr: Omit<UserAddress, 'id'>) => {
-    if (!user) return { success: false, error: 'تسجيل الدخول مطلوب لحفظ العنوان.' };
+    if (!user) return { success: false, error: isArLocale() ? 'تسجيل الدخول مطلوب لحفظ العنوان.' : 'Sign-in is required to save an address.' };
     const newAddress: UserAddress = {
       ...addr,
       id: `addr-${Date.now()}`
@@ -352,7 +365,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const deleteAddress = async (id: string) => {
-    if (!user) return { success: false, error: 'تسجيل الدخول مطلوب.' };
+    if (!user) return { success: false, error: isArLocale() ? 'تسجيل الدخول مطلوب.' : 'Sign-in is required.' };
     const updated = user.addresses.filter(a => a.id !== id);
     return await updateProfile({ addresses: updated });
   };

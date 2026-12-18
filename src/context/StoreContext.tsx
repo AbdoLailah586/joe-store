@@ -74,6 +74,11 @@ import {
 import { syncSiteVerificationMeta } from '../utils/seo';
 import { startWebVitalsObserver } from '../utils/webVitals';
 
+const getActiveLang = (): 'ar' | 'en' => {
+  if (typeof document !== 'undefined' && document.documentElement?.lang === 'en') return 'en';
+  return readStorage('joe_store_lang') === 'en' ? 'en' : 'ar';
+};
+
 function readClientTelemetry(): Record<string, any> {
   if (typeof window === 'undefined') return {};
   const consented = hasAnalyticsConsent();
@@ -265,6 +270,16 @@ export const parseRouteFromLocation = (customUrl?: string): ParsedRoute => {
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user: account, sessionReady, adminSections: accountSections = [], adoptSessionUser } = useAuth();
+  const [seoLang, setSeoLang] = useState<'ar' | 'en'>(() => getActiveLang());
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const onLangChange = (ev: Event) => {
+      const next = (ev as CustomEvent)?.detail;
+      setSeoLang(next === 'en' ? 'en' : getActiveLang());
+    };
+    window.addEventListener('joe-lang-change', onLangChange);
+    return () => window.removeEventListener('joe-lang-change', onLangChange);
+  }, []);
   const accountAccessKey = `${account?.id || ''}:${account?.role || ''}:${accountSections.join(',')}`;
   const CURRENT_VERSION = 'v15_ac_202_cases_and_device_filters';
   const productCacheDirty = useRef(false);
@@ -764,47 +779,67 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ]);
 
   useEffect(() => {
-
     if (typeof window === 'undefined') return;
     const origin = window.location.origin;
-    const storeName = settings.store_name_ar || 'JOE Store | جو ستور';
+    const isAr = seoLang === 'ar';
+    const storeName = isAr
+      ? (settings.store_name_ar || 'JOE Store | جو ستور')
+      : (settings.store_name_en || 'JOE Store');
 
     if (currentTab === 'product' && selectedProductId) {
       const prod = products.find(p => p.id === selectedProductId);
       if (prod) {
+        const displayName = isAr ? (prod.name_ar || prod.name_en) : (prod.name_en || prod.name_ar);
+        const displayDesc = isAr
+          ? (prod.description_ar || `اشترِ ${displayName} بأفضل سعر في مصر مع ضمان معتمد من JOE Store وتوصيل سريع لكافة المحافظات.`)
+          : (prod.description_en || `Shop ${displayName} at the best price in Egypt with verified warranty from JOE Store and fast nationwide delivery.`);
         applyPageSeo({
-          title: `${prod.name_ar} | ${storeName}`,
-          description: prod.description_ar || `اشترِ ${prod.name_ar} بأفضل سعر في مصر مع ضمان معتمد من جو ستور وتوصيل سريع لكافة المحافظات.`,
+          title: `${displayName} | ${storeName}`,
+          description: displayDesc,
           path: `/product/${encodeURIComponent(prod.id)}`,
           image: prod.images?.[0],
           type: 'product',
-          jsonLd: buildProductJsonLd(origin, prod, settings)
+          jsonLd: buildProductJsonLd(origin, prod, settings, seoLang)
         });
         return;
       }
     }
 
-    const tabTitles: Partial<Record<AppTab, [string, string]>> = {
-      home: [storeName, 'متجر جو ستور بالمنصورة للإلكترونيات والأجهزة الذكية والآيفون والإكسسوارات الأصلية بضمان معتمد وتوصيل لكل محافظات مصر.'],
-      catalog: [`الكتالوج الشامل | ${storeName}`, 'تصفح أحدث الهواتف الذكية والسماعات والشواحن والساعات الذكية والكفرات الأصلية في جو ستور.'],
-      deals: [`العروض والخصومات | ${storeName}`, 'أقوى عروض وتخفيضات جو ستور على الهواتف والإكسسوارات الأصلية.'],
-      finder: [`دليل اختيار الجراب والإسكرينة | ${storeName}`, 'اعثر على الكفر والإسكرينة المناسبة لموبايلك في ثوانٍ في جو ستور.'],
-      'track-order': [`تتبع طلبك | ${storeName}`, 'تابع حالة شحنتك وطلبك لحظة بلحظة من جو ستور.'],
-      points: [`النقاط والمكافآت | ${storeName}`, 'اجمع نقاط مع كل طلب وتقييم وحوّلها لخصومات فورية في متجر جو ستور.'],
-      checkout: [`إتمام الطلب | ${storeName}`, 'أكمل طلبك مع تحديد موقعك بدقة والدفع عند الاستلام أو أونلاين بأمان.'],
-      terms: [`الشروط والأحكام | ${storeName}`, 'الشروط والأحكام المنظمة للتسوق والاستخدام في متجر جو ستور.'],
-      privacy: [`سياسة الخصوصية | ${storeName}`, 'كيف نحمي بياناتك وموقع التوصيل وسرية معاملاتك في جو ستور.'],
-      refund: [`سياسة الاسترجاع والاستبدال | ${storeName}`, 'شروط الاستبدال والاسترجاع والضمان لمنتجات جو ستور.'],
-      shipping: [`سياسة الشحن والتوصيل | ${storeName}`, 'مواعيد ورسوم التوصيل لجميع محافظات مصر من المنصورة.']
-    };
+    const tabTitles: Partial<Record<AppTab, [string, string]>> = isAr
+      ? {
+          home: [storeName, 'متجر JOE Store بالمنصورة للإلكترونيات والأجهزة الذكية وهواتف iPhone والإكسسوارات الأصلية بضمان معتمد وتوصيل لكل محافظات مصر.'],
+          catalog: [`الكتالوج الشامل | ${storeName}`, 'تصفح أحدث الهواتف الذكية والسماعات والشواحن والساعات الذكية والجرابات الأصلية في JOE Store.'],
+          deals: [`العروض والخصومات | ${storeName}`, 'أقوى عروض وتخفيضات JOE Store على الهواتف والإكسسوارات الأصلية.'],
+          finder: [`دليل اختيار الجراب والاسكرينة | ${storeName}`, 'اعثر على الجراب وواقي الشاشة المناسب لهاتفك في ثوانٍ في JOE Store.'],
+          'track-order': [`تتبع طلبك | ${storeName}`, 'تابع حالة شحنتك وطلبك لحظة بلحظة من JOE Store.'],
+          points: [`النقاط والمكافآت | ${storeName}`, 'اجمع نقاط مع كل طلب وتقييم وحوّلها لخصومات فورية في متجر JOE Store.'],
+          checkout: [`إتمام الطلب | ${storeName}`, 'أكمل طلبك مع تحديد موقعك بدقة والدفع عند الاستلام أو أونلاين بأمان.'],
+          terms: [`الشروط والأحكام | ${storeName}`, 'الشروط والأحكام المنظمة للتسوق والاستخدام في متجر JOE Store.'],
+          privacy: [`سياسة الخصوصية | ${storeName}`, 'كيف نحمي بياناتك وموقع التوصيل وسرية معاملاتك في JOE Store.'],
+          refund: [`سياسة الاسترجاع والاستبدال | ${storeName}`, 'شروط الاستبدال والاسترجاع والضمان لمنتجات JOE Store.'],
+          shipping: [`سياسة الشحن والتوصيل | ${storeName}`, 'مواعيد ورسوم التوصيل لجميع محافظات مصر من المنصورة.']
+        }
+      : {
+          home: [storeName, 'JOE Store in El Mansoura for electronics, iPhones, and genuine smart accessories with verified warranty and nationwide shipping across Egypt.'],
+          catalog: [`Full Catalog | ${storeName}`, 'Browse genuine smartphones, earbuds, chargers, smartwatches, and phone cases at JOE Store.'],
+          deals: [`Deals & Offers | ${storeName}`, 'Latest discounts and special offers from JOE Store on phones and genuine accessories.'],
+          finder: [`Case & Screen Guide | ${storeName}`, 'Find the exact compatible case and screen protector for your phone at JOE Store.'],
+          'track-order': [`Track Order | ${storeName}`, 'Track your order and shipment status live at JOE Store.'],
+          points: [`Points & Rewards | ${storeName}`, 'Earn loyalty points on orders and reviews and redeem them for instant discounts at JOE Store.'],
+          checkout: [`Checkout | ${storeName}`, 'Complete your order with accurate GPS delivery location and cash or online payment.'],
+          terms: [`Terms & Conditions | ${storeName}`, 'Terms and conditions governing shopping and usage at JOE Store.'],
+          privacy: [`Privacy Policy | ${storeName}`, 'How we protect your personal data, delivery location, and transactions at JOE Store.'],
+          refund: [`Warranty & Return Policy | ${storeName}`, 'Warranty coverage, replacement, and return conditions at JOE Store.'],
+          shipping: [`Shipping Policy | ${storeName}`, 'Delivery timeframes and shipping rates across all Egyptian governorates from El Mansoura.']
+        };
     const [title, description] = tabTitles[currentTab] || [storeName, tabTitles.home![1]];
     applyPageSeo({
       title,
       description,
       path: `${window.location.pathname}${window.location.search}`,
-      jsonLd: currentTab === 'home' ? buildStoreJsonLd(origin, settings) : undefined
+      jsonLd: currentTab === 'home' ? buildStoreJsonLd(origin, settings, seoLang) : undefined
     });
-  }, [currentTab, selectedProductId, selectedCategory, searchQuery, products, settings]);
+  }, [currentTab, selectedProductId, selectedCategory, searchQuery, products, settings, seoLang]);
 
   // Sync state when user clicks Browser Back/Forward buttons
   useEffect(() => {
@@ -1225,15 +1260,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     patch: BulkProductPatch
   ): Promise<{ success: boolean; updatedCount?: number; error?: string }> => {
     if (!accountSections.includes('products')) {
-      return { success: false, error: 'ليس لديك صلاحية تعديل المنتجات.' };
+      return { success: false, error: getActiveLang() === 'ar' ? 'ليس لديك صلاحية تعديل المنتجات.' : 'You do not have permission to edit products.' };
     }
     const cleanIds = Array.from(new Set(productIds.map(id => String(id || '').trim()).filter(Boolean)));
     if (cleanIds.length === 0) {
-      return { success: false, error: 'اختر منتجًا واحدًا على الأقل.' };
+      return { success: false, error: getActiveLang() === 'ar' ? 'اختر منتجًا واحدًا على الأقل.' : 'Select at least one product.' };
     }
     const check = validateBulkProductPatch(patch);
     if (!check.valid || !('patch' in check)) {
-      return { success: false, error: 'error' in check ? check.error : 'بيانات التعديل الجماعي غير صالحة.' };
+      return { success: false, error: 'error' in check ? check.error : (getActiveLang() === 'ar' ? 'بيانات التعديل الجماعي غير صالحة.' : 'Invalid bulk update payload.') };
     }
 
     const idSet = new Set(cleanIds);
@@ -1255,7 +1290,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         cleanIds.forEach(id => locallyEditedIds.current.delete(id));
         return {
           success: false,
-          error: res?.error || 'تعذر تنفيذ التعديل الجماعي في قاعدة البيانات.'
+          error: res?.error || (getActiveLang() === 'ar' ? 'تعذر تنفيذ التعديل الجماعي في قاعدة البيانات.' : 'Unable to apply bulk update in the database.')
         };
       }
       cleanIds.forEach(id => locallyEditedIds.current.delete(id));
@@ -1266,7 +1301,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cleanIds.forEach(id => locallyEditedIds.current.delete(id));
       return {
         success: false,
-        error: err?.message || 'حدث خطأ أثناء الاتصال بالخادم.'
+        error: err?.message || (getActiveLang() === 'ar' ? 'حدث خطأ أثناء الاتصال بالخادم.' : 'A server connection error occurred.')
       };
     }
   };
@@ -1444,19 +1479,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const createOrder = async (
     orderData: Omit<Order, 'id' | 'order_number' | 'created_at' | 'updated_at' | 'whatsapp_notification_sent'>
   ): Promise<Order> => {
-    if (!deviceIsOnline() || isOfflineCatalog) throw new Error('اتصل بالإنترنت وحدّث الكتالوج قبل تأكيد الطلب. سلتك محفوظة ولن يتم إرسال الطلب تلقائيًا.');
+    const isAr = getActiveLang() === 'ar';
+    if (!deviceIsOnline() || isOfflineCatalog) {
+      throw new Error(
+        isAr
+          ? 'اتصل بالإنترنت وحدّث الكتالوج قبل تأكيد الطلب. سلتك محفوظة ولن يتم إرسال الطلب تلقائيًا.'
+          : 'Connect to the internet and refresh the catalog before placing your order. Your cart is saved and was not submitted.'
+      );
+    }
     const checkedItems = orderData.items.map(item => {
       const current = products.find(product => product.id === item.product.id);
       if (!current || current.is_active === false || !current.in_stock || current.price <= 0
         || item.quantity <= 0 || item.quantity > current.stock) {
-        throw new Error('أحد المنتجات غير متاح بهذه الكمية. راجع عربة التسوق قبل تأكيد الطلب.');
+        throw new Error(
+          isAr
+            ? 'أحد المنتجات غير متاح بهذه الكمية. راجع عربة التسوق قبل تأكيد الطلب.'
+            : 'One of the products is unavailable in the requested quantity. Please review your cart.'
+        );
       }
       if (current.price !== item.product.price) {
-        throw new Error('تم تحديث سعر أحد المنتجات. راجع عربة التسوق ثم أكد الطلب.');
+        throw new Error(
+          isAr
+            ? 'تم تحديث سعر أحد المنتجات. راجع عربة التسوق ثم أكد الطلب.'
+            : 'A product price was updated. Please review your cart before confirming.'
+        );
       }
       return { ...item, product: current };
     });
-    if (!checkedItems.length) throw new Error('عربة التسوق فارغة.');
+    if (!checkedItems.length) throw new Error(isAr ? 'عربة التسوق فارغة.' : 'Your cart is empty.');
     const orderNumber = `JOE-${Math.floor(10000 + Math.random() * 90000)}`;
     const idempotencyKey =
       orderData.idempotency_key ||
@@ -1477,7 +1527,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const persisted: any = await neonDb.createOrder(newOrder);
     if (!persisted || (typeof persisted === 'object' && persisted.success === false)) {
-      throw new Error('تعذّر حفظ الطلب. سلتك محفوظة، حاول مرة أخرى.');
+      throw new Error(
+        isAr
+          ? 'تعذّر حفظ الطلب. سلتك محفوظة، حاول مرة أخرى.'
+          : 'Unable to save your order. Your cart is saved, please try again.'
+      );
     }
     if (typeof persisted === 'object') {
       if (persisted.id) newOrder.id = persisted.id;
@@ -1585,7 +1639,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     trackingNo?: string,
     override?: { override: boolean; overrideReason: string }
   ) => {
-    if (!accountSections.includes('orders')) throw new Error('هذا الإجراء يحتاج صلاحية الطلبات.');
+    if (!accountSections.includes('orders')) throw new Error(getActiveLang() === 'ar' ? 'هذا الإجراء يحتاج صلاحية الطلبات.' : 'Orders permission is required for this action.');
     const persisted = await neonDb.updateOrderStatus(orderId,newStatus,{courierName:courier,override:override?.override,overrideReason:override?.overrideReason});
     if(!persisted.success) return persisted;
 
@@ -1605,7 +1659,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updatePaymentStatus = async (orderId: string, status: 'unpaid' | 'deposit_paid' | 'paid' | 'verified') => {
-    if (!accountSections.includes('orders')) throw new Error('هذا الإجراء يحتاج صلاحية الطلبات.');
+    if (!accountSections.includes('orders')) throw new Error(getActiveLang() === 'ar' ? 'هذا الإجراء يحتاج صلاحية الطلبات.' : 'Orders permission is required for this action.');
     await neonDb.updateOrderState(orderId, { payment_status: status });
 
     setOrders(prev => prev.map(o => {

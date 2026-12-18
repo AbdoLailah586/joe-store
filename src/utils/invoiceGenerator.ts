@@ -3,6 +3,7 @@ import type { Order, PrintTemplateSettings, StoreSettings } from '../types';
 import { formatDeliveryAddress } from './deliveryAddress';
 
 export interface ElectronicInvoiceData {
+  language?: 'ar' | 'en';
   invoiceNumber: string;
   orderNumber: string;
   issuedAt: string;
@@ -60,11 +61,13 @@ function generateQrDataUri(payload: string): string {
 
 export function buildElectronicInvoiceData(
   order: Order,
-  settings: Partial<StoreSettings>
+  settings: Partial<StoreSettings>,
+  language: string = 'ar'
 ): ElectronicInvoiceData {
+  const en = language === 'en';
   const invoiceNumber = order.invoice_number || `INV-${order.order_number}`;
   const issuedIso = order.created_at || new Date().toISOString();
-  const issuedAt = new Date(issuedIso).toLocaleString('ar-EG-u-nu-latn', {
+  const issuedAt = new Date(issuedIso).toLocaleString(en ? 'en-US' : 'ar-EG-u-nu-latn', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -72,11 +75,15 @@ export function buildElectronicInvoiceData(
     minute: '2-digit',
   });
 
-  const sellerName = settings.store_name_ar || 'جو ستور - JOE STORE';
-  const sellerAddress = settings.store_address_ar || 'المنصورة، الدقهلية، مصر';
+  const sellerName = en
+    ? (settings.store_name_en || settings.store_name_ar || 'JOE STORE')
+    : (settings.store_name_ar || 'جو ستور - JOE STORE');
+  const sellerAddress = en
+    ? (settings.store_address_en || settings.store_address_ar || 'El Mansoura, Dakahlia, Egypt')
+    : (settings.store_address_ar || 'المنصورة، الدقهلية، مصر');
   const sellerPhone = settings.store_phone || '01554826209';
-  const commercialRegister = String(settings.commercial_register || '').trim() || 'قيد التحديث';
-  const taxId = String(settings.tax_id || '').trim() || 'قيد التحديث';
+  const commercialRegister = String(settings.commercial_register || '').trim() || (en ? 'Pending Update' : 'قيد التحديث');
+  const taxId = String(settings.tax_id || '').trim() || (en ? 'Pending Update' : 'قيد التحديث');
 
   const vatRateRaw = Number(settings.vat_rate || 0);
   const vatRate = Number.isFinite(vatRateRaw) && vatRateRaw > 0 && vatRateRaw <= 25 ? vatRateRaw : 0;
@@ -91,24 +98,36 @@ export function buildElectronicInvoiceData(
   const vatAmount = vatRate > 0 ? Math.round((taxableBase * vatRate) / (100 + vatRate)) : 0;
   const preVatSubtotal = Math.max(0, taxableBase - vatAmount);
 
-  const paymentMethodLabel =
-    order.payment_method === 'cod'
-      ? 'الدفع عند الاستلام (COD)'
-      : order.payment_method === 'instapay'
-        ? 'إنستاباي (InstaPay)'
-        : order.payment_method === 'vodafone_cash'
-          ? 'فودافون كاش'
-          : 'بطاقة بنكية أونلاين';
+  const paymentMethodLabel = en
+    ? (order.payment_method === 'cod'
+        ? 'Cash on Delivery (COD)'
+        : order.payment_method === 'instapay'
+          ? 'InstaPay'
+          : order.payment_method === 'vodafone_cash'
+            ? 'Vodafone Cash'
+            : 'Online Card Payment')
+    : (order.payment_method === 'cod'
+        ? 'الدفع عند الاستلام (COD)'
+        : order.payment_method === 'instapay'
+          ? 'إنستاباي (InstaPay)'
+          : order.payment_method === 'vodafone_cash'
+            ? 'فودافون كاش'
+            : 'بطاقة بنكية أونلاين');
 
   const isDeposit = order.payment_scope === 'deposit' && Number(order.deposit_amount || 0) > 0;
   const depositAmount = isDeposit ? Number(order.deposit_amount || 0) : 0;
 
-  const paymentStatusLabel =
-    order.payment_status === 'paid' || order.payment_status === 'verified'
-      ? 'مدفوعة / موثقة'
-      : order.payment_status === 'deposit_paid' || isDeposit
-        ? `عربون ${depositAmount.toLocaleString('en-US')} ج.م (${order.payment_status === 'deposit_paid' ? 'مدفوع' : 'قيد التأكيد'})`
-        : 'مستحقة عند الاستلام';
+  const paymentStatusLabel = en
+    ? (order.payment_status === 'paid' || order.payment_status === 'verified'
+        ? 'Paid / Verified'
+        : order.payment_status === 'deposit_paid' || isDeposit
+          ? `Deposit ${depositAmount.toLocaleString('en-US')} EGP (${order.payment_status === 'deposit_paid' ? 'Paid' : 'Pending Verification'})`
+          : 'Due on Delivery')
+    : (order.payment_status === 'paid' || order.payment_status === 'verified'
+        ? 'مدفوعة / موثقة'
+        : order.payment_status === 'deposit_paid' || isDeposit
+          ? `عربون ${depositAmount.toLocaleString('en-US')} ج.م (${order.payment_status === 'deposit_paid' ? 'مدفوع' : 'قيد التأكيد'})`
+          : 'مستحقة عند الاستلام');
 
   const qrPayload = [
     `STORE:${sellerName}`,
@@ -122,6 +141,7 @@ export function buildElectronicInvoiceData(
   ].join('|');
 
   return {
+    language: en ? 'en' : 'ar',
     invoiceNumber,
     orderNumber: order.order_number,
     issuedAt,
@@ -131,23 +151,26 @@ export function buildElectronicInvoiceData(
     sellerPhone,
     commercialRegister,
     taxId,
-    buyerName: order.customer_name || 'عميل جو ستور',
+    buyerName: order.customer_name || (en ? 'JOE Store Customer' : 'عميل جو ستور'),
     buyerPhone: order.customer_phone || '',
     buyerAddress:
-      formatDeliveryAddress(order) || [order.governorate, order.city].filter(Boolean).join(' - '),
+      formatDeliveryAddress(order, en ? 'en' : 'ar') || [order.governorate, order.city].filter(Boolean).join(' - '),
     paymentMethodLabel,
     paymentStatusLabel,
     items: (order.items || []).map((item) => {
       const unitPrice = Number(item.product?.price || 0);
       const quantity = Math.max(1, Number(item.quantity || 1));
+      const defaultColor = en ? (item.product?.color_en || item.product?.color_ar) : (item.product?.color_ar || item.product?.color_en);
       const variant = [
         item.selected_storage || item.product?.storage,
-        item.selected_color || item.product?.color_ar,
+        item.selected_color || defaultColor,
       ]
         .filter(Boolean)
         .join(' • ');
       return {
-        name: item.product?.name_ar || item.product?.name_en || 'منتج',
+        name: en
+          ? (item.product?.name_en || item.product?.name_ar || 'Product')
+          : (item.product?.name_ar || item.product?.name_en || 'منتج'),
         variant,
         quantity,
         unitPrice,
@@ -173,6 +196,9 @@ export function printElectronicInvoice(inv: ElectronicInvoiceData): boolean {
   if (!printWin) return false;
   try { printWin.opener = null; } catch {}
 
+  const en = inv.language === 'en';
+  const cur = en ? 'EGP' : 'ج.م';
+
   const rowsHtml = inv.items
     .map(
       (item, idx) => `
@@ -182,17 +208,17 @@ export function printElectronicInvoice(inv: ElectronicInvoiceData): boolean {
           item.variant ? `<div class="sub">${escapeHtml(item.variant)}</div>` : ''
         }</td>
         <td>${item.quantity}</td>
-        <td>${item.unitPrice.toLocaleString('en-US')} ج.م</td>
-        <td><strong>${item.lineTotal.toLocaleString('en-US')} ج.م</strong></td>
+        <td>${item.unitPrice.toLocaleString('en-US')} ${cur}</td>
+        <td><strong>${item.lineTotal.toLocaleString('en-US')} ${cur}</strong></td>
       </tr>`
     )
     .join('');
 
   const html = `<!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="${en ? 'en' : 'ar'}" dir="${en ? 'ltr' : 'rtl'}">
 <head>
 <meta charset="utf-8" />
-<title>فاتورة إلكترونية ${escapeHtml(inv.invoiceNumber)}</title>
+<title>${en ? 'Electronic Invoice' : 'فاتورة إلكترونية'} ${escapeHtml(inv.invoiceNumber)}</title>
 <style>
   * { box-sizing: border-box; font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; }
   body { margin: 0; padding: 24px; color: #0f172a; background: #fff; }
@@ -204,10 +230,10 @@ export function printElectronicInvoice(inv: ElectronicInvoiceData): boolean {
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
   .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; font-size: 12px; line-height: 1.7; }
   table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 12px; }
-  th, td { border-bottom: 1px solid #e2e8f0; padding: 9px 8px; text-align: right; }
+  th, td { border-bottom: 1px solid #e2e8f0; padding: 9px 8px; text-align: ${en ? 'left' : 'right'}; }
   th { background: #f1f5f9; font-weight: 800; }
   .sub { font-size: 11px; color: #64748b; }
-  .totals { width: 320px; margin-right: auto; font-size: 13px; }
+  .totals { width: 320px; ${en ? 'margin-left: auto' : 'margin-right: auto'}; font-size: 13px; }
   .totals div { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #e2e8f0; }
   .totals .grand { font-size: 16px; font-weight: 900; border-top: 2px solid #0f172a; border-bottom: none; padding-top: 8px; }
   .foot { margin-top: 18px; padding-top: 12px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
@@ -218,28 +244,28 @@ export function printElectronicInvoice(inv: ElectronicInvoiceData): boolean {
   <div class="sheet">
     <div class="header">
       <div>
-        <h1>فاتورة إلكترونية — ${escapeHtml(inv.sellerName)}</h1>
+        <h1>${en ? 'Electronic Invoice' : 'فاتورة إلكترونية'} — ${escapeHtml(inv.sellerName)}</h1>
         <div class="meta">
-          <div>رقم الفاتورة: <strong>${escapeHtml(inv.invoiceNumber)}</strong> | رقم الطلب: <strong>#${escapeHtml(inv.orderNumber)}</strong></div>
-          <div>تاريخ الإصدار: ${escapeHtml(inv.issuedAt)}</div>
-          <div>السجل التجاري: <strong>${escapeHtml(inv.commercialRegister)}</strong> | الرقم الضريبي: <strong>${escapeHtml(inv.taxId)}</strong></div>
-          <div>العنوان: ${escapeHtml(inv.sellerAddress)} | هاتف: ${escapeHtml(inv.sellerPhone)}</div>
+          <div>${en ? 'Invoice No:' : 'رقم الفاتورة:'} <strong>${escapeHtml(inv.invoiceNumber)}</strong> | ${en ? 'Order No:' : 'رقم الطلب:'} <strong>#${escapeHtml(inv.orderNumber)}</strong></div>
+          <div>${en ? 'Issued At:' : 'تاريخ الإصدار:'} ${escapeHtml(inv.issuedAt)}</div>
+          <div>${en ? 'Commercial Register:' : 'السجل التجاري:'} <strong>${escapeHtml(inv.commercialRegister)}</strong> | ${en ? 'Tax ID:' : 'الرقم الضريبي:'} <strong>${escapeHtml(inv.taxId)}</strong></div>
+          <div>${en ? 'Address:' : 'العنوان:'} ${escapeHtml(inv.sellerAddress)} | ${en ? 'Phone:' : 'هاتف:'} <span dir="ltr">${escapeHtml(inv.sellerPhone)}</span></div>
         </div>
       </div>
-      ${inv.qrDataUri ? `<img class="qr" src="${escapeHtml(inv.qrDataUri)}" alt="QR الفاتورة" />` : ''}
+      ${inv.qrDataUri ? `<img class="qr" src="${escapeHtml(inv.qrDataUri)}" alt="Invoice QR" />` : ''}
     </div>
 
     <div class="grid">
       <div class="box">
-        <strong>بيانات العميل:</strong><br/>
-        الاسم: ${escapeHtml(inv.buyerName)}<br/>
-        الهاتف: ${escapeHtml(inv.buyerPhone)}<br/>
-        العنوان: ${escapeHtml(inv.buyerAddress)}
+        <strong>${en ? 'Customer Details:' : 'بيانات العميل:'}</strong><br/>
+        ${en ? 'Name:' : 'الاسم:'} ${escapeHtml(inv.buyerName)}<br/>
+        ${en ? 'Phone:' : 'الهاتف:'} <span dir="ltr">${escapeHtml(inv.buyerPhone)}</span><br/>
+        ${en ? 'Address:' : 'العنوان:'} ${escapeHtml(inv.buyerAddress)}
       </div>
       <div class="box">
-        <strong>بيانات الدفع:</strong><br/>
-        الطريقة: ${escapeHtml(inv.paymentMethodLabel)}<br/>
-        الحالة: ${escapeHtml(inv.paymentStatusLabel)}
+        <strong>${en ? 'Payment Details:' : 'بيانات الدفع:'}</strong><br/>
+        ${en ? 'Method:' : 'الطريقة:'} ${escapeHtml(inv.paymentMethodLabel)}<br/>
+        ${en ? 'Status:' : 'الحالة:'} ${escapeHtml(inv.paymentStatusLabel)}
       </div>
     </div>
 
@@ -247,26 +273,26 @@ export function printElectronicInvoice(inv: ElectronicInvoiceData): boolean {
       <thead>
         <tr>
           <th>#</th>
-          <th>المنتج والمواصفات</th>
-          <th>الكمية</th>
-          <th>سعر الوحدة</th>
-          <th>الإجمالي</th>
+          <th>${en ? 'Product & Specifications' : 'المنتج والمواصفات'}</th>
+          <th>${en ? 'Qty' : 'الكمية'}</th>
+          <th>${en ? 'Unit Price' : 'سعر الوحدة'}</th>
+          <th>${en ? 'Total' : 'الإجمالي'}</th>
         </tr>
       </thead>
       <tbody>${rowsHtml}</tbody>
     </table>
 
     <div class="totals">
-      <div><span>المجموع الفرعي:</span><span>${inv.subtotal.toLocaleString('en-US')} ج.م</span></div>
-      ${inv.discount > 0 ? `<div><span>الخصم ${inv.couponCode ? `(${escapeHtml(inv.couponCode)})` : ''}:</span><span>-${inv.discount.toLocaleString('en-US')} ج.م</span></div>` : ''}
-      ${inv.vatRate > 0 ? `<div><span>الصافي قبل الضريبة:</span><span>${inv.preVatSubtotal.toLocaleString('en-US')} ج.م</span></div><div><span>ضريبة القيمة المضافة (${inv.vatRate}%):</span><span>${inv.vatAmount.toLocaleString('en-US')} ج.م</span></div>` : ''}
-      <div><span>رسوم الشحن:</span><span>${inv.shippingFee === 0 ? 'مجاني' : `${inv.shippingFee.toLocaleString('en-US')} ج.م`}</span></div>
-      <div class="grand"><span>الإجمالي النهائي:</span><span>${inv.total.toLocaleString('en-US')} ج.م</span></div>
+      <div><span>${en ? 'Subtotal:' : 'المجموع الفرعي:'}</span><span>${inv.subtotal.toLocaleString('en-US')} ${cur}</span></div>
+      ${inv.discount > 0 ? `<div><span>${en ? 'Discount' : 'الخصم'} ${inv.couponCode ? `(${escapeHtml(inv.couponCode)})` : ''}:</span><span>-${inv.discount.toLocaleString('en-US')} ${cur}</span></div>` : ''}
+      ${inv.vatRate > 0 ? `<div><span>${en ? 'Net before VAT:' : 'الصافي قبل الضريبة:'}</span><span>${inv.preVatSubtotal.toLocaleString('en-US')} ${cur}</span></div><div><span>${en ? `VAT (${inv.vatRate}%):` : `ضريبة القيمة المضافة (${inv.vatRate}%):`}</span><span>${inv.vatAmount.toLocaleString('en-US')} ${cur}</span></div>` : ''}
+      <div><span>${en ? 'Shipping Fee:' : 'رسوم الشحن:'}</span><span>${inv.shippingFee === 0 ? (en ? 'Free' : 'مجاني') : `${inv.shippingFee.toLocaleString('en-US')} ${cur}`}</span></div>
+      <div class="grand"><span>${en ? 'Grand Total:' : 'الإجمالي النهائي:'}</span><span>${inv.total.toLocaleString('en-US')} ${cur}</span></div>
     </div>
 
     <div class="foot">
-      <span>فاتورة إلكترونية صادرة آلياً عبر نظام JOE STORE</span>
-      <span>صالحة للمراجعة والضمان عند تقديمها</span>
+      <span>${en ? 'Electronically issued by JOE STORE system' : 'فاتورة إلكترونية صادرة آلياً عبر نظام JOE STORE'}</span>
+      <span>${en ? 'Valid for review and warranty upon presentation' : 'صالحة للمراجعة والضمان عند تقديمها'}</span>
     </div>
   </div>
   <script>window.onload = function () { setTimeout(function () { window.print(); }, 180); };</script>
@@ -344,7 +370,8 @@ export interface ResolvedPrintSettings {
   footer_note: string;
 }
 
-export function resolvePrintSettings(settings?: Partial<StoreSettings>): ResolvedPrintSettings {
+export function resolvePrintSettings(settings?: Partial<StoreSettings>, language: string = 'ar'): ResolvedPrintSettings {
+  const en = language === 'en';
   const raw = settings?.print_settings || {};
   const presetKey = raw.paper_preset && raw.paper_preset in PRINT_PAPER_PRESETS ? raw.paper_preset : 'label_100x150';
   const preset = PRINT_PAPER_PRESETS[presetKey];
@@ -383,17 +410,21 @@ export function resolvePrintSettings(settings?: Partial<StoreSettings>): Resolve
     printer_name: String(raw.printer_name || '').trim(),
     footer_note:
       String(raw.footer_note || '').trim() ||
-      'تُراجع المنتجات وتُفحص بالضمان الرسمي من JOE STORE - للتواصل خدمة العملاء أعلاه',
+      (en
+        ? 'Products are inspected with official JOE STORE warranty — contact customer service above'
+        : 'تُراجع المنتجات وتُفحص بالضمان الرسمي من JOE STORE - للتواصل خدمة العملاء أعلاه'),
   };
 }
 
 export function buildOrderPrintDocumentHtml(
   order: Order,
   settings: Partial<StoreSettings>,
-  opts?: { autoPrint?: boolean; logoSrc?: string }
+  opts?: { autoPrint?: boolean; logoSrc?: string; language?: string }
 ): string {
-  const cfg = resolvePrintSettings(settings);
-  const inv = buildElectronicInvoiceData(order, settings);
+  const en = opts?.language === 'en';
+  const cur = en ? 'EGP' : 'ج.م';
+  const cfg = resolvePrintSettings(settings, en ? 'en' : 'ar');
+  const inv = buildElectronicInvoiceData(order, settings, en ? 'en' : 'ar');
   const rawOrigin =
     opts?.logoSrc ||
     (typeof window !== 'undefined' && window.location?.origin ? `${window.location.origin}/logo.png` : '/logo.png');
@@ -415,9 +446,9 @@ export function buildOrderPrintDocumentHtml(
 
   const destinationParts = [order.governorate, order.city].filter(Boolean);
   const landmarkLine = [
-    order.landmark ? `علامة مميزة: ${order.landmark}` : '',
-    order.delivery_instructions ? `ملاحظات المندوب: ${order.delivery_instructions}` : '',
-    order.notes ? `ملاحظات الطلب: ${order.notes}` : '',
+    order.landmark ? `${en ? 'Landmark:' : 'علامة مميزة:'} ${order.landmark}` : '',
+    order.delivery_instructions ? `${en ? 'Delivery Notes:' : 'ملاحظات المندوب:'} ${order.delivery_instructions}` : '',
+    order.notes ? `${en ? 'Order Notes:' : 'ملاحظات الطلب:'} ${order.notes}` : '',
   ]
     .filter(Boolean)
     .join(' | ');
@@ -428,24 +459,28 @@ export function buildOrderPrintDocumentHtml(
       const unitPrice = Number(item.product?.price || 0);
       const qty = Math.max(1, Number(item.quantity || 1));
       const lineTotal = unitPrice * qty;
+      const defaultColor = en ? (item.product?.color_en || item.product?.color_ar) : (item.product?.color_ar || item.product?.color_en);
       const variant = [
         item.selected_storage || item.product?.storage,
-        item.selected_color || item.product?.color_ar,
+        item.selected_color || defaultColor,
       ]
         .filter(Boolean)
         .join(' • ');
       const skuText = cfg.show_item_sku && item.product?.sku ? `SKU: ${item.product.sku}` : '';
+      const productName = en
+        ? (item.product?.name_en || item.product?.name_ar || 'Product')
+        : (item.product?.name_ar || item.product?.name_en || 'منتج');
       return `
       <tr>
         <td class="c-idx">${idx + 1}</td>
         <td class="c-name">
-          <div class="p-title">${escapeHtml(item.product?.name_ar || item.product?.name_en || 'منتج')}</div>
+          <div class="p-title">${escapeHtml(productName)}</div>
           ${variant || skuText ? `<div class="p-sub">${escapeHtml([variant, skuText].filter(Boolean).join(' | '))}</div>` : ''}
         </td>
         <td class="c-qty">×${qty}</td>
         ${
           cfg.show_prices && !isWaybillOnly
-            ? `<td class="c-price">${lineTotal.toLocaleString('en-US')} ج.م</td>`
+            ? `<td class="c-price">${lineTotal.toLocaleString('en-US')} ${cur}</td>`
             : ''
         }
       </tr>`;
@@ -464,11 +499,11 @@ export function buildOrderPrintDocumentHtml(
         <div>
           <div class="brand-title">JOE STORE</div>
           <div class="brand-sub">${escapeHtml(inv.sellerName)}</div>
-          <div class="brand-contact">خدمة العملاء: <strong dir="ltr">${escapeHtml(inv.sellerPhone)}</strong></div>
+          <div class="brand-contact">${en ? 'Customer Care:' : 'خدمة العملاء:'} <strong dir="ltr">${escapeHtml(inv.sellerPhone)}</strong></div>
         </div>
       </div>
       <div class="order-badge">
-        <div class="ord-label">${isWaybillOnly ? 'بوليصة شحن' : isInvoiceOnly ? 'فاتورة ضريبية مبسطة' : 'بوليصة + فاتورة'}</div>
+        <div class="ord-label">${en ? (isWaybillOnly ? 'Shipping Waybill' : isInvoiceOnly ? 'Simplified Tax Invoice' : 'Waybill + Invoice') : (isWaybillOnly ? 'بوليصة شحن' : isInvoiceOnly ? 'فاتورة ضريبية مبسطة' : 'بوليصة + فاتورة')}</div>
         <div class="ord-num" dir="ltr">#${escapeHtml(inv.orderNumber)}</div>
         <div class="ord-inv" dir="ltr">${escapeHtml(inv.invoiceNumber)}</div>
         <div class="ord-date">${escapeHtml(inv.issuedAt)}</div>
@@ -480,29 +515,29 @@ export function buildOrderPrintDocumentHtml(
         ? `
     <section class="waybill">
       <div class="dest-row">
-        <span class="dest-pill">${escapeHtml(destinationParts.join(' — ') || 'مصر')}</span>
-        ${order.courier_name ? `<span class="courier-pill">الشحن: ${escapeHtml(order.courier_name)}</span>` : ''}
+        <span class="dest-pill">${escapeHtml(destinationParts.join(' — ') || (en ? 'Egypt' : 'مصر'))}</span>
+        ${order.courier_name ? `<span class="courier-pill">${en ? 'Courier:' : 'الشحن:'} ${escapeHtml(order.courier_name)}</span>` : ''}
       </div>
       <div class="cust-grid">
         <div class="cust-main">
-          <div><span class="lbl">المستلم:</span> <strong>${escapeHtml(inv.buyerName)}</strong></div>
-          <div><span class="lbl">الهاتف:</span> <strong dir="ltr">${escapeHtml(inv.buyerPhone)}</strong>${secondaryPhone ? ` / <strong dir="ltr">${escapeHtml(secondaryPhone)}</strong>` : ''}</div>
-          <div><span class="lbl">العنوان:</span> ${escapeHtml(inv.buyerAddress)}</div>
+          <div><span class="lbl">${en ? 'Recipient:' : 'المستلم:'}</span> <strong>${escapeHtml(inv.buyerName)}</strong></div>
+          <div><span class="lbl">${en ? 'Phone:' : 'الهاتف:'}</span> <strong dir="ltr">${escapeHtml(inv.buyerPhone)}</strong>${secondaryPhone ? ` / <strong dir="ltr">${escapeHtml(secondaryPhone)}</strong>` : ''}</div>
+          <div><span class="lbl">${en ? 'Address:' : 'العنوان:'}</span> ${escapeHtml(inv.buyerAddress)}</div>
           ${landmarkLine ? `<div class="notes">${escapeHtml(landmarkLine)}</div>` : ''}
         </div>
       </div>
       <div class="collect-box ${isPrepaid ? 'paid' : 'cod'}">
-        <div class="collect-label">${isPrepaid ? 'حالة الدفع: مدفوع مسبقاً' : isDepositOrder ? 'المتبقي المطلوب تحصيله عند الاستلام' : 'المبلغ المطلوب تحصيله عند الاستلام'}</div>
-        <div class="collect-val">${isPrepaid ? '0 ج.م (مدفوع بالكامل)' : `${amountToCollect.toLocaleString('en-US')} ج.م`}</div>
-        <div class="collect-method">${escapeHtml(inv.paymentMethodLabel)}${isDepositOrder ? ` · العربون: ${depositPaidAmount.toLocaleString('en-US')} ج.م (${order.payment_status === 'deposit_paid' ? 'مدفوع ✓' : 'قيد المراجعة'})` : ''}</div>
+        <div class="collect-label">${en ? (isPrepaid ? 'Payment Status: Prepaid' : isDepositOrder ? 'Remaining Balance Due on Delivery' : 'Amount Due on Delivery') : (isPrepaid ? 'حالة الدفع: مدفوع مسبقاً' : isDepositOrder ? 'المتبقي المطلوب تحصيله عند الاستلام' : 'المبلغ المطلوب تحصيله عند الاستلام')}</div>
+        <div class="collect-val">${en ? (isPrepaid ? '0 EGP (Paid in Full)' : `${amountToCollect.toLocaleString('en-US')} EGP`) : (isPrepaid ? '0 ج.م (مدفوع بالكامل)' : `${amountToCollect.toLocaleString('en-US')} ج.م`)}</div>
+        <div class="collect-method">${escapeHtml(inv.paymentMethodLabel)}${isDepositOrder ? ` · ${en ? 'Deposit:' : 'العربون:'} ${depositPaidAmount.toLocaleString('en-US')} ${cur} (${en ? (order.payment_status === 'deposit_paid' ? 'Paid ✓' : 'Pending Review') : (order.payment_status === 'deposit_paid' ? 'مدفوع ✓' : 'قيد المراجعة')})` : ''}</div>
       </div>
     </section>`
         : `
     <section class="waybill">
       <div class="cust-main">
-        <div><span class="lbl">العميل:</span> <strong>${escapeHtml(inv.buyerName)}</strong> — <strong dir="ltr">${escapeHtml(inv.buyerPhone)}</strong></div>
-        <div><span class="lbl">العنوان:</span> ${escapeHtml(inv.buyerAddress)}</div>
-        <div><span class="lbl">السجل التجاري:</span> <strong dir="ltr">${escapeHtml(inv.commercialRegister)}</strong> | <span class="lbl">الرقم الضريبي:</span> <strong dir="ltr">${escapeHtml(inv.taxId)}</strong></div>
+        <div><span class="lbl">${en ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(inv.buyerName)}</strong> — <strong dir="ltr">${escapeHtml(inv.buyerPhone)}</strong></div>
+        <div><span class="lbl">${en ? 'Address:' : 'العنوان:'}</span> ${escapeHtml(inv.buyerAddress)}</div>
+        <div><span class="lbl">${en ? 'Commercial Reg:' : 'السجل التجاري:'}</span> <strong dir="ltr">${escapeHtml(inv.commercialRegister)}</strong> | <span class="lbl">${en ? 'Tax ID:' : 'الرقم الضريبي:'}</span> <strong dir="ltr">${escapeHtml(inv.taxId)}</strong></div>
       </div>
     </section>`
     }
@@ -512,9 +547,9 @@ export function buildOrderPrintDocumentHtml(
         <thead>
           <tr>
             <th>#</th>
-            <th>المنتج (${(order.items || []).reduce((s, i) => s + Math.max(1, Number(i.quantity || 1)), 0)} قطعة)</th>
-            <th>ك</th>
-            ${cfg.show_prices && !isWaybillOnly ? '<th>الإجمالي</th>' : ''}
+            <th>${en ? 'Items' : 'المنتج'} (${(order.items || []).reduce((s, i) => s + Math.max(1, Number(i.quantity || 1)), 0)} ${en ? 'pcs' : 'قطعة'})</th>
+            <th>${en ? 'Qty' : 'ك'}</th>
+            ${cfg.show_prices && !isWaybillOnly ? `<th>${en ? 'Total' : 'الإجمالي'}</th>` : ''}
           </tr>
         </thead>
         <tbody>${itemRowsHtml}</tbody>
@@ -525,15 +560,15 @@ export function buildOrderPrintDocumentHtml(
       cfg.show_prices && !isWaybillOnly
         ? `
     <section class="totals-sec">
-      <div class="t-row"><span>المجموع الفرعي:</span><span>${inv.subtotal.toLocaleString('en-US')} ج.م</span></div>
-      ${inv.discount > 0 ? `<div class="t-row"><span>الخصم ${inv.couponCode ? `(${escapeHtml(inv.couponCode)})` : ''}:</span><span>-${inv.discount.toLocaleString('en-US')} ج.م</span></div>` : ''}
-      ${inv.vatRate > 0 ? `<div class="t-row"><span>ض.ق.م (${inv.vatRate}% مدمجة):</span><span>${inv.vatAmount.toLocaleString('en-US')} ج.م</span></div>` : ''}
-      <div class="t-row"><span>الشحن والتوصيل:</span><span>${inv.shippingFee === 0 ? 'مجاني' : `${inv.shippingFee.toLocaleString('en-US')} ج.م`}</span></div>
-      <div class="t-row grand"><span>الإجمالي النهائي:</span><span>${inv.total.toLocaleString('en-US')} ج.م</span></div>
+      <div class="t-row"><span>${en ? 'Subtotal:' : 'المجموع الفرعي:'}</span><span>${inv.subtotal.toLocaleString('en-US')} ${cur}</span></div>
+      ${inv.discount > 0 ? `<div class="t-row"><span>${en ? 'Discount' : 'الخصم'} ${inv.couponCode ? `(${escapeHtml(inv.couponCode)})` : ''}:</span><span>-${inv.discount.toLocaleString('en-US')} ${cur}</span></div>` : ''}
+      ${inv.vatRate > 0 ? `<div class="t-row"><span>${en ? `VAT (${inv.vatRate}% incl.):` : `ض.ق.م (${inv.vatRate}% مدمجة):`}</span><span>${inv.vatAmount.toLocaleString('en-US')} ${cur}</span></div>` : ''}
+      <div class="t-row"><span>${en ? 'Shipping & Delivery:' : 'الشحن والتوصيل:'}</span><span>${inv.shippingFee === 0 ? (en ? 'Free' : 'مجاني') : `${inv.shippingFee.toLocaleString('en-US')} ${cur}`}</span></div>
+      <div class="t-row grand"><span>${en ? 'Grand Total:' : 'الإجمالي النهائي:'}</span><span>${inv.total.toLocaleString('en-US')} ${cur}</span></div>
       ${
         isDepositOrder
-          ? `<div class="t-row"><span>عربون مبدئي (${order.payment_status === 'deposit_paid' ? 'مدفوع' : 'محجوز'}):</span><span>-${depositPaidAmount.toLocaleString('en-US')} ج.م</span></div>
-             <div class="t-row"><strong>المتبقي عند الاستلام:</strong><strong>${amountToCollect.toLocaleString('en-US')} ج.م</strong></div>`
+          ? `<div class="t-row"><span>${en ? `Initial Deposit (${order.payment_status === 'deposit_paid' ? 'Paid' : 'Reserved'}):` : `عربون مبدئي (${order.payment_status === 'deposit_paid' ? 'مدفوع' : 'محجوز'}):`}</span><span>-${depositPaidAmount.toLocaleString('en-US')} ${cur}</span></div>
+             <div class="t-row"><strong>${en ? 'Balance on Delivery:' : 'المتبقي عند الاستلام:'}</strong><strong>${amountToCollect.toLocaleString('en-US')} ${cur}</strong></div>`
           : ''
       }
     </section>`
@@ -556,7 +591,7 @@ export function buildOrderPrintDocumentHtml(
   const pagesHtml = Array.from({ length: cfg.copies }, () => `<div class="print-page">${pageBody}</div>`).join('');
 
   return `<!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="${en ? 'en' : 'ar'}" dir="${en ? 'ltr' : 'rtl'}">
 <head>
 <meta charset="utf-8" />
 <title>JOE STORE - #${escapeHtml(inv.orderNumber)}</title>
@@ -641,7 +676,7 @@ export function buildOrderPrintDocumentHtml(
     color: #0f172a;
   }
   .order-badge {
-    text-align: left;
+    text-align: ${en ? 'right' : 'left'};
     flex-shrink: 0;
   }
   .ord-label {
@@ -704,7 +739,7 @@ export function buildOrderPrintDocumentHtml(
   .notes {
     margin-top: 3px;
     padding: 3px 5px;
-    border-right: 2px solid #f59e0b;
+    ${en ? 'border-left: 2px solid #f59e0b;' : 'border-right: 2px solid #f59e0b;'}
     background: #fffbeb;
     font-size: 0.85em;
     font-weight: 700;
@@ -748,7 +783,7 @@ export function buildOrderPrintDocumentHtml(
   .items-sec th, .items-sec td {
     border-bottom: 1px dashed #cbd5e1;
     padding: ${isNarrow ? '3px 2px' : '4px 4px'};
-    text-align: right;
+    text-align: ${en ? 'left' : 'right'};
     vertical-align: top;
   }
   .items-sec th {
@@ -758,7 +793,7 @@ export function buildOrderPrintDocumentHtml(
   }
   .c-idx { width: 18px; font-family: monospace; color: #475569; }
   .c-qty { width: 28px; text-align: center !important; font-weight: 900; font-family: monospace; }
-  .c-price { width: 64px; text-align: left !important; font-weight: 800; white-space: nowrap; }
+  .c-price { width: 64px; text-align: ${en ? 'right' : 'left'} !important; font-weight: 800; white-space: nowrap; }
   .p-title { font-weight: 800; }
   .p-sub { font-size: 0.8em; color: #475569; }
   .totals-sec {
@@ -840,12 +875,12 @@ export function buildOrderPrintDocumentHtml(
 export function printOrderDocument(
   order: Order,
   settings: Partial<StoreSettings>,
-  opts?: { useIframe?: boolean }
+  opts?: { useIframe?: boolean; language?: string }
 ): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
 
   if (!opts?.useIframe) {
-    const html = buildOrderPrintDocumentHtml(order, settings, { autoPrint: true });
+    const html = buildOrderPrintDocumentHtml(order, settings, { autoPrint: true, language: opts?.language });
     const win = window.open('', '_blank', 'width=860,height=920');
     if (win) {
       try { win.opener = null; } catch {}
@@ -856,7 +891,7 @@ export function printOrderDocument(
     }
   }
 
-  const htmlForFrame = buildOrderPrintDocumentHtml(order, settings, { autoPrint: false });
+  const htmlForFrame = buildOrderPrintDocumentHtml(order, settings, { autoPrint: false, language: opts?.language });
   const frameId = 'joe-auto-print-frame';
   let frame = document.getElementById(frameId) as HTMLIFrameElement | null;
   if (!frame) {

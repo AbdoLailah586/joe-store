@@ -133,7 +133,7 @@ export const QuickViewModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedImage(prev => (prev - 1 + galleryImages.length) % galleryImages.length)}
-                  aria-label="الصورة السابقة"
+                  aria-label={language === 'ar' ? 'الصورة السابقة' : 'Previous image'}
                   className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/90 text-slate-900 shadow-md flex items-center justify-center z-10 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -141,7 +141,7 @@ export const QuickViewModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedImage(prev => (prev + 1) % galleryImages.length)}
-                  aria-label="الصورة التالية"
+                  aria-label={language === 'ar' ? 'الصورة التالية' : 'Next image'}
                   className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/90 text-slate-900 shadow-md flex items-center justify-center z-10 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300"
                 >
                   <ChevronRight className="w-4 h-4" />

@@ -16,13 +16,13 @@ export const STORE_CATEGORIES: CustomCategory[] = [
   // الهواتف (منفصلة لآيفون + زراير بوضوح)
   {
     key: 'iphones',
-    name_ar: 'هواتف آيفون',
+    name_ar: 'هواتف iPhone',
     name_en: 'iPhones',
     image: '/product-images/cat-iphone-16pm.jpg',
   },
   {
     key: 'feature_phones',
-    name_ar: 'هواتف زراير',
+    name_ar: 'هواتف أزرار كلاسيكية',
     name_en: 'Feature Phones',
     image: '/product-images/cat-feature-phone-nokia.jpg',
   },
@@ -54,25 +54,25 @@ export const STORE_CATEGORIES: CustomCategory[] = [
   // السماعات والصوتيات (منفصلة لبلوتوث/إيربودز، هيدفون، وسلكية)
   {
     key: 'headsets',
-    name_ar: 'سماعات بلوتوث وإيربودز',
+    name_ar: 'سماعات لاسلكية وAirPods',
     name_en: 'Bluetooth Earbuds & Headsets',
     image: '/product-images/3c06d2c8e8216b7d3f06254a.webp',
   },
   {
     key: 'headphones',
-    name_ar: 'سماعات هيدفون فوق الأذن',
+    name_ar: 'سماعات رأس فوق الأذن',
     name_en: 'Over-Ear Headphones',
     image: '/product-images/f6427a20c128ea77c56bc426.webp',
   },
   {
     key: 'wired_earphones',
-    name_ar: 'سماعات سلكية وهاند فري',
+    name_ar: 'سماعات أذن سلكية',
     name_en: 'Wired Earphones',
     image: '/product-images/cat-wired-earphones.webp',
   },
   {
     key: 'retro_radios',
-    name_ar: 'أجهزة راديو كلاسيك',
+    name_ar: 'أجهزة راديو كلاسيكية',
     name_en: 'Retro & Classic Radios',
     image: '/product-images/cat-retro-radios.webp',
   },
@@ -84,13 +84,13 @@ export const STORE_CATEGORIES: CustomCategory[] = [
   },
   {
     key: 'memory_storage',
-    name_ar: 'كروت ميموري وفلاشات',
+    name_ar: 'بطاقات ذاكرة وفلاشات',
     name_en: 'Memory Cards & Flash Drives',
     image: '/product-images/cat-memory-storage.webp',
   },
   {
     key: 'stylus_pens',
-    name_ar: 'أقلام تابلت ولمس ذكية',
+    name_ar: 'أقلام ذكية للأجهزة اللوحية',
     name_en: 'Stylus & Touch Pens',
     image: '/product-images/cat-stylus-pens.webp',
   },
@@ -121,20 +121,20 @@ export const STORE_CATEGORIES: CustomCategory[] = [
   },
   {
     key: 'powerbanks',
-    name_ar: 'باور بانك',
+    name_ar: 'بنوك طاقة (Power Bank)',
     name_en: 'Power Banks',
     image: '/product-images/15c3630cb4bb430b367edd7f.webp',
   },
   {
     key: 'cases_protection',
-    name_ar: 'كفرات وجرابات',
+    name_ar: 'جرابات وحماية للهواتف',
     name_en: 'Cases & Covers',
     image: '/product-images/case-xinreeu-frosted-orange-ip17promax.jpg',
   },
-  // إكسسوارات مقسمة لأقسام كثيرة واضحة
+  // إكسسوارات مقسمة لأقسام واضحة
   {
     key: 'screen_protectors',
-    name_ar: 'اسكرينات وحماية العدسات',
+    name_ar: 'واقيات شاشة وحماية عدسات',
     name_en: 'Screen & Lens Guards',
     image: '/product-images/a792cefeb7c50327e00a5792.png',
   },
@@ -146,7 +146,7 @@ export const STORE_CATEGORIES: CustomCategory[] = [
   },
   {
     key: 'holders_stands',
-    name_ar: 'حوامل وترايبود',
+    name_ar: 'حوامل للهواتف والتصوير',
     name_en: 'Holders & Stands',
     image: '/product-images/1eb83468cd59fda0e5a9ca9a.webp',
   },
@@ -158,7 +158,7 @@ export const STORE_CATEGORIES: CustomCategory[] = [
   },
   {
     key: 'photography_mics',
-    name_ar: 'مايكات ومعدات تصوير',
+    name_ar: 'ميكروفونات ومعدات تصوير',
     name_en: 'Mics & Gimbals',
     image: '/product-images/m1-gimbal-stabilizer-studio.png',
   },
@@ -176,7 +176,7 @@ export const STORE_CATEGORIES: CustomCategory[] = [
   },
   {
     key: 'speakers',
-    name_ar: 'مكبرات صوت سبيكر',
+    name_ar: 'مكبرات صوت لاسلكية',
     name_en: 'Bluetooth Speakers',
     image: '/product-images/3af3d5bd2ec35679a678251e.webp',
   },
@@ -194,7 +194,7 @@ export const STORE_CATEGORIES: CustomCategory[] = [
   },
   {
     key: 'gaming',
-    name_ar: 'أجهزة وأكسسوارات الألعاب',
+    name_ar: 'أجهزة وإكسسوارات الألعاب',
     name_en: 'Gaming Consoles & Gear',
     image: '/product-images/fb-r36s-retro-console-1.jpg',
   },
@@ -226,9 +226,9 @@ export const CHARGING_SUBSECTIONS: ChargingSubSection[] = [
     key: 'iphone_lightning',
     group: 'cables',
     targetCategory: 'cables',
-    ar: 'كابلات آيفون (Lightning)',
+    ar: 'كابلات iPhone (Lightning)',
     en: 'iPhone Lightning Cables',
-    desc_ar: 'USB-C و USB-A إلى Lightning شحن سريع PD',
+    desc_ar: 'كابلات USB-C وUSB-A إلى Lightning شحن سريع PD',
     desc_en: 'USB-C & USB-A to Lightning PD Fast Charge',
     image: '/product-images/cat-cable-lightning.jpg',
     keywords: /lightning|لايتن|ايفون|آيفون|iphone/i,
@@ -237,9 +237,9 @@ export const CHARGING_SUBSECTIONS: ChargingSubSection[] = [
     key: 'typec_to_typec',
     group: 'cables',
     targetCategory: 'cables',
-    ar: 'كابلات تايب سي إلى تايب سي (C-to-C)',
+    ar: 'كابلات USB-C إلى USB-C',
     en: 'Type-C to Type-C Cables',
-    desc_ar: 'قدرات 60W و 100W للآيفون الحديث واللابتوب والأندرويد',
+    desc_ar: 'قدرات 60W و100W لهواتف iPhone الحديثة واللابتوب وأجهزة Android',
     desc_en: '60W / 100W PD cables for iPhone 15-17, Mac & Android',
     image: '/product-images/4eb8c59128f84c84a66cd390.webp',
     keywords: /type-c\s*(to|إلى)\s*type-c|c\s*to\s*c|100w|تايب سي إلى تايب سي/i,
@@ -248,9 +248,9 @@ export const CHARGING_SUBSECTIONS: ChargingSubSection[] = [
     key: 'usba_to_typec',
     group: 'cables',
     targetCategory: 'cables',
-    ar: 'كابلات USB-A إلى تايب سي',
+    ar: 'كابلات USB-A إلى USB-C',
     en: 'USB-A to Type-C Cables',
-    desc_ar: 'كابلات شحن سريع مضفرة ضد القطع مع بيانات عالية السرعة',
+    desc_ar: 'كابلات شحن سريع مضفرة ضد القطع مع نقل بيانات عالي السرعة',
     desc_en: 'Braided fast charging USB-A to USB-C cables',
     image: '/product-images/8e0a1e7f57c1dd5cc349b355.webp',
     keywords: /usb-a|usb to type-c|66w|تايب سي/i,
@@ -259,7 +259,7 @@ export const CHARGING_SUBSECTIONS: ChargingSubSection[] = [
     key: 'micro_usb',
     group: 'cables',
     targetCategory: 'cables',
-    ar: 'كابلات مايكرو Micro-USB',
+    ar: 'كابلات Micro-USB',
     en: 'Micro-USB Cables',
     desc_ar: 'كابلات أصلية متينة للشحن اليومي والأجهزة المتوافقة',
     desc_en: 'Durable Micro-USB data & charging cables',
@@ -270,9 +270,9 @@ export const CHARGING_SUBSECTIONS: ChargingSubSection[] = [
     key: 'multi_3in1',
     group: 'cables',
     targetCategory: 'cables',
-    ar: 'كابلات 3×1 متعددة و AUX',
+    ar: 'كابلات 3×1 متعددة وAUX',
     en: '3-in-1 Multi & AUX Cables',
-    desc_ar: 'كابل واحد يشغّل Lightning و Type-C و Micro معاً + كابلات صوت',
+    desc_ar: 'كابل واحد يدعم Lightning وType-C وMicro معاً + كابلات صوت',
     desc_en: 'All-in-one multi-connector cables & audio AUX',
     image: '/product-images/4312cb7f98e9ef14a712461d.webp',
     keywords: /3\s*in\s*1|3×1|aux|متعدد|otg/i,
@@ -293,9 +293,9 @@ export const CHARGING_SUBSECTIONS: ChargingSubSection[] = [
     key: 'mini_20w_30w',
     group: 'chargers',
     targetCategory: 'chargers',
-    ar: 'شواحن ميني سريعة (20W – 30W PD)',
+    ar: 'شواحن مدمجة سريعة (20W – 30W PD)',
     en: 'Compact Mini Chargers (20W–30W)',
-    desc_ar: 'أحجام مدمجة للشحن الآمن والسريع لآيفون وسامسونج',
+    desc_ar: 'أحجام مدمجة للشحن الآمن والسريع لهواتف iPhone وSamsung',
     desc_en: 'Ultra-compact PD 20W, 25W & 30W travel adapters',
     image: '/product-images/onmust-zolo-30w-studio.jpg',
     keywords: /20w|25w|30w|mini|ميني|zolo/i,
@@ -392,14 +392,14 @@ export interface CaseDeviceBrandOption {
 }
 
 export const CASE_DEVICE_BRANDS: CaseDeviceBrandOption[] = [
-  { key: 'iphone', ar: 'آيفون (iPhone)', en: 'iPhone', keywords: /\biphone\b|آيفون|ايفون/i },
-  { key: 'samsung', ar: 'سامسونج (Samsung)', en: 'Samsung', keywords: /\bsamsung\b|\bgalaxy\b|سامسونج/i },
-  { key: 'oppo', ar: 'أوبو (OPPO)', en: 'OPPO', keywords: /\boppo\b|\breno\b|أوبو|اوبو/i },
-  { key: 'xiaomi', ar: 'شاومي / ريدمي', en: 'Xiaomi Redmi', keywords: /\bxiaomi\b|\bredmi\b|\bpoco\b|شاومي|ريدمي|بوكو/i },
-  { key: 'realme', ar: 'ريلمي (Realme)', en: 'Realme', keywords: /\brealme\b|ريلمي/i },
-  { key: 'honor', ar: 'هونر (HONOR)', en: 'HONOR', keywords: /\bhonor\b|هونر/i },
-  { key: 'vivo', ar: 'فيفو (Vivo)', en: 'Vivo', keywords: /\bvivo\b|فيفو/i },
-  { key: 'infinix', ar: 'انفنكس (Infinix)', en: 'Infinix', keywords: /\binfinix\b|انفنكس/i },
+  { key: 'iphone', ar: 'iPhone', en: 'iPhone', keywords: /\biphone\b|آيفون|ايفون/i },
+  { key: 'samsung', ar: 'Samsung', en: 'Samsung', keywords: /\bsamsung\b|\bgalaxy\b|سامسونج/i },
+  { key: 'oppo', ar: 'OPPO', en: 'OPPO', keywords: /\boppo\b|\breno\b|أوبو|اوبو/i },
+  { key: 'xiaomi', ar: 'Xiaomi / Redmi', en: 'Xiaomi Redmi', keywords: /\bxiaomi\b|\bredmi\b|\bpoco\b|شاومي|ريدمي|بوكو/i },
+  { key: 'realme', ar: 'Realme', en: 'Realme', keywords: /\brealme\b|ريلمي/i },
+  { key: 'honor', ar: 'HONOR', en: 'HONOR', keywords: /\bhonor\b|هونر/i },
+  { key: 'vivo', ar: 'Vivo', en: 'Vivo', keywords: /\bvivo\b|فيفو/i },
+  { key: 'infinix', ar: 'Infinix', en: 'Infinix', keywords: /\binfinix\b|انفنكس/i },
 ];
 
 export function normalizeCaseModelName(rawModel: string): string {
@@ -414,8 +414,19 @@ export function normalizeCaseModelName(rawModel: string): string {
 }
 
 export function getCaseDeviceBrand(product: Product): string {
-  const explicitBrand = String(product.specs?.['ماركة الهاتف'] || '');
-  const compatModel = String(product.specs?.['الموديل المتوافق'] || product.specs?.['التوافق'] || '');
+  const explicitBrand = String(
+    product.specs?.['ماركة الهاتف'] ||
+    product.specs_en?.['Phone Brand'] ||
+    product.specs_en?.['Brand'] ||
+    ''
+  );
+  const compatModel = String(
+    product.specs?.['الموديل المتوافق'] ||
+    product.specs?.['التوافق'] ||
+    product.specs_en?.['Compatible Model'] ||
+    product.specs_en?.['Compatibility'] ||
+    ''
+  );
   const text = `${explicitBrand} ${compatModel} ${product.name_en} ${product.name_ar}`;
   for (const option of CASE_DEVICE_BRANDS) {
     if (option.keywords.test(text)) return option.key;
@@ -424,11 +435,11 @@ export function getCaseDeviceBrand(product: Product): string {
 }
 
 export function getCaseDeviceModel(product: Product): string {
-  const direct = String(product.specs?.['الموديل المتوافق'] || '').trim();
+  const direct = String(product.specs?.['الموديل المتوافق'] || product.specs_en?.['Compatible Model'] || '').trim();
   if (direct && direct.length <= 50 && !/^متوفر/.test(direct)) {
     return normalizeCaseModelName(direct);
   }
-  const compat = String(product.specs?.['التوافق'] || '').trim();
+  const compat = String(product.specs?.['التوافق'] || product.specs_en?.['Compatibility'] || '').trim();
   if (compat && compat.length <= 50 && !/^متوفر/.test(compat)) {
     return normalizeCaseModelName(compat);
   }

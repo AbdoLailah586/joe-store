@@ -168,15 +168,19 @@ export const Checkout: React.FC = () => {
         <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 mx-auto">
           <ShoppingCart className="w-8 h-8" />
         </div>
-        <h2 className="text-xl font-bold text-slate-900 font-cairo">عربة التسوق فارغة</h2>
+        <h2 className="text-xl font-bold text-slate-900 font-cairo">
+          {language === 'ar' ? 'عربة التسوق فارغة' : 'Your shopping cart is empty'}
+        </h2>
         <p className="text-xs text-slate-600 font-cairo">
-          يرجى إضافة هواتف أو ملحقات إلى عربة التسوق أولاً لإتمام الطلب.
+          {language === 'ar'
+            ? 'يرجى إضافة هواتف أو ملحقات إلى عربة التسوق أولاً لإتمام الطلب.'
+            : 'Please add phones or accessories to your cart first to complete your order.'}
         </p>
         <button
           onClick={() => navigate('catalog')}
           className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-glow-gold"
         >
-          تصفح المتجر الآن
+          {language === 'ar' ? 'تصفح المتجر الآن' : 'Browse Store Now'}
         </button>
       </div>
     );
@@ -528,13 +532,13 @@ export const Checkout: React.FC = () => {
           google_maps_url: googleMapsUrl || undefined,
           latitude,
           longitude,
-          title: 'العنوان',
+          title: language === 'ar' ? 'العنوان' : 'Address',
           governorate: currentGov.name_ar,
           city: selectedCity,
           details: cleanAddressDetails,
           isDefault: !user?.addresses?.length,
         });
-        if (!saved.success) throw new Error(saved.error || 'تعذّر حفظ العنوان.');
+        if (!saved.success) throw new Error(saved.error || (language === 'ar' ? 'تعذّر حفظ العنوان.' : 'Could not save address.'));
       }
 
       if (!checkoutAttemptKeyRef.current) {
@@ -729,12 +733,20 @@ export const Checkout: React.FC = () => {
                         <div className="flex items-center justify-between w-full">
                           <span className="font-bold text-xs text-amber-700 flex items-center gap-1">
                             <span>{addr.title}</span>
-                            {addr.isDefault && <span className="text-[9px] px-1 rounded bg-amber-400/20 text-amber-700">افتراضي</span>}
+                            {addr.isDefault && <span className="text-[9px] px-1 rounded bg-amber-400/20 text-amber-700">{language === 'ar' ? 'افتراضي' : 'Default'}</span>}
                           </span>
                           {isSelected && <CheckCircle className="w-4 h-4 text-amber-700" />}
                         </div>
                         <p className="text-[11px] text-slate-800 mt-1 line-clamp-2 leading-relaxed">{addr.details}</p>
-                        <span className="text-[10px] text-slate-600 mt-1">{addr.governorate} - {addr.city}</span>
+                        <span className="text-[10px] text-slate-600 mt-1">
+                          {(() => {
+                            const g = findAddressGovernorate(addr.governorate);
+                            const gLabel = language === 'ar' ? (g?.name_ar || addr.governorate) : (g?.name_en || addr.governorate);
+                            const cObj = g?.cities.find(c => c.name_ar === addr.city);
+                            const cLabel = language === 'ar' ? (cObj?.name_ar || addr.city) : (cObj?.name_en || addr.city);
+                            return [gLabel, cLabel].filter(Boolean).join(' - ');
+                          })()}
+                        </span>
                       </button>
                     );
                   })}
@@ -746,14 +758,14 @@ export const Checkout: React.FC = () => {
               {/* Full Name */}
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">
-                  الاسم الكامل للمستلم *
+                  {language === 'ar' ? 'الاسم الكامل للمستلم *' : 'Recipient Full Name *'}
                 </label>
                 <input
                   type="text"
                   required
-                  autoComplete="name" aria-label="الاسم الكامل للمستلم" value={customerName}
+                  autoComplete="name" aria-label={language === 'ar' ? 'الاسم الكامل للمستلم' : 'Recipient Full Name'} value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="مثال: أحمد محمد عبد الله"
+                  placeholder={language === 'ar' ? 'مثال: أحمد محمد عبد الله' : 'e.g. Ahmed Mohamed Abdallah'}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-amber-400"
                 />
               </div>
@@ -763,12 +775,12 @@ export const Checkout: React.FC = () => {
                 <div>
                   <label className="block text-slate-600 font-semibold mb-1 flex items-center gap-1">
                     <Phone className="w-3.5 h-3.5 text-amber-700" />
-                    <span>رقم الهاتف الأساسي *</span>
+                    <span>{language === 'ar' ? 'رقم الهاتف الأساسي *' : 'Primary Phone Number *'}</span>
                   </label>
                   <input
                     type="tel"
                     required
-                    autoComplete="tel" dir="ltr" aria-label="رقم الهاتف الأساسي" value={customerPhone}
+                    autoComplete="tel" dir="ltr" aria-label={language === 'ar' ? 'رقم الهاتف الأساسي' : 'Primary Phone Number'} value={customerPhone}
                     onChange={(e) => handlePhoneChange(e.target.value)}
                     placeholder="010XXXXXXXX"
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 font-outfit placeholder-slate-500 focus:outline-none focus:border-amber-400"
@@ -779,14 +791,18 @@ export const Checkout: React.FC = () => {
                   <label className="block text-slate-600 font-semibold mb-1 flex items-center justify-between">
                     <span className="flex items-center gap-1">
                       <Phone className="w-3.5 h-3.5 text-slate-600" />
-                      <span>رقم هاتف بديل <span className="text-slate-500 font-normal">(اختياري)</span></span>
+                      <span>
+                        {language === 'ar'
+                          ? <>رقم هاتف بديل <span className="text-slate-500 font-normal">(اختياري)</span></>
+                          : <>Backup Phone <span className="text-slate-500 font-normal">(Optional)</span></>}
+                      </span>
                     </span>
                   </label>
                   <input
                     type="tel"
-                    dir="ltr" aria-label="رقم الهاتف البديل اختياري" value={customerSecondaryPhone}
+                    dir="ltr" aria-label={language === 'ar' ? 'رقم الهاتف البديل اختياري' : 'Backup Phone Optional'} value={customerSecondaryPhone}
                     onChange={(e) => setCustomerSecondaryPhone(e.target.value)}
-                    placeholder="011XXXXXXXX (اختياري)"
+                    placeholder={language === 'ar' ? '011XXXXXXXX (اختياري)' : '011XXXXXXXX (optional)'}
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 font-outfit placeholder-slate-500 focus:outline-none focus:border-amber-400"
                   />
                 </div>
@@ -796,7 +812,7 @@ export const Checkout: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-600 font-semibold mb-1">
-                    المحافظة *
+                    {language === 'ar' ? 'المحافظة *' : 'Governorate *'}
                   </label>
                   <select
                     required
@@ -809,10 +825,12 @@ export const Checkout: React.FC = () => {
                     }}
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-900 font-cairo focus:outline-none focus:border-amber-400 cursor-pointer"
                   >
-                    <option value="">اختر المحافظة...</option>
+                    <option value="">{language === 'ar' ? 'اختر المحافظة...' : 'Select governorate...'}</option>
                     {egyptianGovernorates.map((gov) => (
                       <option key={gov.id} value={gov.id} className="bg-slate-100">
-                        {gov.name_ar} {gov.id === 'daqahlia' ? '(المنصورة ومراكزها)' : ''}
+                        {language === 'ar'
+                          ? `${gov.name_ar}${gov.id === 'daqahlia' ? ' (المنصورة ومراكزها)' : ''}`
+                          : `${gov.name_en}${gov.id === 'daqahlia' ? ' (Mansoura & Centers)' : ''}`}
                       </option>
                     ))}
                   </select>
@@ -820,7 +838,7 @@ export const Checkout: React.FC = () => {
 
                 <div>
                   <label className="block text-slate-600 font-semibold mb-1">
-                    المدينة / المركز / المنطقة *
+                    {language === 'ar' ? 'المدينة / المركز / المنطقة *' : 'City / District / Area *'}
                   </label>
                   <select
                     aria-label={language === 'ar' ? 'المدينة / المركز' : 'City'}
@@ -829,16 +847,16 @@ export const Checkout: React.FC = () => {
                     onChange={(e) => { if (e.target.value === '__other__') { setCustomCity(true); setSelectedCity(''); } else { setSelectedCity(e.target.value); } }}
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-900 font-cairo focus:outline-none focus:border-amber-400 cursor-pointer"
                   >
-                    <option value="">اختر المنطقة / المركز...</option>
+                    <option value="">{language === 'ar' ? 'اختر المنطقة / المركز...' : 'Select city / area...'}</option>
                     {selectedCity && !availableCities.some(c => c.name_ar === selectedCity) && <option value={selectedCity}>{selectedCity}</option>}
-                    <option value="__other__">اكتب مدينة / قرية أخرى</option>
+                    <option value="__other__">{language === 'ar' ? 'اكتب مدينة / قرية أخرى' : 'Enter another city / village'}</option>
                     {availableCities.map((c, i) => (
                       <option key={i} value={c.name_ar} className="bg-slate-100">
-                        {c.name_ar}
+                        {language === 'ar' ? c.name_ar : (c.name_en || c.name_ar)}
                       </option>
                     ))}
                   </select>
-                  {customCity && <input required aria-label="اسم المدينة أو القرية" value={selectedCity} maxLength={100} onChange={e => setSelectedCity(e.target.value)} placeholder="اكتب اسم المدينة / القرية" className="w-full mt-2 bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-slate-900" />}
+                  {customCity && <input required aria-label={language === 'ar' ? 'اسم المدينة أو القرية' : 'City or village name'} value={selectedCity} maxLength={100} onChange={e => setSelectedCity(e.target.value)} placeholder={language === 'ar' ? 'اكتب اسم المدينة / القرية' : 'Type city or village name'} className="w-full mt-2 bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-slate-900" />}
                 </div>
               </div>
 
@@ -868,10 +886,12 @@ export const Checkout: React.FC = () => {
                   <div>
                     <span className="font-bold text-blue-700 text-xs flex items-center gap-1.5">
                       <MapPin className="w-4 h-4 text-blue-700" />
-                      <span>تحديد موقع التوصيل بدقة (GPS تلقائي أو اختيار من الخريطة)</span>
+                      <span>{language === 'ar' ? 'تحديد موقع التوصيل بدقة (GPS تلقائي أو اختيار من الخريطة)' : 'Pinpoint Delivery Location (Auto GPS or Map)'}</span>
                     </span>
                     <p className="text-[11px] text-slate-600 mt-0.5">
-                      حدّد مكان منزلك تلقائياً أو اضغط «تحديد من الخريطة يدوياً» لتحريك الدبوس إلى موقعك بالضبط.
+                      {language === 'ar'
+                        ? 'حدّد مكان منزلك تلقائياً أو اضغط «تحديد من الخريطة يدوياً» لتحريك الدبوس إلى موقعك بالضبط.'
+                        : 'Detect your home automatically or click "Select manually on map" to drag the pin.'}
                     </p>
                   </div>
 
@@ -885,12 +905,12 @@ export const Checkout: React.FC = () => {
                       {isLocating ? (
                         <>
                           <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                          <span>جاري الالتقاط...</span>
+                          <span>{language === 'ar' ? 'جاري الالتقاط...' : 'Locating...'}</span>
                         </>
                       ) : (
                         <>
                           <Navigation className="w-3.5 h-3.5" />
-                          <span>تحديد تلقائي (GPS)</span>
+                          <span>{language === 'ar' ? 'تحديد تلقائي (GPS)' : 'Auto Detect (GPS)'}</span>
                         </>
                       )}
                     </button>
@@ -901,7 +921,7 @@ export const Checkout: React.FC = () => {
                       className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-blue-300 text-blue-800 font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all"
                     >
                       <MapIcon className="w-3.5 h-3.5" />
-                      <span>{showMapPicker ? 'إخفاء الخريطة' : 'تحديد من الخريطة يدوياً'}</span>
+                      <span>{showMapPicker ? (language === 'ar' ? 'إخفاء الخريطة' : 'Hide Map') : (language === 'ar' ? 'تحديد من الخريطة يدوياً' : 'Select manually on map')}</span>
                     </button>
                   </div>
                 </div>
@@ -910,7 +930,7 @@ export const Checkout: React.FC = () => {
                   <React.Suspense
                     fallback={
                       <div className="h-[260px] rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-xs text-slate-500">
-                        جاري تحميل الخريطة التفاعلية...
+                        {language === 'ar' ? 'جاري تحميل الخريطة التفاعلية...' : 'Loading interactive map...'}
                       </div>
                     }
                   >
@@ -936,7 +956,7 @@ export const Checkout: React.FC = () => {
                         rel="noreferrer"
                         className="text-amber-700 hover:underline flex items-center gap-1 text-[11px] font-bold"
                       >
-                        <span>معاينة على الخريطة</span>
+                        <span>{language === 'ar' ? 'معاينة على الخريطة' : 'Preview on Map'}</span>
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     )}
@@ -958,10 +978,10 @@ export const Checkout: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
               <h2 className="text-base font-bold text-slate-900 font-cairo flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-amber-700" />
-                <span>2. طريقة الدفع</span>
+                <span>{language === 'ar' ? '2. طريقة الدفع' : '2. Payment Method'}</span>
               </h2>
               <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold font-cairo">
-                يتطلب سداد عربون مبدئي أو القيمة كاملة
+                {language === 'ar' ? 'يتطلب سداد عربون مبدئي أو القيمة كاملة' : 'Requires upfront deposit or full payment'}
               </span>
             </div>
 
@@ -971,7 +991,7 @@ export const Checkout: React.FC = () => {
                 type="button"
                 disabled={!hasDepositSplit}
                 onClick={() => setPaymentScope('deposit')}
-                className={`p-4 rounded-2xl border-2 text-right transition-all space-y-1.5 ${
+                className={`p-4 rounded-2xl border-2 text-start transition-all space-y-1.5 ${
                   !hasDepositSplit
                     ? 'border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed'
                     : effectivePaymentScope === 'deposit'
@@ -982,7 +1002,7 @@ export const Checkout: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <strong className="text-slate-900 font-black text-sm flex items-center gap-1.5">
                     <Wallet className="w-4 h-4 text-amber-700" />
-                    <span>دفع عربون مبدئي</span>
+                    <span>{language === 'ar' ? 'دفع عربون مبدئي' : 'Pay Deposit Upfront'}</span>
                   </strong>
                   <span className="px-2 py-0.5 rounded-lg bg-amber-500 text-black text-[11px] font-black font-outfit">
                     {formatPrice(computedDepositAmount)}
@@ -991,18 +1011,26 @@ export const Checkout: React.FC = () => {
                 <p className="text-[11px] text-slate-600 leading-relaxed">
                   {hasDepositSplit
                     ? depositCfg.mode === 'shipping_fee'
-                      ? `سداد قيمة الشحن لمحافظة ${currentGov.name_ar} الآن (${formatPrice(computedDepositAmount)})، والباقي (${formatPrice(grandTotal - computedDepositAmount)}) عند الاستلام.`
+                      ? (language === 'ar'
+                        ? `سداد قيمة الشحن لمحافظة ${currentGov.name_ar} الآن (${formatPrice(computedDepositAmount)})، والباقي (${formatPrice(grandTotal - computedDepositAmount)}) عند الاستلام.`
+                        : `Pay ${currentGov.name_en} shipping fee now (${formatPrice(computedDepositAmount)}), and pay the remaining ${formatPrice(grandTotal - computedDepositAmount)} on delivery.`)
                       : depositCfg.mode === 'percentage'
-                        ? `سداد ${depositCfg.percentage}% عربون لتأكيد الطلب (${formatPrice(computedDepositAmount)})، والباقي (${formatPrice(grandTotal - computedDepositAmount)}) عند الاستلام.`
-                        : `سداد الحد الأدنى للعربون الآن (${formatPrice(computedDepositAmount)})، والباقي (${formatPrice(grandTotal - computedDepositAmount)}) عند الاستلام.`
-                    : 'قيمة هذا الطلب تساوي أو تقل عن الحد الأدنى للعربون، لذلك يُسدد بالكامل.'}
+                        ? (language === 'ar'
+                          ? `سداد ${depositCfg.percentage}% عربون لتأكيد الطلب (${formatPrice(computedDepositAmount)})، والباقي (${formatPrice(grandTotal - computedDepositAmount)}) عند الاستلام.`
+                          : `Pay a ${depositCfg.percentage}% deposit now (${formatPrice(computedDepositAmount)}), and ${formatPrice(grandTotal - computedDepositAmount)} on delivery.`)
+                        : (language === 'ar'
+                          ? `سداد الحد الأدنى للعربون الآن (${formatPrice(computedDepositAmount)})، والباقي (${formatPrice(grandTotal - computedDepositAmount)}) عند الاستلام.`
+                          : `Pay minimum deposit now (${formatPrice(computedDepositAmount)}), and ${formatPrice(grandTotal - computedDepositAmount)} on delivery.`)
+                    : (language === 'ar'
+                      ? 'قيمة هذا الطلب تساوي أو تقل عن الحد الأدنى للعربون، لذلك يُسدد بالكامل.'
+                      : 'This order total does not exceed the minimum deposit, so full payment applies.')}
                 </p>
               </button>
 
               <button
                 type="button"
                 onClick={() => setPaymentScope('full')}
-                className={`p-4 rounded-2xl border-2 text-right transition-all space-y-1.5 ${
+                className={`p-4 rounded-2xl border-2 text-start transition-all space-y-1.5 ${
                   effectivePaymentScope === 'full'
                     ? 'border-slate-900 bg-slate-900 text-white shadow-lg'
                     : 'border-slate-200 bg-slate-50 text-slate-900 hover:bg-slate-100'
@@ -1011,7 +1039,7 @@ export const Checkout: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <strong className="font-black text-sm flex items-center gap-1.5">
                     <ShieldCheck className={`w-4 h-4 ${effectivePaymentScope === 'full' ? 'text-amber-400' : 'text-emerald-700'}`} />
-                    <span>الدفع الكلي مقدماً</span>
+                    <span>{language === 'ar' ? 'الدفع الكلي مقدماً' : 'Pay Full Amount Now'}</span>
                   </strong>
                   <span
                     className={`px-2 py-0.5 rounded-lg text-[11px] font-black font-outfit ${
@@ -1024,7 +1052,9 @@ export const Checkout: React.FC = () => {
                   </span>
                 </div>
                 <p className={`text-[11px] leading-relaxed ${effectivePaymentScope === 'full' ? 'text-slate-300' : 'text-slate-600'}`}>
-                  سداد قيمة الطلب بالكامل الآن إلكترونياً — ولن يُطلب منك أي مبلغ عند الاستلام (0 ج.م).
+                  {language === 'ar'
+                    ? 'سداد قيمة الطلب بالكامل الآن إلكترونياً — ولن يُطلب منك أي مبلغ عند الاستلام (0 ج.م).'
+                    : 'Pay your entire order online now — zero cash due upon delivery (0 EGP).'}
                 </p>
               </button>
             </div>
@@ -1033,9 +1063,13 @@ export const Checkout: React.FC = () => {
             <div className="space-y-3 pt-2 border-t border-slate-100">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-cairo">
                 <span className="font-bold text-slate-800">
-                  {effectivePaymentScope === 'deposit'
-                    ? `اختر وسيلة دفع العربون (${formatPrice(amountDueNow)}):`
-                    : `اختر وسيلة الدفع الكلي (${formatPrice(amountDueNow)}):`}
+                  {language === 'ar'
+                    ? (effectivePaymentScope === 'deposit'
+                        ? `اختر وسيلة دفع العربون (${formatPrice(amountDueNow)}):`
+                        : `اختر وسيلة الدفع الكلي (${formatPrice(amountDueNow)}):`)
+                    : (effectivePaymentScope === 'deposit'
+                        ? `Choose deposit payment method (${formatPrice(amountDueNow)}):`
+                        : `Choose full payment method (${formatPrice(amountDueNow)}):`)}
                 </span>
               </div>
 
@@ -1063,9 +1097,13 @@ export const Checkout: React.FC = () => {
                     <strong className="text-slate-900 font-bold text-sm flex items-center gap-1.5">
                       <CreditCard className="w-4 h-4 text-indigo-700" />
                       <span>
-                        {effectivePaymentScope === 'deposit'
-                          ? 'دفع العربون بالبطاقة البنكية (Visa / Mastercard / Meeza)'
-                          : 'الدفع الكلي بالبطاقة البنكية (Visa / Mastercard / Meeza)'}
+                        {language === 'ar'
+                          ? (effectivePaymentScope === 'deposit'
+                              ? 'دفع العربون بالبطاقة البنكية (Visa / Mastercard / Meeza)'
+                              : 'الدفع الكلي بالبطاقة البنكية (Visa / Mastercard / Meeza)')
+                          : (effectivePaymentScope === 'deposit'
+                              ? 'Pay Deposit by Card (Visa / Mastercard / Meeza)'
+                              : 'Pay Full Amount by Card (Visa / Mastercard / Meeza)')}
                       </span>
                     </strong>
                     <span
@@ -1076,16 +1114,18 @@ export const Checkout: React.FC = () => {
                       }`}
                     >
                       {gateway?.methods?.card
-                        ? `متاح أونلاين (${gateway.provider === 'paymob' ? 'Paymob' : 'Kashier'})`
-                        : 'قريباً — جاهز للتفعيل من لوحة الإدارة'}
+                        ? (language === 'ar' ? `متاح أونلاين (${gateway.provider === 'paymob' ? 'Paymob' : 'Kashier'})` : `Available online (${gateway.provider === 'paymob' ? 'Paymob' : 'Kashier'})`)
+                        : (language === 'ar' ? 'قريباً — جاهز للتفعيل من لوحة الإدارة' : 'Coming soon — ready to enable in admin')}
                     </span>
                   </div>
                   <p className="text-slate-600 text-[11px] mt-1">
                     {gateway?.methods?.card
-                      ? effectivePaymentScope === 'deposit'
-                        ? `سيتم تحويلك لبوابة الدفع المشفرة لسداد العربون فقط (${formatPrice(amountDueNow)}).`
-                        : `سيتم تحويلك لبوابة الدفع المشفرة لسداد كامل قيمة الطلب (${formatPrice(amountDueNow)}).`
-                      : 'بمجرد إضافة مفاتيح Kashier أو Paymob من الإعدادات، سيعمل الدفع بالبطاقات تلقائياً.'}
+                      ? (effectivePaymentScope === 'deposit'
+                          ? (language === 'ar' ? `سيتم تحويلك لبوابة الدفع المشفرة لسداد العربون فقط (${formatPrice(amountDueNow)}).` : `Redirecting to encrypted checkout for deposit only (${formatPrice(amountDueNow)}).`)
+                          : (language === 'ar' ? `سيتم تحويلك لبوابة الدفع المشفرة لسداد كامل قيمة الطلب (${formatPrice(amountDueNow)}).` : `Redirecting to encrypted checkout for full order amount (${formatPrice(amountDueNow)}).`))
+                      : (language === 'ar'
+                          ? 'بمجرد إضافة مفاتيح Kashier أو Paymob من الإعدادات، سيعمل الدفع بالبطاقات تلقائياً.'
+                          : 'Card payments activate automatically once Kashier or Paymob keys are configured.')}
                   </p>
                 </div>
               </label>
@@ -1111,37 +1151,37 @@ export const Checkout: React.FC = () => {
                     <strong className="text-slate-900 font-bold text-sm flex items-center gap-1.5">
                       <Smartphone className="w-4 h-4 text-purple-700" />
                       <span>
-                        {effectivePaymentScope === 'deposit'
-                          ? 'دفع العربون عبر إنستاباي (InstaPay)'
-                          : 'الدفع الكلي عبر إنستاباي (InstaPay)'}
+                        {language === 'ar'
+                          ? (effectivePaymentScope === 'deposit' ? 'دفع العربون عبر InstaPay' : 'الدفع الكلي عبر InstaPay')
+                          : (effectivePaymentScope === 'deposit' ? 'Pay Deposit via InstaPay' : 'Pay Full Amount via InstaPay')}
                       </span>
                     </strong>
                     {gateway?.methods?.instapay && (
                       <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 font-bold">
-                        متصل ببوابة الدفع
+                        {language === 'ar' ? 'متصل ببوابة الدفع' : 'Connected to Gateway'}
                       </span>
                     )}
                   </div>
                   <p className="text-slate-600 text-[11px] mt-1">
                     {gateway?.methods?.instapay
-                      ? `تحويل مباشر عبر بوابة الدفع بقيمة ${formatPrice(amountDueNow)}.`
-                      : `تحويل فوري لحساب جو ستور بمبلغ ${formatPrice(amountDueNow)} بدون أي رسوم إضافية.`}
+                      ? (language === 'ar' ? `تحويل مباشر عبر بوابة الدفع بقيمة ${formatPrice(amountDueNow)}.` : `Direct gateway transfer of ${formatPrice(amountDueNow)}.`)
+                      : (language === 'ar' ? `تحويل فوري لحساب JOE Store بمبلغ ${formatPrice(amountDueNow)} بدون أي رسوم إضافية.` : `Instant fee-free transfer of ${formatPrice(amountDueNow)} to JOE Store.`)}
                   </p>
 
                   {paymentMethod === 'instapay' && !gateway?.methods?.instapay && (
                     <div className="mt-3 p-3.5 rounded-xl bg-slate-100 border border-purple-500/30 space-y-2.5">
                       <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-purple-200/70">
-                        <span className="text-slate-700 font-bold">المبلغ المطلوب تحويله الآن:</span>
+                        <span className="text-slate-700 font-bold">{language === 'ar' ? 'المبلغ المطلوب تحويله الآن:' : 'Amount to transfer now:'}</span>
                         <strong className="text-purple-800 font-outfit text-sm">{formatPrice(amountDueNow)}</strong>
                       </div>
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-600">عنوان إنستاباي (IPA):</span>
+                        <span className="text-slate-600">{language === 'ar' ? 'عنوان InstaPay (IPA):' : 'InstaPay Address (IPA):'}</span>
                         <strong className="text-purple-700 font-outfit text-xs bg-purple-100 px-2 py-0.5 rounded border border-purple-300">
                           {settings.instapay_address}
                         </strong>
                       </div>
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-600">رقم الهاتف للتحويل:</span>
+                        <span className="text-slate-600">{language === 'ar' ? 'رقم الهاتف للتحويل:' : 'Transfer Phone Number:'}</span>
                         <strong className="text-slate-900 font-outfit text-xs">
                           {settings.store_phone}
                         </strong>
@@ -1149,18 +1189,22 @@ export const Checkout: React.FC = () => {
 
                       <div className="pt-2 border-t border-slate-200 space-y-2">
                         <label className="block text-[11px] text-slate-600 font-semibold">
-                          رقم العملية أو اسم الحساب المحوّل منه:
+                          {language === 'ar' ? 'رقم العملية أو اسم الحساب المحوّل منه:' : 'Reference number or sender account name:'}
                         </label>
                         <input
                           type="text"
                           value={paymentReference}
                           onChange={(e) => setPaymentReference(e.target.value)}
-                          placeholder="مثال: تحويل من أحمد محمد / كود العملية 83719"
+                          placeholder={language === 'ar' ? 'مثال: تحويل من أحمد محمد / كود العملية 83719' : 'e.g. Transfer from Ahmed / Ref 83719'}
                           className="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs text-slate-900 placeholder-slate-500"
                         />
                         <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-purple-700 cursor-pointer pt-1">
                           <Upload className="w-3.5 h-3.5" />
-                          <span>{receiptImage ? 'تم إرفاق صورة الإيصال ✓ (اضغط للتغيير)' : 'إرفاق صورة إيصال التحويل (اختياري)'}</span>
+                          <span>
+                            {receiptImage
+                              ? (language === 'ar' ? 'تم إرفاق صورة الإيصال ✓ (اضغط للتغيير)' : 'Receipt attached ✓ (Click to change)')
+                              : (language === 'ar' ? 'إرفاق صورة إيصال التحويل (اختياري)' : 'Attach transfer receipt (Optional)')}
+                          </span>
                           <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleReceiptUpload} className="hidden" />
                         </label>
                       </div>
@@ -1190,31 +1234,35 @@ export const Checkout: React.FC = () => {
                     <strong className="text-slate-900 font-bold text-sm flex items-center gap-1.5">
                       <Receipt className="w-4 h-4 text-red-600" />
                       <span>
-                        {effectivePaymentScope === 'deposit'
-                          ? 'دفع العربون بالمحافظ الإلكترونية (فودافون كاش / أورنج / وي / اتصالات)'
-                          : 'الدفع الكلي بالمحافظ الإلكترونية (فودافون كاش / أورنج / وي / اتصالات)'}
+                        {language === 'ar'
+                          ? (effectivePaymentScope === 'deposit'
+                              ? 'دفع العربون بالمحافظ الإلكترونية (Vodafone Cash / Orange / WE / Etisalat)'
+                              : 'الدفع الكلي بالمحافظ الإلكترونية (Vodafone Cash / Orange / WE / Etisalat)')
+                          : (effectivePaymentScope === 'deposit'
+                              ? 'Pay Deposit via E-Wallets (Vodafone Cash / Orange / WE / Etisalat)'
+                              : 'Pay Full via E-Wallets (Vodafone Cash / Orange / WE / Etisalat)')}
                       </span>
                     </strong>
                     {gateway?.methods?.wallet && (
                       <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 font-bold">
-                        متصل ببوابة الدفع
+                        {language === 'ar' ? 'متصل ببوابة الدفع' : 'Connected to Gateway'}
                       </span>
                     )}
                   </div>
                   <p className="text-slate-600 text-[11px] mt-1">
                     {gateway?.methods?.wallet
-                      ? `سيتم فتح بوابة المحفظة الإلكترونية لسداد ${formatPrice(amountDueNow)} تلقائياً.`
-                      : `تحويل مباشر بقيمة ${formatPrice(amountDueNow)} على محفظة جو ستور الرسمية.`}
+                      ? (language === 'ar' ? `سيتم فتح بوابة المحفظة الإلكترونية لسداد ${formatPrice(amountDueNow)} تلقائياً.` : `Opening e-wallet gateway automatically for ${formatPrice(amountDueNow)}.`)
+                      : (language === 'ar' ? `تحويل مباشر بقيمة ${formatPrice(amountDueNow)} على محفظة JOE Store الرسمية.` : `Direct transfer of ${formatPrice(amountDueNow)} to JOE Store official wallet.`)}
                   </p>
 
                   {paymentMethod === 'vodafone_cash' && !gateway?.methods?.wallet && (
                     <div className="mt-3 p-3.5 rounded-xl bg-slate-100 border border-red-500/30 space-y-2.5">
                       <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-red-200/70">
-                        <span className="text-slate-700 font-bold">المبلغ المطلوب تحويله الآن:</span>
+                        <span className="text-slate-700 font-bold">{language === 'ar' ? 'المبلغ المطلوب تحويله الآن:' : 'Amount to transfer now:'}</span>
                         <strong className="text-red-700 font-outfit text-sm">{formatPrice(amountDueNow)}</strong>
                       </div>
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-600">رقم محفظة فودافون كاش:</span>
+                        <span className="text-slate-600">{language === 'ar' ? 'رقم محفظة Vodafone Cash:' : 'Vodafone Cash Wallet Number:'}</span>
                         <strong className="text-red-700 font-outfit text-sm bg-red-100 px-2 py-0.5 rounded border border-red-300">
                           {settings.vodafone_cash_number}
                         </strong>
@@ -1222,18 +1270,22 @@ export const Checkout: React.FC = () => {
 
                       <div className="pt-2 border-t border-slate-200 space-y-2">
                         <label className="block text-[11px] text-slate-600 font-semibold">
-                          رقم المحفظة الذي قمت بالتحويل منه:
+                          {language === 'ar' ? 'رقم المحفظة الذي قمت بالتحويل منه:' : 'Wallet number you transferred from:'}
                         </label>
                         <input
                           type="text"
                           value={paymentReference}
                           onChange={(e) => setPaymentReference(e.target.value)}
-                          placeholder="مثال: تم التحويل من رقم 010XXXXXXXX"
+                          placeholder={language === 'ar' ? 'مثال: تم التحويل من رقم 010XXXXXXXX' : 'e.g. Transferred from 010XXXXXXXX'}
                           className="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs text-slate-900 placeholder-slate-500"
                         />
                         <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-red-700 cursor-pointer pt-1">
                           <Upload className="w-3.5 h-3.5" />
-                          <span>{receiptImage ? 'تم إرفاق صورة الإيصال ✓ (اضغط للتغيير)' : 'إرفاق صورة إيصال التحويل (اختياري)'}</span>
+                          <span>
+                            {receiptImage
+                              ? (language === 'ar' ? 'تم إرفاق صورة الإيصال ✓ (اضغط للتغيير)' : 'Receipt attached ✓ (Click to change)')
+                              : (language === 'ar' ? 'إرفاق صورة إيصال التحويل (اختياري)' : 'Attach transfer receipt (Optional)')}
+                          </span>
                           <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleReceiptUpload} className="hidden" />
                         </label>
                       </div>
@@ -1250,7 +1302,11 @@ export const Checkout: React.FC = () => {
           <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5">
             <h3 className="font-bold text-slate-900 text-xs">{language === 'ar' ? 'ملخص عنوان التسليم' : 'Delivery Destination'}</h3>
             <p className="text-sm text-slate-700 leading-relaxed">
-              {[currentGov.name_ar, selectedCity, addressDetails.trim()].filter(Boolean).join(' • ') || (language === 'ar' ? 'يرجى تحديد المحافظة والمدينة والعنوان بالتفصيل' : 'Please enter your delivery address')}
+              {[
+                language === 'ar' ? currentGov.name_ar : currentGov.name_en,
+                language === 'ar' ? selectedCity : (availableCities.find(c => c.name_ar === selectedCity)?.name_en || selectedCity),
+                addressDetails.trim()
+              ].filter(Boolean).join(' • ') || (language === 'ar' ? 'يرجى تحديد المحافظة والمدينة والعنوان بالتفصيل' : 'Please enter your delivery address')}
             </p>
           </div>
           <div className="p-6 rounded-3xl bg-white border border-amber-500/30 shadow-2xl space-y-5">
@@ -1382,7 +1438,7 @@ export const Checkout: React.FC = () => {
             <div className="space-y-2 pt-3 border-t border-slate-200 text-xs font-cairo">
               <div className="flex justify-between text-slate-600">
                 <span>{language === 'ar' ? 'المجموع الفرعي:' : 'Subtotal:'}</span>
-                <InfoButton className="font-outfit text-slate-900 font-semibold" details={{ title: language === 'ar' ? 'تفاصيل قيمة المنتجات' : 'Basket subtotal', description: language === 'ar' ? 'مجموع سعر كل قطعة مضروبًا في كميتها، قبل رسوم الشحن.' : 'The sum of each item price multiplied by its quantity, before shipping.', rows: cart.map((item, i) => ({ id: String(i), label: item.product.name_ar, value: formatPrice(item.product.price * item.quantity), facts: [{ label: language === 'ar' ? 'الكمية' : 'Quantity', value: item.quantity }] })) }}>{formatPrice(cartSubtotal)}</InfoButton>
+                <InfoButton className="font-outfit text-slate-900 font-semibold" details={{ title: language === 'ar' ? 'تفاصيل قيمة المنتجات' : 'Basket subtotal', description: language === 'ar' ? 'مجموع سعر كل قطعة مضروبًا في كميتها، قبل رسوم الشحن.' : 'The sum of each item price multiplied by its quantity, before shipping.', rows: cart.map((item, i) => ({ id: String(i), label: language === 'ar' ? (item.product.name_ar || item.product.name_en) : (item.product.name_en || item.product.name_ar), value: formatPrice(item.product.price * item.quantity), facts: [{ label: language === 'ar' ? 'الكمية' : 'Quantity', value: item.quantity }] })) }}>{formatPrice(cartSubtotal)}</InfoButton>
               </div>
 
               {couponDiscount > 0 && appliedCoupon && (
@@ -1401,7 +1457,7 @@ export const Checkout: React.FC = () => {
 
               <div className="flex justify-between text-slate-600">
                 <span>{language === 'ar' ? `مصاريف الشحن (${currentGov.name_ar}):` : `Shipping (${currentGov.name_en}):`}</span>
-                <button type="button" className="font-outfit detail-info-button" onClick={() => openDetails({ title: language === 'ar' ? 'حساب رسوم الشحن' : 'Shipping calculation', description: language === 'ar' ? 'تُحسب الرسوم حسب المحافظة المحددة وقيمة المنتجات في السلة. هذا عرض للتكلفة الحالية ولا يغيّر العنوان أو الطلب.' : 'Fees depend on your selected governorate and basket subtotal. Viewing this does not change your address or order.', facts: [{ label: language === 'ar' ? 'المحافظة' : 'Governorate', value: currentGov.name_ar }, ...(freeShippingEnabled ? [{ label: language === 'ar' ? 'حد الشحن المجاني' : 'Free-delivery threshold', value: formatPrice(freeShippingThreshold) }] : []), { label: language === 'ar' ? 'الشحن الحالي' : 'Current shipping fee', value: formatPrice(shippingFee) }] })}>
+                <button type="button" className="font-outfit detail-info-button" onClick={() => openDetails({ title: language === 'ar' ? 'حساب رسوم الشحن' : 'Shipping calculation', description: language === 'ar' ? 'تُحسب الرسوم حسب المحافظة المحددة وقيمة المنتجات في السلة. هذا عرض للتكلفة الحالية ولا يغيّر العنوان أو الطلب.' : 'Fees depend on your selected governorate and basket subtotal. Viewing this does not change your address or order.', facts: [{ label: language === 'ar' ? 'المحافظة' : 'Governorate', value: language === 'ar' ? currentGov.name_ar : currentGov.name_en }, ...(freeShippingEnabled ? [{ label: language === 'ar' ? 'حد الشحن المجاني' : 'Free-delivery threshold', value: formatPrice(freeShippingThreshold) }] : []), { label: language === 'ar' ? 'الشحن الحالي' : 'Current shipping fee', value: formatPrice(shippingFee) }] })}>
                   {isFreeShipping ? (
                     <span className="text-emerald-700 font-bold">{language === 'ar' ? 'شحن مجاني' : 'Free Shipping'}</span>
                   ) : (
@@ -1418,15 +1474,15 @@ export const Checkout: React.FC = () => {
               <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-1">
                 <div className="flex justify-between font-black text-amber-900 text-sm">
                   <span>
-                    {effectivePaymentScope === 'deposit'
-                      ? 'المطلوب دفعه الآن (العربون):'
-                      : 'المطلوب دفعه الآن (بالكامل):'}
+                    {language === 'ar'
+                      ? (effectivePaymentScope === 'deposit' ? 'المطلوب دفعه الآن (العربون):' : 'المطلوب دفعه الآن (بالكامل):')
+                      : (effectivePaymentScope === 'deposit' ? 'Due Now (Deposit):' : 'Due Now (Full Amount):')}
                   </span>
                   <span className="font-outfit">{formatPrice(amountDueNow)}</span>
                 </div>
                 {remainingDueOnDelivery > 0 && (
                   <div className="flex justify-between text-[11px] font-bold text-slate-600">
-                    <span>المتبقي عند الاستلام للمندوب:</span>
+                    <span>{language === 'ar' ? 'المتبقي عند الاستلام للمندوب:' : 'Remaining due on delivery:'}</span>
                     <span className="font-outfit">{formatPrice(remainingDueOnDelivery)}</span>
                   </div>
                 )}

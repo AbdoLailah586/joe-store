@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { LocateFixed } from 'lucide-react';
 import { coordsForGovernorate } from '../utils/egyptLocation';
+import { useLanguage } from '../context/LanguageContext';
 
 const PIN_ICON = L.divIcon({
   className: 'joe-map-pin-wrapper',
@@ -29,6 +30,8 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
   longitude,
   onSelectCoords
 }) => {
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
@@ -123,12 +126,12 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
         <div ref={containerRef} className="w-full h-64 sm:h-72 z-0" />
         <div className="pointer-events-none absolute top-2.5 left-2.5 z-[400] bg-white/95 backdrop-blur-sm border border-slate-200 rounded-full px-3 py-1 text-[11px] font-bold text-slate-900 shadow-sm flex items-center gap-1.5">
           <LocateFixed className="w-3.5 h-3.5 text-amber-600" />
-          <span>اضغط على الخريطة أو اسحب العلامة لتحديد مكانك بدقة</span>
+          <span>{ar ? 'اضغط على الخريطة أو اسحب العلامة لتحديد مكانك بدقة' : 'Tap map or drag pin to mark your exact delivery location'}</span>
         </div>
       </div>
       {hasExactCoords && (
         <p className="text-[11px] font-bold text-emerald-700" dir="ltr">
-          ✓ الإحداثيات المختارة: {latitude!.toFixed(5)}, {longitude!.toFixed(5)}
+          ✓ {ar ? 'الإحداثيات المختارة:' : 'Selected coordinates:'} {latitude!.toFixed(5)}, {longitude!.toFixed(5)}
         </p>
       )}
     </div>

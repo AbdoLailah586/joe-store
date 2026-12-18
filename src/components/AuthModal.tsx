@@ -45,7 +45,8 @@ export const AuthModal: React.FC = () => {
   } = useAuth();
 
   const { navigate } = useStore();
-  const { t, isRTL } = useLanguage();
+  const { t, isRTL, language } = useLanguage();
+  const ar = language === 'ar';
 
   // Mode: 'login' | 'register' | 'otp_verify' | 'forgot' | 'reset'
   const [mode, setMode] = useState<'login' | 'register' | 'otp_verify' | 'forgot' | 'reset'>('login');
@@ -93,7 +94,7 @@ export const AuthModal: React.FC = () => {
       setResetToken(tok);
       if (em) setEmail(em);
       setMode('reset');
-      openAuthModal('أدخل كلمة المرور الجديدة لإكمال إعادة التعيين.');
+      openAuthModal(ar ? 'أدخل كلمة المرور الجديدة لإكمال إعادة التعيين.' : 'Enter your new password to complete reset.');
     }
   }, []);
 
@@ -128,16 +129,16 @@ export const AuthModal: React.FC = () => {
         width: 320,
         text: 'continue_with',
         shape: 'pill',
-        locale: 'ar'
+        locale: isRTL ? 'ar' : 'en'
       });
       setGoogleStatus('ready');
     }).catch(error => {
       if (cancelled) return;
       setGoogleStatus('error');
-      setGoogleError(error.message || 'تعذّر تجهيز تسجيل Google. أعيدي المحاولة.');
+      setGoogleError(error.message || (ar ? 'تعذّر تجهيز تسجيل Google. أعد المحاولة.' : 'Unable to load Google Sign-In. Please retry.'));
     });
     return () => { cancelled = true; };
-  }, [isAuthModalOpen, mode, googleRetry, googleClientId]);
+  }, [isAuthModalOpen, mode, googleRetry, googleClientId, isRTL, ar]);
 
   // Cooldown countdown timer for OTP resend
   useEffect(() => {
@@ -167,7 +168,7 @@ export const AuthModal: React.FC = () => {
 
       if (redirectAfterLogin) navigate(redirectAfterLogin as any);
     } catch (err: any) {
-      setErrorMsg(err.message || 'تعذر تسجيل الدخول بحساب Google. يرجى المحاولة مرة أخرى.');
+      setErrorMsg(err.message || (ar ? 'تعذر تسجيل الدخول بحساب Google. يرجى المحاولة مرة أخرى.' : 'Unable to sign in with Google. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -178,7 +179,7 @@ export const AuthModal: React.FC = () => {
     e.preventDefault();
     setErrorMsg('');
     if (mode === 'register' && !parentalConfirmed) {
-      setErrorMsg('يرجى الإقرار بأن عمرك 18 عاماً فأكثر أو الحصول على موافقة ولي الأمر لإنشاء الحساب.');
+      setErrorMsg(ar ? 'يرجى الإقرار بأن عمرك 18 عاماً فأكثر أو الحصول على موافقة ولي الأمر لإنشاء الحساب.' : 'Please confirm you are 18+ or have legal guardian consent to create an account.');
       return;
     }
     setLoading(true);
@@ -191,7 +192,7 @@ export const AuthModal: React.FC = () => {
         }
       } else if (mode === 'register') {
         if (!name.trim() || !phone.trim() || !email.trim() || !password) {
-          setErrorMsg('يرجى ملء جميع الحقول المطلوبة.');
+          setErrorMsg(ar ? 'يرجى ملء جميع الحقول المطلوبة.' : 'Please fill in all required fields.');
           setLoading(false);
           return;
         }
@@ -201,17 +202,17 @@ export const AuthModal: React.FC = () => {
         if (otpRes.success) {
           setMode('otp_verify');
           setResendCooldown(60);
-          setSuccessMsg(otpRes.message || `تم إرسال كود التأكيد إلى بريدك الإلكتروني: ${email}`);
+          setSuccessMsg(otpRes.message || (ar ? `تم إرسال كود التأكيد إلى بريدك الإلكتروني: ${email}` : `Verification code sent to your email: ${email}`));
         } else {
-          setErrorMsg(otpRes.error || 'تعذر إرسال كود التأكيد، يرجى مراجعة البريد الإلكتروني.');
+          setErrorMsg(otpRes.error || (ar ? 'تعذر إرسال كود التأكيد، يرجى مراجعة البريد الإلكتروني.' : 'Unable to send verification code. Please check your email address.'));
         }
       }
     } catch (err: any) {
       if (err.code === 'TOTP_REQUIRED' || err.code === 'TOTP_INVALID') {
         setTotpRequired(true);
-        setErrorMsg(err.message || 'أدخلي كود المصادقة الثنائية.');
+        setErrorMsg(err.message || (ar ? 'أدخل كود المصادقة الثنائية.' : 'Enter your two-factor authentication code.'));
       } else {
-        setErrorMsg(err.message || 'حدث خطأ أثناء المعالجة.');
+        setErrorMsg(err.message || (ar ? 'حدث خطأ أثناء المعالجة.' : 'An error occurred while processing your request.'));
       }
     } finally {
       setLoading(false);
@@ -261,7 +262,7 @@ export const AuthModal: React.FC = () => {
     e.preventDefault();
     const fullCode = otpCode.join('');
     if (fullCode.length < 6) {
-      setErrorMsg('يرجى إدخال كود التأكيد كاملاً (6 أرقام).');
+      setErrorMsg(ar ? 'يرجى إدخال كود التأكيد كاملاً (6 أرقام).' : 'Please enter the full 6-digit verification code.');
       return;
     }
 
@@ -291,10 +292,10 @@ export const AuthModal: React.FC = () => {
           navigate(redirectAfterLogin as any);
         }
       } else {
-        setErrorMsg(res.error || 'كود التأكيد غير صحيح.');
+        setErrorMsg(res.error || (ar ? 'كود التأكيد غير صحيح.' : 'Invalid verification code.'));
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'حدث خطأ أثناء التحقق من الكود.');
+      setErrorMsg(err.message || (ar ? 'حدث خطأ أثناء التحقق من الكود.' : 'An error occurred while verifying the code.'));
     } finally {
       setLoading(false);
     }
@@ -310,24 +311,24 @@ export const AuthModal: React.FC = () => {
       const res: any = await sendOtp(email.trim(), name.trim());
       if (res.success) {
         setResendCooldown(60);
-        setSuccessMsg(res.message || 'تمت إعادة إرسال كود التأكيد إلى بريدك الإلكتروني بنجاح!');
+        setSuccessMsg(res.message || (ar ? 'تمت إعادة إرسال كود التأكيد إلى بريدك الإلكتروني بنجاح!' : 'Verification code resent to your email successfully!'));
       } else {
-        setErrorMsg(res.error || 'تعذر إعادة إرسال الكود.');
+        setErrorMsg(res.error || (ar ? 'تعذر إعادة إرسال الكود.' : 'Unable to resend code.'));
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'حدث خطأ أثناء إعادة إرسال الكود.');
+      setErrorMsg(err.message || (ar ? 'حدث خطأ أثناء إعادة إرسال الكود.' : 'An error occurred while resending the code.'));
     } finally {
       setLoading(false);
     }
   };
 
-  if(pendingSecondFactor) return <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"><form className="bg-white text-slate-900 rounded-3xl p-7 space-y-5 w-full max-w-md" onSubmit={async e=>{e.preventDefault();setLoading(true);setErrorMsg('');try{await completeSecondFactor(totpCode);if(redirectAfterLogin)navigate(redirectAfterLogin as any)}catch(err:any){setErrorMsg(err.message||'تعذر التحقق.')}finally{setLoading(false)}}}><h2 className="text-xl font-black">كود المصادقة الثنائية</h2><p className="text-sm text-slate-600">أدخل كود تطبيق المصادقة لإكمال تسجيل الدخول.</p><input aria-label="كود المصادقة الثنائية" className="w-full border rounded-xl p-3 text-center text-xl tracking-widest" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} value={totpCode} onChange={e=>setTotpCode(e.target.value.replace(/\D/g,'').slice(0,6))}/>{errorMsg&&<p role="alert" className="text-rose-700 text-sm">{errorMsg}</p>}<button disabled={loading||totpCode.length!==6} className="w-full bg-amber-500 font-bold rounded-xl p-3 disabled:opacity-50">{loading?'جارٍ التحقق…':'تأكيد الدخول'}</button><button type="button" onClick={closeAuthModal} className="w-full text-sm text-slate-600">إغلاق</button></form></div>;
+  if(pendingSecondFactor) return <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"><form className="bg-white text-slate-900 rounded-3xl p-7 space-y-5 w-full max-w-md" onSubmit={async e=>{e.preventDefault();setLoading(true);setErrorMsg('');try{await completeSecondFactor(totpCode);if(redirectAfterLogin)navigate(redirectAfterLogin as any)}catch(err:any){setErrorMsg(err.message||(ar?'تعذر التحقق.':'Verification failed.'))}finally{setLoading(false)}}}><h2 className="text-xl font-black">{ar?'كود المصادقة الثنائية':'Two-Factor Authentication Code'}</h2><p className="text-sm text-slate-600">{ar?'أدخل كود تطبيق المصادقة لإكمال تسجيل الدخول.':'Enter the code from your authenticator app to complete sign-in.'}</p><input aria-label={ar?'كود المصادقة الثنائية':'Two-Factor Authentication Code'} className="w-full border rounded-xl p-3 text-center text-xl tracking-widest" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} value={totpCode} onChange={e=>setTotpCode(e.target.value.replace(/\D/g,'').slice(0,6))}/>{errorMsg&&<p role="alert" className="text-rose-700 text-sm">{errorMsg}</p>}<button disabled={loading||totpCode.length!==6} className="w-full bg-amber-500 font-bold rounded-xl p-3 disabled:opacity-50">{loading?(ar?'جارٍ التحقق…':'Verifying...'):(ar?'تأكيد الدخول':'Verify & Sign In')}</button><button type="button" onClick={closeAuthModal} className="w-full text-sm text-slate-600">{ar?'إغلاق':'Close'}</button></form></div>;
   return (
     <div
       className="fixed inset-0 z-50 overflow-y-auto bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="بوابة تسجيل الدخول"
+      aria-label={ar ? 'بوابة تسجيل الدخول' : 'Account Sign In Portal'}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -336,8 +337,8 @@ export const AuthModal: React.FC = () => {
         {/* Close Button */}
         <button
           onClick={closeAuthModal}
-          className="absolute top-5 left-5 p-1.5 rounded-xl bg-slate-100 hover:bg-slate-100 text-slate-600 hover:text-slate-900 transition-colors"
-          title="إغلاق"
+          className={`absolute top-5 ${isRTL ? 'left-5' : 'right-5'} p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition-colors`}
+          title={ar ? 'إغلاق' : 'Close'}
         >
           <X className="w-5 h-5" />
         </button>
@@ -352,16 +353,16 @@ export const AuthModal: React.FC = () => {
               setErrorMsg(''); setSuccessMsg(''); setLoading(true);
               try {
                 const res = await requestPasswordReset(email.trim());
-                if (res.success) setSuccessMsg(res.message || 'تم إرسال رابط استعادة كلمة المرور (صالح لمدة 30 دقيقة).');
-                else setErrorMsg(res.error || 'تعذر إرسال رابط الاستعادة.');
+                if (res.success) setSuccessMsg(res.message || (ar ? 'تم إرسال رابط استعادة كلمة المرور (صالح لمدة 30 دقيقة).' : 'Password reset link sent (valid for 30 minutes).'));
+                else setErrorMsg(res.error || (ar ? 'تعذر إرسال رابط الاستعادة.' : 'Unable to send reset link.'));
               } catch (err: any) {
-                setErrorMsg(err?.message || 'تعذر إرسال رابط الاستعادة.');
+                setErrorMsg(err?.message || (ar ? 'تعذر إرسال رابط الاستعادة.' : 'Unable to send reset link.'));
               } finally { setLoading(false); }
             }}
             className="space-y-4 pt-2"
           >
-            <h2 className="text-lg font-black text-slate-900 text-center">استعادة كلمة المرور</h2>
-            <p className="text-xs text-slate-600 text-center">أدخل بريدك المسجل وسنرسل لك رابطاً آمناً ينتهي خلال 30 دقيقة.</p>
+            <h2 className="text-lg font-black text-slate-900 text-center">{ar ? 'استعادة كلمة المرور' : 'Reset Password'}</h2>
+            <p className="text-xs text-slate-600 text-center">{ar ? 'أدخل بريدك المسجل وسنرسل لك رابطاً آمناً ينتهي خلال 30 دقيقة.' : 'Enter your registered email and we will send you a secure reset link expiring in 30 minutes.'}</p>
             <input
               type="email"
               required
@@ -373,10 +374,10 @@ export const AuthModal: React.FC = () => {
             {successMsg && <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">{successMsg}</p>}
             {errorMsg && <p role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2.5">{errorMsg}</p>}
             <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs">
-              {loading ? 'جاري الإرسال...' : 'إرسال رابط إعادة التعيين'}
+              {loading ? (ar ? 'جاري الإرسال...' : 'Sending...') : (ar ? 'إرسال رابط إعادة التعيين' : 'Send Reset Link')}
             </button>
             <button type="button" onClick={() => { setMode('login'); setErrorMsg(''); setSuccessMsg(''); }} className="w-full text-xs text-slate-600 hover:underline">
-              العودة لتسجيل الدخول
+              {ar ? 'العودة لتسجيل الدخول' : 'Back to Sign In'}
             </button>
           </form>
         ) : mode === 'reset' ? (
@@ -387,32 +388,32 @@ export const AuthModal: React.FC = () => {
               try {
                 const res = await completePasswordReset(resetToken, resetNewPassword);
                 if (res.success) {
-                  setSuccessMsg(res.message || 'تم تحديث كلمة المرور بنجاح.');
+                  setSuccessMsg(res.message || (ar ? 'تم تحديث كلمة المرور بنجاح.' : 'Password updated successfully.'));
                   setResetToken(''); setResetNewPassword('');
                   window.history.replaceState({}, '', '/');
                   setTimeout(() => setMode('login'), 1200);
                 } else {
-                  setErrorMsg(res.error || 'تعذر إعادة تعيين كلمة المرور.');
+                  setErrorMsg(res.error || (ar ? 'تعذر إعادة تعيين كلمة المرور.' : 'Unable to reset password.'));
                 }
               } catch (err: any) {
-                setErrorMsg(err?.message || 'تعذر إعادة تعيين كلمة المرور.');
+                setErrorMsg(err?.message || (ar ? 'تعذر إعادة تعيين كلمة المرور.' : 'Unable to reset password.'));
               } finally { setLoading(false); }
             }}
             className="space-y-4 pt-2"
           >
-            <h2 className="text-lg font-black text-slate-900 text-center">تعيين كلمة مرور جديدة</h2>
+            <h2 className="text-lg font-black text-slate-900 text-center">{ar ? 'تعيين كلمة مرور جديدة' : 'Set New Password'}</h2>
             <input
               type="password"
               required
               value={resetNewPassword}
               onChange={(e) => setResetNewPassword(e.target.value)}
-              placeholder="8 أحرف على الأقل (حروف وأرقام)"
+              placeholder={ar ? '8 أحرف على الأقل (حروف وأرقام)' : 'At least 8 characters (letters & numbers)'}
               className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit text-xs"
             />
             {successMsg && <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">{successMsg}</p>}
             {errorMsg && <p role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2.5">{errorMsg}</p>}
             <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs">
-              {loading ? 'جاري الحفظ...' : 'حفظ كلمة المرور الجديدة'}
+              {loading ? (ar ? 'جاري الحفظ...' : 'Saving...') : (ar ? 'حفظ كلمة المرور الجديدة' : 'Save New Password')}
             </button>
           </form>
         ) : mode !== 'otp_verify' ? (
@@ -423,12 +424,12 @@ export const AuthModal: React.FC = () => {
                 <JoeStoreLogo size="md" showSubtitle={false} />
               </div>
               <h2 className="text-xl font-black text-slate-900">
-                {mode === 'login' ? 'تسجيل الدخول إلى جو ستور' : 'إنشاء حساب جديد وتوثيقه'}
+                {mode === 'login' ? (ar ? 'تسجيل الدخول إلى JOE Store' : 'Sign In to JOE Store') : (ar ? 'إنشاء حساب جديد وتوثيقه' : 'Create & Verify New Account')}
               </h2>
               <p className="text-xs text-slate-600">
                 {mode === 'login'
-                  ? 'مرحباً بعودتك! سجل دخولك لمتابعة طلباتك وشهادات الضمان.'
-                  : 'أنشئ حسابك واستمتع بتجربة تسوق حصرية وضمان معتمد.'}
+                  ? (ar ? 'مرحباً بعودتك! سجل دخولك لمتابعة طلباتك وشهادات الضمان.' : 'Welcome back! Sign in to track your orders and warranties.')
+                  : (ar ? 'أنشئ حسابك واستمتع بتجربة تسوق حصرية وضمان معتمد.' : 'Create your account to enjoy genuine tech shopping and verified warranty coverage.')}
               </p>
               {authMessage && (
                 <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-700 text-xs font-semibold leading-relaxed">
@@ -442,11 +443,11 @@ export const AuthModal: React.FC = () => {
               <div className="relative flex justify-center w-full min-h-[44px]">
                 <div ref={googleBtnContainerRef} className={`flex justify-center w-full min-h-[44px] ${loading ? 'opacity-65' : ''}`} />
               </div>
-              {googleStatus === 'loading' && <p role="status" className="text-center text-xs text-slate-600">جاري تجهيز تسجيل الدخول باستخدام Google…</p>}
+              {googleStatus === 'loading' && <p role="status" className="text-center text-xs text-slate-600">{ar ? 'جاري تجهيز تسجيل الدخول باستخدام Google…' : 'Loading Google Sign-In…'}</p>}
               {googleStatus === 'error' && (
                 <div className="text-center space-y-2">
                   <p role="alert" className="text-xs text-rose-700">{googleError}</p>
-                  <button type="button" onClick={() => setGoogleRetry(value => value + 1)} className="text-xs font-bold text-amber-700 underline">إعادة تحميل تسجيل Google</button>
+                  <button type="button" onClick={() => setGoogleRetry(value => value + 1)} className="text-xs font-bold text-amber-700 underline">{ar ? 'إعادة تحميل تسجيل Google' : 'Reload Google Sign-In'}</button>
                 </div>
               )}
             </div>
@@ -455,7 +456,7 @@ export const AuthModal: React.FC = () => {
             <div className="relative flex items-center justify-center">
               <div className="border-t border-slate-200 w-full" />
               <span className="bg-white px-3 text-[11px] text-slate-500 uppercase tracking-wider font-semibold">
-                أو بالبريد الإلكتروني
+                {ar ? 'أو بالبريد الإلكتروني' : 'Or with Email'}
               </span>
             </div>
 
@@ -464,22 +465,22 @@ export const AuthModal: React.FC = () => {
               {mode === 'register' && (
                 <>
                   <div>
-                    <label className="block text-slate-600 font-semibold mb-1">الاسم الكامل *</label>
+                    <label className="block text-slate-600 font-semibold mb-1">{ar ? 'الاسم الكامل *' : 'Full Name *'}</label>
                     <div className="relative">
                       <input
                         type="text"
                         required
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="مثال: أحمد عبد الرحمن"
-                        className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                        placeholder={ar ? 'مثال: أحمد عبد الرحمن' : 'e.g. Ahmed Mohamed'}
+                        className={`w-full bg-slate-100 border border-slate-200 rounded-xl ${isRTL ? 'pr-4 pl-10' : 'pl-4 pr-10'} py-2.5 text-slate-900 placeholder-slate-500 focus:outline-none focus:border-amber-400`}
                       />
-                      <UserIcon className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                      <UserIcon className={`w-4 h-4 text-slate-500 absolute ${isRTL ? 'left-3' : 'right-3'} top-3`} />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-slate-600 font-semibold mb-1">رقم الهاتف (الواتساب) *</label>
+                    <label className="block text-slate-600 font-semibold mb-1">{ar ? 'رقم الهاتف (الواتساب) *' : 'Phone / WhatsApp Number *'}</label>
                     <div className="relative">
                       <input
                         type="tel"
@@ -487,9 +488,9 @@ export const AuthModal: React.FC = () => {
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="010XXXXXXXX"
-                        className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                        className={`w-full bg-slate-100 border border-slate-200 rounded-xl ${isRTL ? 'pr-4 pl-10' : 'pl-4 pr-10'} py-2.5 text-slate-900 font-outfit placeholder-slate-500 focus:outline-none focus:border-amber-400`}
                       />
-                      <Phone className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                      <Phone className={`w-4 h-4 text-slate-500 absolute ${isRTL ? 'left-3' : 'right-3'} top-3`} />
                     </div>
                   </div>
                 </>
@@ -497,7 +498,7 @@ export const AuthModal: React.FC = () => {
 
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">
-                  البريد الإلكتروني (Gmail / Email) *
+                  {ar ? 'البريد الإلكتروني (Gmail / Email) *' : 'Email Address *'}
                 </label>
                 <div className="relative">
                   <input
@@ -506,20 +507,20 @@ export const AuthModal: React.FC = () => {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@gmail.com"
-                    className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                    className={`w-full bg-slate-100 border border-slate-200 rounded-xl ${isRTL ? 'pr-4 pl-10' : 'pl-4 pr-10'} py-2.5 text-slate-900 font-outfit placeholder-slate-500 focus:outline-none focus:border-amber-400`}
                   />
-                  <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                  <Mail className={`w-4 h-4 text-slate-500 absolute ${isRTL ? 'left-3' : 'right-3'} top-3`} />
                 </div>
                 {mode === 'register' && (
                   <p className="text-[10px] text-amber-700/80 mt-1 flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5 text-amber-700" />
-                    <span>سيتم إرسال كود تأكيد مكون من 6 أرقام إلى هذا البريد.</span>
+                    <span>{ar ? 'سيتم إرسال كود تأكيد مكون من 6 أرقام إلى هذا البريد.' : 'A 6-digit verification code will be sent to this email.'}</span>
                   </p>
                 )}
               </div>
 
               <div>
-                <label className="block text-slate-600 font-semibold mb-1">كلمة المرور *</label>
+                <label className="block text-slate-600 font-semibold mb-1">{ar ? 'كلمة المرور *' : 'Password *'}</label>
                 <div className="relative">
                   <input
                     type="password"
@@ -527,18 +528,18 @@ export const AuthModal: React.FC = () => {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-outfit placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                    className={`w-full bg-slate-100 border border-slate-200 rounded-xl ${isRTL ? 'pr-4 pl-10' : 'pl-4 pr-10'} py-2.5 text-slate-900 font-outfit placeholder-slate-500 focus:outline-none focus:border-amber-400`}
                   />
-                  <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                  <Lock className={`w-4 h-4 text-slate-500 absolute ${isRTL ? 'left-3' : 'right-3'} top-3`} />
                 </div>
                 {mode === 'login' && (
-                  <div className="mt-1.5 text-left">
+                  <div className={`mt-1.5 ${isRTL ? 'text-left' : 'text-right'}`}>
                     <button
                       type="button"
                       onClick={() => { setMode('forgot'); setErrorMsg(''); setSuccessMsg(''); }}
                       className="text-[11px] font-bold text-amber-700 hover:underline"
                     >
-                      نسيت كلمة المرور؟
+                      {ar ? 'نسيت كلمة المرور؟' : 'Forgot password?'}
                     </button>
                   </div>
                 )}
@@ -546,7 +547,7 @@ export const AuthModal: React.FC = () => {
 
               {mode === 'login' && totpRequired && (
                 <div>
-                  <label className="block text-slate-600 font-semibold mb-1">كود المصادقة الثنائية (2FA)</label>
+                  <label className="block text-slate-600 font-semibold mb-1">{ar ? 'كود المصادقة الثنائية (2FA)' : 'Two-Factor Code (2FA)'}</label>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -568,11 +569,11 @@ export const AuthModal: React.FC = () => {
                       checked={parentalConfirmed}
                       onChange={e => {
                         setParentalConfirmed(e.target.checked);
-                        if (e.target.checked && errorMsg.includes('18 عاماً')) setErrorMsg('');
+                        if (e.target.checked && (errorMsg.includes('18') || errorMsg.includes('guardian'))) setErrorMsg('');
                       }}
                       className="mt-0.5 w-4 h-4 accent-amber-600 shrink-0"
                     />
-                    <span>أقر أن عمري 18 عاماً فأكثر أو لدي موافقة ولي الأمر القانونية لاستخدام المتجر *</span>
+                    <span>{ar ? 'أقر أن عمري 18 عاماً فأكثر أو لدي موافقة ولي الأمر القانونية لاستخدام المتجر *' : 'I confirm that I am 18 years or older, or have legal guardian consent to use the store *'}</span>
                   </label>
                   <label className="flex items-start gap-2 cursor-pointer">
                     <input
@@ -581,7 +582,7 @@ export const AuthModal: React.FC = () => {
                       onChange={e => setMarketingOptIn(e.target.checked)}
                       className="mt-0.5 w-4 h-4 accent-amber-600 shrink-0"
                     />
-                    <span>(اختياري) أوافق على استلام العروض والتخفيضات عبر واتساب والبريد — يمكنك الإلغاء بضغطة واحدة.</span>
+                    <span>{ar ? '(اختياري) أوافق على استلام العروض والتخفيضات عبر واتساب والبريد — يمكنك الإلغاء بضغطة واحدة.' : '(Optional) I agree to receive offers and discounts via WhatsApp & Email — opt out anytime in one click.'}</span>
                   </label>
                   <label className="flex items-start gap-2 cursor-pointer">
                     <input
@@ -590,7 +591,7 @@ export const AuthModal: React.FC = () => {
                       onChange={e => setAiTrainingOptIn(e.target.checked)}
                       className="mt-0.5 w-4 h-4 accent-amber-600 shrink-0"
                     />
-                    <span>(اختياري) أوافق على استخدام تفضيلاتي لتحسين توصيات المنتجات بالذكاء الاصطناعي.</span>
+                    <span>{ar ? '(اختياري) أوافق على استخدام تفضيلاتي لتحسين توصيات المنتجات بالذكاء الاصطناعي.' : '(Optional) I consent to using my preferences for AI-powered product recommendations.'}</span>
                   </label>
                 </div>
               )}
@@ -607,11 +608,11 @@ export const AuthModal: React.FC = () => {
                 className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-black text-xs sm:text-sm shadow-glow-gold transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {loading ? (
-                  <span>جاري المعالجة...</span>
+                  <span>{ar ? 'جاري المعالجة...' : 'Processing...'}</span>
                 ) : mode === 'login' ? (
-                  <span>تسجيل الدخول</span>
+                  <span>{t('signIn')}</span>
                 ) : (
-                  <span>متابعة وإرسال كود التأكيد</span>
+                  <span>{ar ? 'متابعة وإرسال كود التأكيد' : 'Continue & Send Verification Code'}</span>
                 )}
               </button>
 
@@ -619,31 +620,35 @@ export const AuthModal: React.FC = () => {
                 data-testid="auth-policy-notice"
                 className="text-[11px] text-slate-500 text-center leading-relaxed pt-1"
               >
-                {mode === 'login'
-                  ? 'بمجرد الضغط على زر «تسجيل الدخول» أو المتابعة بحساب Google، فإنك توافق على '
-                  : 'بمتابعة إنشاء الحساب، فإنك توافق على '}
+                {ar
+                  ? (mode === 'login'
+                      ? 'بمجرد الضغط على زر «تسجيل الدخول» أو المتابعة بحساب Google، فإنك توافق على '
+                      : 'بمتابعة إنشاء الحساب، فإنك توافق على ')
+                  : (mode === 'login'
+                      ? 'By clicking Sign In or continuing with Google, you agree to our '
+                      : 'By continuing registration, you agree to our ')}
                 <button
                   type="button"
                   onClick={() => { closeAuthModal(); navigate('terms'); }}
                   className="text-amber-700 font-bold hover:underline"
                 >
-                  شروط الاستخدام
+                  {ar ? 'شروط الاستخدام' : 'Terms of Service'}
                 </button>
-                ،{' '}
+                {ar ? '، ' : ', '}
                 <button
                   type="button"
                   onClick={() => { closeAuthModal(); navigate('privacy'); }}
                   className="text-amber-700 font-bold hover:underline"
                 >
-                  سياسة الخصوصية
+                  {ar ? 'سياسة الخصوصية' : 'Privacy Policy'}
                 </button>
-                ، و
+                {ar ? '، و' : ', & '}
                 <button
                   type="button"
                   onClick={() => { closeAuthModal(); navigate('refund'); }}
                   className="text-amber-700 font-bold hover:underline"
                 >
-                  الاستبدال والضمان والشحن
+                  {ar ? 'الاستبدال والضمان والشحن' : 'Warranty, Returns & Shipping'}
                 </button>
                 .
               </p>
@@ -653,7 +658,7 @@ export const AuthModal: React.FC = () => {
             <div className="text-center pt-2 text-xs text-slate-600">
               {mode === 'login' ? (
                 <span>
-                  ليس لديك حساب بعد؟{' '}
+                  {ar ? 'ليس لديك حساب بعد؟ ' : "Don't have an account? "}
                   <button
                     type="button"
                     onClick={() => {
@@ -662,12 +667,12 @@ export const AuthModal: React.FC = () => {
                     }}
                     className="text-amber-700 font-bold hover:underline"
                   >
-                    إنشاء حساب جديد
+                    {t('signUp')}
                   </button>
                 </span>
               ) : (
                 <span>
-                  لديك حساب بالفعل؟{' '}
+                  {ar ? 'لديك حساب بالفعل؟ ' : 'Already have an account? '}
                   <button
                     type="button"
                     onClick={() => {
@@ -676,7 +681,7 @@ export const AuthModal: React.FC = () => {
                     }}
                     className="text-amber-700 font-bold hover:underline"
                   >
-                    تسجيل الدخول
+                    {t('signIn')}
                   </button>
                 </span>
               )}
@@ -693,10 +698,10 @@ export const AuthModal: React.FC = () => {
                 <KeyRound className="w-7 h-7" />
               </div>
               <h2 className="text-xl font-black text-slate-900">
-                تأكيد بريدك الإلكتروني
+                {ar ? 'تأكيد بريدك الإلكتروني' : 'Verify Your Email'}
               </h2>
               <p className="text-xs text-slate-600 leading-relaxed">
-                أرسلنا كود تحقق مكون من 6 أرقام إلى:
+                {ar ? 'أرسلنا كود تحقق مكون من 6 أرقام إلى:' : 'We sent a 6-digit verification code to:'}
               </p>
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100 border border-amber-500/30 text-amber-700 text-xs font-mono font-bold">
                 <Mail className="w-3.5 h-3.5" />
@@ -704,9 +709,9 @@ export const AuthModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setMode('register')}
-                  className="text-[10px] text-slate-600 hover:text-slate-900 underline mr-1"
+                  className="text-[10px] text-slate-600 hover:text-slate-900 underline mx-1"
                 >
-                  تعديل
+                  {ar ? 'تعديل' : 'Edit'}
                 </button>
               </div>
             </div>
@@ -752,7 +757,7 @@ export const AuthModal: React.FC = () => {
                 disabled={loading || otpCode.join('').length < 6}
                 className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-black text-xs sm:text-sm shadow-glow-gold transition-all active:scale-95 disabled:opacity-40 flex items-center justify-center gap-2"
               >
-                {loading ? 'جاري التحقق...' : 'تأكيد وتفعيل الحساب'}
+                {loading ? (ar ? 'جاري التحقق...' : 'Verifying...') : (ar ? 'تأكيد وتفعيل الحساب' : 'Verify & Activate Account')}
               </button>
 
               {/* Resend Cooldown */}
@@ -762,8 +767,8 @@ export const AuthModal: React.FC = () => {
                   onClick={() => setMode('register')}
                   className="hover:text-slate-900 flex items-center gap-1"
                 >
-                  <ArrowRight className="w-3.5 h-3.5" />
-                  <span>العودة للخلف</span>
+                  {isRTL ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
+                  <span>{ar ? 'العودة للخلف' : 'Back'}</span>
                 </button>
 
                 <button
@@ -777,8 +782,8 @@ export const AuthModal: React.FC = () => {
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>
                     {resendCooldown > 0
-                      ? `إعادة الإرسال بعد (${resendCooldown} ث)`
-                      : 'إعادة إرسال الكود'}
+                      ? (ar ? `إعادة الإرسال بعد (${resendCooldown} ث)` : `Resend in (${resendCooldown}s)`)
+                      : (ar ? 'إعادة إرسال الكود' : 'Resend Code')}
                   </span>
                 </button>
               </div>

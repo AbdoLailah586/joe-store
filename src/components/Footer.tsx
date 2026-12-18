@@ -28,17 +28,17 @@ export const Footer: React.FC = () => {
   const contactEmail =
     String(settings.store_email || "").trim() || "abdolailah586@gmail.com";
   const categories: [CategoryKey, string, string][] = [
-    ["iphones", "هواتف آيفون", "iPhones"],
-    ["feature_phones", "هواتف زراير", "Feature Phones"],
+    ["iphones", "هواتف iPhone", "iPhones"],
+    ["feature_phones", "هواتف أزرار كلاسيكية", "Feature Phones"],
     ["chargers", "شواحن سريعة", "Fast Chargers"],
     ["cables", "كابلات الشحن", "Charging Cables"],
-    ["headsets", "إيربودز وبلوتوث", "Bluetooth Earbuds"],
-    ["headphones", "سماعات هيدفون", "Over-Ear Headphones"],
-    ["wired_earphones", "سماعات سلكية", "Wired Earphones"],
-    ["retro_radios", "راديو كلاسيك", "Retro Radios"],
+    ["headsets", "سماعات لاسلكية وAirPods", "Bluetooth Earbuds"],
+    ["headphones", "سماعات رأس فوق الأذن", "Over-Ear Headphones"],
+    ["wired_earphones", "سماعات أذن سلكية", "Wired Earphones"],
+    ["retro_radios", "أجهزة راديو كلاسيكية", "Retro Radios"],
     ["smartwatches", "ساعات ذكية", "Smartwatches"],
-    ["powerbanks", "باور بانك", "Power banks"],
-    ["cases_protection", "كفرات وحماية", "Cases & protection"],
+    ["powerbanks", "بنوك طاقة (Power Bank)", "Power banks"],
+    ["cases_protection", "جرابات وحماية للهواتف", "Cases & protection"],
   ];
   const policies: [PolicyType, string, string][] = [
     ["warranty", "الضمان والاستبدال", "Warranty & returns"],
@@ -72,7 +72,7 @@ export const Footer: React.FC = () => {
             />
             <p>
               {ar
-                ? "تفاصيل صغيرة بتعمل فرق كبير في يومك. موبايلات، صوتيات، وإكسسوارات… اختار اللي يناسبك من جو ستور."
+                ? "تفاصيل صغيرة بتعمل فرق كبير في يومك. موبايلات، صوتيات، وإكسسوارات… اختار اللي يناسبك من JOE Store."
                 : "Little things that make a big difference. Phones, audio and everyday accessories, picked your way at JOE Store."}
             </p>
             <SocialIconLinks />
@@ -135,7 +135,7 @@ export const Footer: React.FC = () => {
             <span className="joe-footer-payment">
               <ShieldCheck size={15} />
               {ar
-                ? "كاش / فودافون كاش / إنستاباي"
+                ? "كاش / Vodafone Cash / InstaPay"
                 : "Cash / Vodafone Cash / InstaPay"}
             </span>
           </div>

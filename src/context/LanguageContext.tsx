@@ -17,36 +17,36 @@ export const translations: Translations = {
   searchPlaceholder: { ar: 'ابحث عن هاتف، سماعة، شاحن، أو إكسسوار...', en: 'Search phones, earbuds, chargers, or accessories...' },
   allCategories: { ar: 'جميع الأقسام', en: 'All Categories' },
   smartphones: { ar: 'الهواتف الذكية', en: 'Smartphones' },
-  iphones: { ar: 'هواتف آيفون', en: 'iPhones' },
-  feature_phones: { ar: 'هواتف زراير', en: 'Feature Phones' },
+  iphones: { ar: 'هواتف iPhone', en: 'iPhones' },
+  feature_phones: { ar: 'هواتف أزرار كلاسيكية', en: 'Feature Phones' },
   smartwatches: { ar: 'الساعات الذكية', en: 'Smartwatches' },
   audio: { ar: 'سماعات وصوتيات', en: 'Audio & Earbuds' },
-  headsets: { ar: 'سماعات بلوتوث وإيربودز', en: 'Bluetooth Earbuds & Headsets' },
-  headphones: { ar: 'سماعات هيدفون فوق الأذن', en: 'Over-Ear Headphones' },
-  wired_earphones: { ar: 'سماعات سلكية وهاند فري', en: 'Wired Earphones' },
-  retro_radios: { ar: 'أجهزة راديو كلاسيك', en: 'Retro & Classic Radios' },
+  headsets: { ar: 'سماعات لاسلكية وAirPods', en: 'Bluetooth Earbuds & Headsets' },
+  headphones: { ar: 'سماعات رأس فوق الأذن', en: 'Over-Ear Headphones' },
+  wired_earphones: { ar: 'سماعات أذن سلكية', en: 'Wired Earphones' },
+  retro_radios: { ar: 'أجهزة راديو كلاسيكية', en: 'Retro & Classic Radios' },
   chargers_cables: { ar: 'شواحن وكابلات', en: 'Chargers & Cables' },
   chargers: { ar: 'شواحن جدارية وسريعة', en: 'Wall Chargers' },
   cables: { ar: 'كابلات الشحن والداتا', en: 'Charging Cables' },
   car_chargers: { ar: 'شواحن سيارات', en: 'Car Chargers' },
   wireless_chargers: { ar: 'شواحن لاسلكية', en: 'Wireless Chargers' },
   desktop_chargers: { ar: 'محطات شحن مكتبية', en: 'Desktop Chargers' },
-  powerbanks: { ar: 'بنوك طاقة (باور بانك)', en: 'Power Banks' },
-  cases_protection: { ar: 'كفرات وحماية', en: 'Cases & Covers' },
-  screen_protectors: { ar: 'اسكرينات وحماية العدسات', en: 'Screen & Lens Guards' },
-  holders_stands: { ar: 'حوامل وترايبود', en: 'Holders & Stands' },
+  powerbanks: { ar: 'بنوك طاقة (Power Bank)', en: 'Power Banks' },
+  cases_protection: { ar: 'جرابات وحماية للهواتف', en: 'Cases & Covers' },
+  screen_protectors: { ar: 'واقيات شاشة وحماية عدسات', en: 'Screen & Lens Guards' },
+  holders_stands: { ar: 'حوامل للهواتف والتصوير', en: 'Holders & Stands' },
   straps_bands: { ar: 'أساور وحماية الساعات', en: 'Watch Straps & Bumpers' },
   smart_rings: { ar: 'خواتم التسبيح الذكية', en: 'Smart Tasbih Rings' },
   trackers: { ar: 'أجهزة تتبع ذكية', en: 'Smart Trackers' },
-  photography_mics: { ar: 'مايكات ومعدات تصوير', en: 'Mics & Gimbals' },
-  car_accessories: { ar: 'مستلزمات السيارات', en: 'Car Accessories' },
-  speakers: { ar: 'مكبرات صوت سبيكر', en: 'Speakers' },
+  photography_mics: { ar: 'ميكروفونات ومعدات تصوير', en: 'Mics & Gimbals' },
+  car_accessories: { ar: 'مستلزمات وطوارئ السيارات', en: 'Car Accessories' },
+  speakers: { ar: 'مكبرات صوت لاسلكية', en: 'Speakers' },
   adapters: { ar: 'محولات ووصلات', en: 'Adapters & Hubs' },
   printers: { ar: 'طابعات محمولة وملحقاتها', en: 'Portable Printers' },
   gaming: { ar: 'أجهزة وإكسسوارات الألعاب', en: 'Gaming Consoles & Gear' },
   smart_cameras: { ar: 'كاميرات مراقبة ذكية', en: 'Smart Security Cameras' },
-  memory_storage: { ar: 'كروت ميموري وفلاشات', en: 'Memory Cards & Flash Drives' },
-  stylus_pens: { ar: 'أقلام تابلت ولمس ذكية', en: 'Stylus & Touch Pens' },
+  memory_storage: { ar: 'بطاقات ذاكرة وفلاشات', en: 'Memory Cards & Flash Drives' },
+  stylus_pens: { ar: 'أقلام ذكية للأجهزة اللوحية', en: 'Stylus & Touch Pens' },
   incense_burners: { ar: 'مباخر ذكية وإلكترونية', en: 'Smart Incense Burners' },
   fans_lighting: { ar: 'مراوح محمولة وإضاءة ليلية', en: 'Mini Fans & Night Lights' },
   accessories: { ar: 'إكسسوارات متنوعة', en: 'Accessories' },
@@ -54,7 +54,7 @@ export const translations: Translations = {
   // Navigation
   home: { ar: 'الرئيسية', en: 'Home' },
   catalog: { ar: 'المتجر والمنتجات', en: 'Catalog' },
-  usedIphones: { ar: 'آيفون كسر زيرو', en: 'Certified Pre-Owned' },
+  usedIphones: { ar: 'هواتف iPhone كسر زيرو', en: 'Certified Pre-Owned' },
   deals: { ar: 'عروض اليوم', en: 'Daily Deals' },
   trackOrder: { ar: 'تتبع طلبك', en: 'Track Order' },
   contactUs: { ar: 'تواصل معنا', en: 'Contact Us' },
@@ -125,11 +125,11 @@ export const translations: Translations = {
   paymentMethod: { ar: 'طريقة الدفع', en: 'Payment Method' },
   cod: { ar: 'الدفع عند الاستلام (مع إمكانية المعاينة قبل الدفع)', en: 'Cash on Delivery (Inspect before paying)' },
   codShort: { ar: 'الدفع عند الاستلام', en: 'Cash on Delivery' },
-  instapay: { ar: 'تحويل عبر إنستاباي (InstaPay)', en: 'InstaPay Instant Transfer' },
-  vodafoneCash: { ar: 'فودافون كاش ومحافظ إلكترونية', en: 'Vodafone Cash & Mobile Wallets' },
-  creditCard: { ar: 'بطاقة بنكية / فيزا أو ماستركارد', en: 'Credit / Debit Card' },
-  instapayInstruction: { ar: 'قم بالتحويل إلى معرف إنستاباي الخاص بمتجر جو ستور، ثم ارفع صورة الإيصال أو اكتب رقم العملية:', en: 'Transfer to Joe Store InstaPay ID, then upload receipt or reference code:' },
-  vodafoneInstruction: { ar: 'قم بالتحويل على رقم محفظة فودافون كاش الخاص بمتجر جو ستور، ثم أرفق إثبات التحويل:', en: 'Transfer to Joe Store Vodafone Cash wallet, then attach transfer proof:' },
+  instapay: { ar: 'تحويل عبر InstaPay', en: 'InstaPay Instant Transfer' },
+  vodafoneCash: { ar: 'Vodafone Cash ومحافظ إلكترونية', en: 'Vodafone Cash & Mobile Wallets' },
+  creditCard: { ar: 'بطاقة بنكية (Visa / Mastercard)', en: 'Credit / Debit Card' },
+  instapayInstruction: { ar: 'قم بالتحويل إلى معرف InstaPay الخاص بمتجر JOE Store، ثم ارفع صورة الإيصال أو اكتب رقم العملية:', en: 'Transfer to Joe Store InstaPay ID, then upload receipt or reference code:' },
+  vodafoneInstruction: { ar: 'قم بالتحويل على رقم محفظة Vodafone Cash الخاص بمتجر JOE Store، ثم أرفق إثبات التحويل:', en: 'Transfer to Joe Store Vodafone Cash wallet, then attach transfer proof:' },
   uploadReceipt: { ar: 'إرفاق إيصال التحويل (صورة أو سكرين شوت)', en: 'Upload Transfer Receipt (Image)' },
   referenceCode: { ar: 'رقم العملية المرجعي / اسم المحول', en: 'Reference Number / Sender Name' },
   confirmOrderBtn: { ar: 'تأكيد وإرسال الطلب الآن', en: 'Confirm & Place Order' },
@@ -190,7 +190,7 @@ export const translations: Translations = {
   // General Actions & Badges
   shopNow: { ar: 'تسوق الآن', en: 'Shop Now' },
   viewAll: { ar: 'عرض الكل', en: 'View All' },
-  shopPreowned: { ar: 'تصفح هواتف كسر زيرو', en: 'Explore Pre-Owned' },
+  shopPreowned: { ar: 'تصفح هواتف iPhone كسر زيرو', en: 'Explore Pre-Owned' },
   browseCategories: { ar: 'تصفح الأقسام الرئيسية', en: 'Browse Main Categories' },
   browseCategoriesSub: { ar: 'اختر القسم وتصفح أحدث الأجهزة والإكسسوارات الأصلية', en: 'Select a category to explore genuine devices & accessories' },
   certifiedPreownedTitle: { ar: 'أجهزة مفحوصة 100% بحالة الزيرو', en: '100% Certified Devices in Mint Condition' },
@@ -234,8 +234,13 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     writeStorage('joe_store_lang', language);
-    document.documentElement.lang = language;
-    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language;
+      document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('joe-lang-change', { detail: language }));
+    }
   }, [language]);
 
   const setLanguage = (lang: Language) => {

@@ -25,7 +25,7 @@ const sql: any = Object.assign((strings: any, ...values: any[]) => queryClient()
 
 const PRODUCT_BASE_COLUMNS = `id, name_ar, name_en, category, brand, price, old_price, cost_price, stock_quantity, is_active, is_featured, is_preowned, battery_health, warranty, colors, storage_options, images`;
 const PRODUCT_CLEAN_SPECS_SQL = `(CASE WHEN specs IS NULL THEN '{}'::jsonb WHEN jsonb_typeof(specs->'__product_data') = 'object' THEN jsonb_set(specs - '__catalog_import', '{__product_data}', ((specs->'__product_data') - 'recorded_images' - 'images'), true) ELSE specs - '__catalog_import' END) AS specs`;
-const PRODUCT_SUMMARY_SPECS_SQL = `(CASE WHEN specs IS NULL THEN '{}'::jsonb WHEN jsonb_typeof(specs->'__product_data') = 'object' THEN jsonb_set(specs - '__catalog_import', '{__product_data}', ((specs->'__product_data') - 'recorded_images' - 'images' - 'feature_banners' - 'customer_reviews' - 'data_sources' - 'about_item'), true) ELSE specs - '__catalog_import' END) AS specs`;
+const PRODUCT_SUMMARY_SPECS_SQL = `(CASE WHEN specs IS NULL THEN '{}'::jsonb WHEN jsonb_typeof(specs->'__product_data') = 'object' THEN jsonb_set(specs - '__catalog_import', '{__product_data}', ((specs->'__product_data') - 'recorded_images' - 'images' - 'feature_banners' - 'customer_reviews' - 'data_sources' - 'about_item' - 'about_item_ar' - 'about_item_en'), true) ELSE specs - '__catalog_import' END) AS specs`;
 const PRODUCT_SELECT_COLUMNS = `${PRODUCT_BASE_COLUMNS}, ${PRODUCT_CLEAN_SPECS_SQL}, created_at, updated_at`;
 const PRODUCT_SUMMARY_SELECT_COLUMNS = `${PRODUCT_BASE_COLUMNS}, ${PRODUCT_SUMMARY_SPECS_SQL}, created_at, updated_at`;
 const ORDER_SELECT_COLUMNS = `id, order_number, customer_id, customer_name, customer_phone, customer_email, governorate, address, notes, items, subtotal, shipping_fee, discount, coupon_code, payment_receipt_url, idempotency_key, invoice_number, print_status, printed_at, total, payment_method, payment_status, payment_reference, status, courier_name, packed_at, packed_by, cancellation_reason, cancelled_by, cancelled_at, created_at, updated_at`;
@@ -159,6 +159,27 @@ function sanitizeRowSocialLinks(raw: any): Product['social_links'] {
     }
     return Object.keys(out).length ? out : undefined;
 }
+function mergeAvailableColors(rowColors: any, detailColors: any) {
+    const rList = Array.isArray(rowColors) ? rowColors : [];
+    const dList = Array.isArray(detailColors) ? detailColors : [];
+    if (dList.length === 0) return rList;
+    const hasObjectEntries = dList.some((c: any) => c && typeof c === 'object' && (c.name_ar || c.name_en || c.hex));
+    if (!hasObjectEntries) return rList.length > 0 ? rList : dList;
+    return dList.map((c: any, idx: number) => {
+        if (!c || typeof c !== 'object') return rList[idx] || c;
+        const match = rList.find((r: any) =>
+            r && typeof r === 'object' && (
+                (c.name_ar && r.name_ar === c.name_ar) ||
+                (c.hex && r.hex === c.hex)
+            )
+        );
+        return {
+            name_ar: c.name_ar || match?.name_ar || '',
+            name_en: c.name_en || match?.name_en || '',
+            hex: c.hex || match?.hex || '#64748b'
+        };
+    });
+}
 // Convert PostgreSQL DB row to frontend Product type
 function mapRowToProduct(row: any): Product {
     const isPreowned = Boolean(row.is_preowned);
@@ -198,7 +219,7 @@ function mapRowToProduct(row: any): Product {
         color_ar: details.color_ar || (Array.isArray(row.colors) && row.colors.length > 0 ? row.colors[0]?.name_ar : undefined),
         color_en: details.color_en || (Array.isArray(row.colors) && row.colors.length > 0 ? row.colors[0]?.name_en : undefined),
         color_hex: details.color_hex || (Array.isArray(row.colors) && row.colors.length > 0 ? row.colors[0]?.hex : undefined),
-        available_colors: details.available_colors || (Array.isArray(row.colors) ? row.colors : []),
+        available_colors: mergeAvailableColors(row.colors, details.available_colors),
         price: Number(row.price),
         original_price: row.old_price ? Number(row.old_price) : undefined,
         cost_price: details.cost_price != null ? Number(details.cost_price)
@@ -215,11 +236,19 @@ function mapRowToProduct(row: any): Product {
         description_ar: details.description_ar !== undefined ? details.description_ar : (row.specs?.description_ar || row.name_ar),
         description_en: details.description_en !== undefined ? details.description_en : (row.specs?.description_en || row.name_en),
         specs: publicSpecs as Record<string, string>,
+        specs_ar: (details.specs_ar && typeof details.specs_ar === 'object' ? details.specs_ar : undefined) as Record<string, string> | undefined,
+        specs_en: (details.specs_en && typeof details.specs_en === 'object' ? details.specs_en : undefined) as Record<string, string> | undefined,
+        warranty: details.warranty || row.warranty || undefined,
+        warranty_en: details.warranty_en || undefined,
         warranty_months: details.warranty_months ?? (Number.parseInt(row.warranty, 10) || 0),
         rating: details.rating ?? 0,
         reviews_count: details.reviews_count ?? 0,
         about_item: details.about_item,
+        about_item_ar: Array.isArray(details.about_item_ar) ? details.about_item_ar : details.about_item,
+        about_item_en: Array.isArray(details.about_item_en) ? details.about_item_en : undefined,
         quick_specs: details.quick_specs,
+        quick_specs_ar: (details.quick_specs_ar && typeof details.quick_specs_ar === 'object' ? details.quick_specs_ar : details.quick_specs) as Record<string, string> | undefined,
+        quick_specs_en: (details.quick_specs_en && typeof details.quick_specs_en === 'object' ? details.quick_specs_en : undefined) as Record<string, string> | undefined,
         feature_banners: details.feature_banners,
         customer_reviews: details.customer_reviews,
         rating_breakdown: details.rating_breakdown,

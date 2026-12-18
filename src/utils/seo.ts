@@ -94,8 +94,11 @@ export function applyPageSeo(payload: PageSeoPayload) {
   upsertJsonLd(payload.jsonLd);
 }
 
-export function buildStoreJsonLd(origin: string, settings: Partial<StoreSettings>) {
-  const storeName = settings.store_name_ar || 'JOE Store | جو ستور';
+export function buildStoreJsonLd(origin: string, settings: Partial<StoreSettings>, language: string = 'ar') {
+  const ar = language === 'ar';
+  const storeName = ar
+    ? (settings.store_name_ar || 'JOE Store | جو ستور')
+    : (settings.store_name_en || 'JOE Store');
   const sameAs = [settings.tiktok_url, settings.instagram_url, settings.facebook_url].filter(
     (l): l is string => typeof l === 'string' && l.startsWith('http')
   );
@@ -112,9 +115,11 @@ export function buildStoreJsonLd(origin: string, settings: Partial<StoreSettings
       email: String(settings.store_email || '').trim() || 'abdolailah586@gmail.com',
       address: {
         '@type': 'PostalAddress',
-        streetAddress: settings.store_address_ar || 'شارع الإمام محمد عبده – ناصية آمون',
-        addressLocality: 'المنصورة',
-        addressRegion: 'الدقهلية',
+        streetAddress: ar
+          ? (settings.store_address_ar || 'شارع الإمام محمد عبده – ناصية آمون')
+          : (settings.store_address_en || 'Imam Mohamed Abdo St – Amon Corner'),
+        addressLocality: ar ? 'المنصورة' : 'El Mansoura',
+        addressRegion: ar ? 'الدقهلية' : 'Dakahlia',
         addressCountry: 'EG'
       },
       sameAs
@@ -133,19 +138,27 @@ export function buildStoreJsonLd(origin: string, settings: Partial<StoreSettings
   ];
 }
 
-export function buildProductJsonLd(origin: string, product: Product, settings: Partial<StoreSettings>) {
+export function buildProductJsonLd(origin: string, product: Product, settings: Partial<StoreSettings>, language: string = 'ar') {
+  const ar = language === 'ar';
   const imgs = (product.images?.length ? product.images : ['/logo-og.jpg']).map(img =>
     img.startsWith('http') ? img : `${origin}${img}`
   );
   const productUrl = `${origin}/product/${encodeURIComponent(product.id)}`;
+  const displayName = ar ? (product.name_ar || product.name_en) : (product.name_en || product.name_ar);
+  const alternateName = ar ? (product.name_en || undefined) : (product.name_ar || undefined);
+  const fallbackDesc = ar
+    ? (product.warranty_months > 0
+      ? `${product.name_ar} متوفر بضمان ${product.warranty_months} شهر لدى متجر جو ستور بالمنصورة.`
+      : `${product.name_ar} متوفر لدى متجر جو ستور بالمنصورة.`)
+    : (product.warranty_months > 0
+      ? `${displayName} available with ${product.warranty_months}-month warranty at JOE Store, El Mansoura.`
+      : `${displayName} available at JOE Store, El Mansoura.`);
   const schema: Record<string, any> = {
     '@context': 'https://schema.org',
     '@type': 'Product',
-    name: product.name_ar,
-    alternateName: product.name_en || undefined,
-    description: product.description_ar || (product.warranty_months > 0
-      ? `${product.name_ar} متوفر بضمان ${product.warranty_months} شهر لدى متجر جو ستور بالمنصورة.`
-      : `${product.name_ar} متوفر لدى متجر جو ستور بالمنصورة.`),
+    name: displayName,
+    alternateName,
+    description: (ar ? product.description_ar : product.description_en) || fallbackDesc,
     sku: product.sku || product.id,
     image: imgs,
     brand: {
@@ -159,7 +172,7 @@ export function buildProductJsonLd(origin: string, product: Product, settings: P
       priceCurrency: 'EGP',
       price: Number(product.price || 0),
       availability: product.in_stock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-      seller: { '@type': 'Organization', name: settings.store_name_ar || 'جو ستور' }
+      seller: { '@type': 'Organization', name: ar ? (settings.store_name_ar || 'جو ستور') : (settings.store_name_en || 'JOE Store') }
     }
   };
 
@@ -177,9 +190,9 @@ export function buildProductJsonLd(origin: string, product: Product, settings: P
       '@context': 'https://schema.org',
       '@type': 'BreadcrumbList',
       itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${origin}/` },
-        { '@type': 'ListItem', position: 2, name: 'الكتالوج', item: `${origin}/catalog` },
-        { '@type': 'ListItem', position: 3, name: product.name_ar, item: productUrl }
+        { '@type': 'ListItem', position: 1, name: ar ? 'الرئيسية' : 'Home', item: `${origin}/` },
+        { '@type': 'ListItem', position: 2, name: ar ? 'الكتالوج' : 'Catalog', item: `${origin}/catalog` },
+        { '@type': 'ListItem', position: 3, name: displayName, item: productUrl }
       ]
     }
   ];

@@ -209,12 +209,12 @@ export const AdminDashboard: React.FC = () => {
     ...productDetail(p, language, formatPrice, canAccessSection('inventory') || canAccessSection('products')),
     actions: canAccessSection('products')
       ? [
-          { label: 'تعديل المنتج', run: () => handleOpenEditProduct(p) },
-          { label: 'تنزيل ملف ZIP (الصور + التفاصيل)', run: () => { void handleDownloadProductZip(p); } }
+          { label: language === 'ar' ? 'تعديل المنتج' : 'Edit Product', run: () => handleOpenEditProduct(p) },
+          { label: language === 'ar' ? 'تنزيل ملف ZIP (الصور + التفاصيل)' : 'Download ZIP (Images + Details)', run: () => { void handleDownloadProductZip(p); } }
         ]
       : []
   });
-  const showOrderInfo = (o: Order) => openDetails(orderDetail(o, formatPrice, showProductInfo));
+  const showOrderInfo = (o: Order) => openDetails(orderDetail(o, formatPrice, showProductInfo, language));
 
   const [activeTab, setSection] = useState<AdminSection>(initialAdminSection);
   const setActiveTab = (section: AdminSection) => {
@@ -885,7 +885,7 @@ export const AdminDashboard: React.FC = () => {
   });
 
   // Require a verified session and check the selected section before mounting its UI.
-  if (sessionReady === false) return <p role="status" className="p-10 text-center">جارٍ التحقق من جلسة الدخول والصلاحيات…</p>;
+  if (sessionReady === false) return <p role="status" className="p-10 text-center">{language === 'ar' ? 'جارٍ التحقق من جلسة الدخول والصلاحيات…' : 'Verifying session and permissions…'}</p>;
   if (!canAccessAdmin) {
     return (
       <div className="min-h-[70vh] flex items-center justify-center px-4 py-16 font-cairo">
@@ -896,27 +896,29 @@ export const AdminDashboard: React.FC = () => {
 
           <div className="space-y-2">
             <span className="px-3 py-1 rounded-full bg-rose-500/20 text-rose-700 font-black text-[11px] border border-rose-500/30">
-              منطقة إدارية مقيدة
+              {language === 'ar' ? 'منطقة إدارية مقيدة' : 'Restricted Admin Area'}
             </span>
-            <h2 className="text-xl font-black text-slate-900">لوحة تحكم الإدارة للإداريين فقط</h2>
+            <h2 className="text-xl font-black text-slate-900">{language === 'ar' ? 'لوحة تحكم الإدارة للإداريين فقط' : 'Admin Dashboard — Authorized Staff Only'}</h2>
             <p className="text-xs text-slate-600 leading-relaxed">
-              الدخول متاح للمدير الكامل والمستخدمين المسموح لهم بأقسام محددة. لو حسابك مسجل من نسخة سابقة، سجّل الدخول مرة أخرى لتوثيق الجلسة.
+              {language === 'ar'
+                ? 'الدخول متاح للمدير الكامل والمستخدمين المسموح لهم بأقسام محددة. لو حسابك مسجل من نسخة سابقة، سجّل الدخول مرة أخرى لتوثيق الجلسة.'
+                : 'Access is limited to full admins and permitted staff accounts. Please sign in to verify your session.'}
             </p>
           </div>
 
-          <div className="p-4 rounded-2xl bg-slate-100/80 border border-slate-200 text-[11px] text-slate-600 text-right space-y-1.5 font-cairo">
+          <div className="p-4 rounded-2xl bg-slate-100/80 border border-slate-200 text-[11px] text-slate-600 text-start space-y-1.5 font-cairo">
             <div className="flex items-center justify-between text-slate-600 font-bold border-b border-slate-200 pb-1">
               <span className="flex items-center gap-1.5">
                 <KeyRound className="w-3.5 h-3.5 text-amber-700" />
-                <span>بيانات الحساب الحالي:</span>
+                <span>{language === 'ar' ? 'بيانات الحساب الحالي:' : 'Current Account:'}</span>
               </span>
               <span className={`px-2 py-0.2 rounded text-[10px] ${user ? 'bg-blue-500/20 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
-                {user ? user.role : 'غير مسجل'}
+                {user ? user.role : (language === 'ar' ? 'غير مسجل' : 'Guest')}
               </span>
             </div>
-            <p className="text-slate-600">الاسم: {user?.name || 'زائر غير مسجل'}</p>
-            <p className="text-slate-600 font-outfit">البريد: {user?.email || 'لا يوجد'}</p>
-            {user?.phone && <p className="text-slate-600 font-outfit">الهاتف: {user.phone}</p>}
+            <p className="text-slate-600">{language === 'ar' ? 'الاسم:' : 'Name:'} {user?.name || (language === 'ar' ? 'زائر غير مسجل' : 'Guest Visitor')}</p>
+            <p className="text-slate-600 font-outfit">{language === 'ar' ? 'البريد:' : 'Email:'} {user?.email || (language === 'ar' ? 'لا يوجد' : 'None')}</p>
+            {user?.phone && <p className="text-slate-600 font-outfit">{language === 'ar' ? 'الهاتف:' : 'Phone:'} {user.phone}</p>}
           </div>
 
           <div className="flex flex-col gap-2.5 pt-2">
@@ -924,22 +926,22 @@ export const AdminDashboard: React.FC = () => {
               <button onClick={() => { void refreshAccess(); }} disabled={isAccessRefreshing}
                 className="w-full py-3 rounded-xl bg-white border border-amber-400 text-amber-800 font-bold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
                 <RefreshCw className={`w-4 h-4 ${isAccessRefreshing ? 'animate-spin' : ''}`} />
-                {isAccessRefreshing ? 'جارٍ تحديث الصلاحيات…' : 'تحديث صلاحيات حسابي'}
+                {isAccessRefreshing ? (language === 'ar' ? 'جارٍ تحديث الصلاحيات…' : 'Refreshing permissions…') : (language === 'ar' ? 'تحديث صلاحيات حسابي' : 'Refresh Account Permissions')}
               </button>
-              <p className="text-xs text-slate-600">لو اتضافت لك صلاحية مسؤول وأنت مسجل دخول، اضغط تحديث الصلاحيات.</p>
+              <p className="text-xs text-slate-600">{language === 'ar' ? 'لو اتضافت لك صلاحية مسؤول وأنت مسجل دخول، اضغط تحديث الصلاحيات.' : 'If admin access was granted while signed in, refresh your permissions.'}</p>
               {accessRefreshError && <p role="alert" className="text-xs text-rose-700">{accessRefreshError}</p>}
             </>}
             <button
-              onClick={() => openAuthModal('يرجى تسجيل الدخول بحساب الإدارة المصرح له', 'admin')}
+              onClick={() => openAuthModal(language === 'ar' ? 'يرجى تسجيل الدخول بحساب الإدارة المصرح له' : 'Please sign in with an authorized admin account', 'admin')}
               className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs shadow-glow-gold transition-all"
             >
-              تسجيل الدخول بحساب الإدارة
+              {language === 'ar' ? 'تسجيل الدخول بحساب الإدارة' : 'Sign In as Admin'}
             </button>
             <button
               onClick={() => navigate('home')}
               className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-100 text-slate-600 text-xs font-bold transition-all"
             >
-              الرجوع إلى المتجر الرئيسي
+              {language === 'ar' ? 'الرجوع إلى المتجر الرئيسي' : 'Back to Storefront'}
             </button>
           </div>
         </div>
@@ -947,10 +949,10 @@ export const AdminDashboard: React.FC = () => {
     );
   }
 
-  if (!canAccessSection(activeTab)) return <AdminShell active={activeTab} allowed={allowedSections} onChange={setActiveTab} onVisit={() => navigate('home')} name={user?.name}><div role="alert" className="rounded-2xl border border-rose-200 bg-white p-8 space-y-4"><h2 className="font-black text-xl">ليس لديك صلاحية لهذا القسم</h2><p className="text-slate-600">اختار أحد الأقسام المسموحة من القائمة، أو اطلب من المدير تعديل صلاحيات حسابك.</p><button className="px-4 py-3 bg-amber-500 rounded-xl font-bold" onClick={() => setActiveTab(allowedSections[0] as AdminSection)}>فتح أول قسم مسموح</button></div></AdminShell>;
+  if (!canAccessSection(activeTab)) return <AdminShell active={activeTab} allowed={allowedSections} onChange={setActiveTab} onVisit={() => navigate('home')} name={user?.name} language={language}><div role="alert" className="rounded-2xl border border-rose-200 bg-white p-8 space-y-4"><h2 className="font-black text-xl">{language === 'ar' ? 'ليس لديك صلاحية لهذا القسم' : 'No permission for this section'}</h2><p className="text-slate-600">{language === 'ar' ? 'اختار أحد الأقسام المسموحة من القائمة، أو اطلب من المدير تعديل صلاحيات حسابك.' : 'Select a permitted section from the menu or contact an admin.'}</p><button className="px-4 py-3 bg-amber-500 rounded-xl font-bold" onClick={() => setActiveTab(allowedSections[0] as AdminSection)}>{language === 'ar' ? 'فتح أول قسم مسموح' : 'Open First Permitted Section'}</button></div></AdminShell>;
 
   return (
-    <AdminShell active={activeTab} allowed={allowedSections} onChange={setActiveTab} onVisit={() => navigate('home')} name={user?.name}><div className="space-y-6 font-cairo min-w-0">
+    <AdminShell active={activeTab} allowed={allowedSections} onChange={setActiveTab} onVisit={() => navigate('home')} name={user?.name} language={language}><div className="space-y-6 font-cairo min-w-0">
       <Suspense fallback={<p role="status" className="p-8 text-slate-600">جارٍ فتح الأداة…</p>}>
         {activeTab === 'screens' && <ScreenFinder />}
         {activeTab === 'covers' && <CoverFinder />}

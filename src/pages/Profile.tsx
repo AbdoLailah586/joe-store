@@ -32,7 +32,7 @@ import type { DeliveryAddressFields, Order } from '../types';
 import { buildAddressDetails, formatDeliveryAddress, normalizeDigits, isGoogleMapsUrl, isSyntheticPhoneEmail } from '../utils/deliveryAddress';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
-import { egyptianGovernorates } from '../data/governorates';
+import { egyptianGovernorates, findAddressGovernorate } from '../data/governorates';
 import { orderBelongsToAccount } from '../utils/storeExpansion';
 import { InfoButton, useDetails } from '../components/DetailsDialog';
 import { orderDetail, productDetail } from '../utils/detailModels';
@@ -70,9 +70,10 @@ export const Profile: React.FC = () => {
   } = useAuth();
 
   const { orders, navigate, settings } = useStore();
-  const { t, formatPrice, language, setLanguage } = useLanguage();
+  const { t, formatPrice, language, setLanguage, isRTL } = useLanguage();
+  const ar = language === 'ar';
   const { openDetails } = useDetails();
-  const inspectOrder = (order: import('../types').Order) => openDetails(orderDetail(order, formatPrice, p => openDetails(productDetail(p, language, formatPrice))));
+  const inspectOrder = (order: import('../types').Order) => openDetails(orderDetail(order, formatPrice, p => openDetails(productDetail(p, language, formatPrice)), language));
 
   type ProfileTab = 'orders' | 'addresses' | 'warranties' | 'personal' | 'security' | 'danger' | 'preferences' | 'payments';
   const readTab = (): ProfileTab => { const key = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('tab'); return ['orders','addresses','warranties','personal','security','danger','preferences','payments'].includes(key || '') ? key as ProfileTab : 'orders'; };
@@ -91,7 +92,7 @@ export const Profile: React.FC = () => {
 
   // Address Form State
   const [showAddressForm, setShowAddressForm] = useState(false);
-  const [newTitle, setNewTitle] = useState('المنزل');
+  const [newTitle, setNewTitle] = useState(ar ? 'المنزل' : 'Home');
   const [newGov, setNewGov] = useState(egyptianGovernorates[0].name_ar);
   const [newCity, setNewCity] = useState('');
   const [newDetails, setNewDetails] = useState('');
@@ -128,13 +129,13 @@ export const Profile: React.FC = () => {
         <div className="w-16 h-16 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mx-auto text-amber-700">
           <UserIcon className="w-8 h-8" />
         </div>
-        <h2 className="text-xl font-bold text-slate-900">تسجيل الدخول مطلوب</h2>
-        <p className="text-xs text-slate-600">يرجى تسجيل الدخول أو إنشاء حساب لعرض ملفك وطلباتك.</p>
+        <h2 className="text-xl font-bold text-slate-900">{ar ? 'تسجيل الدخول مطلوب' : 'Sign In Required'}</h2>
+        <p className="text-xs text-slate-600">{ar ? 'يرجى تسجيل الدخول أو إنشاء حساب لعرض ملفك وطلباتك.' : 'Please sign in or create an account to view your profile and orders.'}</p>
         <button
           onClick={() => navigate('home')}
           className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-glow-gold transition-all"
         >
-          العودة للرئيسية
+          {ar ? 'العودة للرئيسية' : 'Back to Home'}
         </button>
       </div>
     );
@@ -155,12 +156,12 @@ export const Profile: React.FC = () => {
         bio: bioInput.trim()
       });
       if (res.success) {
-        showToast('success', 'تم حفظ وتحديث بيانات حسابك بنجاح في قاعدة البيانات.');
+        showToast('success', ar ? 'تم حفظ وتحديث بيانات حسابك بنجاح في قاعدة البيانات.' : 'Your profile details were updated successfully.');
       } else {
-        showToast('error', res.error || 'تعذر تحديث البيانات.');
+        showToast('error', res.error || (ar ? 'تعذر تحديث البيانات.' : 'Failed to update profile.'));
       }
     } catch (err: any) {
-      showToast('error', err.message || 'حدث خطأ أثناء الحفظ.');
+      showToast('error', err.message || (ar ? 'حدث خطأ أثناء الحفظ.' : 'An error occurred while saving.'));
     } finally {
       setIsSavingPersonal(false);
     }
@@ -170,11 +171,11 @@ export const Profile: React.FC = () => {
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPassword || newPassword.length < 8 || !/[A-Za-z\u0600-\u06FF]/.test(newPassword) || !/\d/.test(newPassword)) {
-      showToast('error', 'يجب أن تتكون كلمة المرور الجديدة من 8 أحرف على الأقل وتحتوي على حروف وأرقام.');
+      showToast('error', ar ? 'يجب أن تتكون كلمة المرور الجديدة من 8 أحرف على الأقل وتحتوي على حروف وأرقام.' : 'New password must be at least 8 characters and include letters and digits.');
       return;
     }
     if (newPassword !== confirmPassword) {
-      showToast('error', 'كلمة المرور الجديدة غير متطابقة مع تأكيد كلمة المرور.');
+      showToast('error', ar ? 'كلمة المرور الجديدة غير متطابقة مع تأكيد كلمة المرور.' : 'New password and confirmation do not match.');
       return;
     }
 
@@ -182,15 +183,15 @@ export const Profile: React.FC = () => {
     try {
       const res = await changePassword(oldPassword, newPassword);
       if (res.success) {
-        showToast('success', 'تم تحديث كلمة المرور الخاصة بك بنجاح!');
+        showToast('success', ar ? 'تم تحديث كلمة المرور الخاصة بك بنجاح!' : 'Your password has been updated successfully!');
         setOldPassword('');
         setNewPassword('');
         setConfirmPassword('');
       } else {
-        showToast('error', res.error || 'فشل تحديث كلمة المرور.');
+        showToast('error', res.error || (ar ? 'فشل تحديث كلمة المرور.' : 'Failed to update password.'));
       }
     } catch (err: any) {
-      showToast('error', err.message || 'حدث خطأ أثناء تغيير كلمة المرور.');
+      showToast('error', err.message || (ar ? 'حدث خطأ أثناء تغيير كلمة المرور.' : 'Error changing password.'));
     } finally {
       setIsChangingPass(false);
     }
@@ -200,11 +201,11 @@ export const Profile: React.FC = () => {
   const handleChangeEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailInput || !emailInput.includes('@')) {
-      showToast('error', 'يرجى إدخال بريد إلكتروني صحيح.');
+      showToast('error', ar ? 'يرجى إدخال بريد إلكتروني صحيح.' : 'Please enter a valid email address.');
       return;
     }
     if (emailInput.trim().toLowerCase() === user.email.toLowerCase()) {
-      showToast('error', 'هذا هو بريدك الإلكتروني الحالي بالفعل.');
+      showToast('error', ar ? 'هذا هو بريدك الإلكتروني الحالي بالفعل.' : 'This is already your current email.');
       return;
     }
 
@@ -212,12 +213,12 @@ export const Profile: React.FC = () => {
     try {
       const res = await updateEmail(emailInput);
       if (res.success) {
-        showToast('success', 'تم تعديل البريد الإلكتروني لحسابك بنجاح!');
+        showToast('success', ar ? 'تم تعديل البريد الإلكتروني لحسابك بنجاح!' : 'Your account email has been updated!');
       } else {
-        showToast('error', res.error || 'فشل تحديث البريد الإلكتروني.');
+        showToast('error', res.error || (ar ? 'فشل تحديث البريد الإلكتروني.' : 'Failed to update email.'));
       }
     } catch (err: any) {
-      showToast('error', err.message || 'حدث خطأ.');
+      showToast('error', err.message || (ar ? 'حدث خطأ.' : 'An error occurred.'));
     } finally {
       setIsChangingEmail(false);
     }
@@ -226,12 +227,12 @@ export const Profile: React.FC = () => {
   // 4. Handle Delete Account
   const handleDeleteAccount = async () => {
     if (deleteConfirmText !== 'حذف' && deleteConfirmText !== 'DELETE') {
-      showToast('error', 'يرجى كتابة كلمة "حذف" في المربع لتأكيد الحذف.');
+      showToast('error', ar ? 'يرجى كتابة كلمة "حذف" في المربع لتأكيد الحذف.' : 'Please type "DELETE" in the box to confirm deletion.');
       return;
     }
 
     if (user.email?.toLowerCase() === 'abdolailah586@gmail.com') {
-      showToast('error', 'لا يمكن حذف الحساب الرئيسي للمالك (abdolailah586@gmail.com).');
+      showToast('error', ar ? 'لا يمكن حذف الحساب الرئيسي للمالك (abdolailah586@gmail.com).' : 'Cannot delete the primary owner account (abdolailah586@gmail.com).');
       setShowDeleteModal(false);
       return;
     }
@@ -242,11 +243,11 @@ export const Profile: React.FC = () => {
       if (res.success) {
         navigate('home');
       } else {
-        showToast('error', res.error || 'تعذر حذف الحساب.');
+        showToast('error', res.error || (ar ? 'تعذر حذف الحساب.' : 'Could not delete account.'));
         setIsDeleting(false);
       }
     } catch (err: any) {
-      showToast('error', err.message || 'حدث خطأ أثناء محاولة حذف الحساب.');
+      showToast('error', err.message || (ar ? 'حدث خطأ أثناء محاولة حذف الحساب.' : 'Error attempting to delete account.'));
       setIsDeleting(false);
     }
   };
@@ -255,17 +256,17 @@ export const Profile: React.FC = () => {
   const handleAddAddress = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCity.trim() || !newDelivery.district?.trim() || !newDelivery.street?.trim()) return;
-    if (!isGoogleMapsUrl(newDelivery.google_maps_url || '')) { showToast('error', 'يرجى إدخال رابط صحيح من Google Maps.'); return; }
+    if (!isGoogleMapsUrl(newDelivery.google_maps_url || '')) { showToast('error', ar ? 'يرجى إدخال رابط صحيح من Google Maps.' : 'Please enter a valid Google Maps link.'); return; }
     setIsSavingAddress(true);
     try {
       const result = await addAddress({ ...newDelivery, extra_details: newDetails,
         postal_code: newDelivery.postal_code ? normalizeDigits(newDelivery.postal_code) : undefined,
-        title: newTitle.trim() || 'المنزل', governorate: newGov, city: newCity.trim(),
+        title: newTitle.trim() || (ar ? 'المنزل' : 'Home'), governorate: newGov, city: newCity.trim(),
         details: buildAddressDetails(newDelivery, newDetails), isDefault: user.addresses.length === 0
       });
-      if (!result.success) { showToast('error', result.error || 'تعذّر حفظ العنوان.'); return; }
+      if (!result.success) { showToast('error', result.error || (ar ? 'تعذّر حفظ العنوان.' : 'Could not save address.')); return; }
       setShowAddressForm(false); setNewDetails(''); setNewCity(''); setNewDelivery({ address_type: 'home' });
-      showToast('success', 'تم حفظ عنوانك بكل تفاصيله.');
+      showToast('success', ar ? 'تم حفظ عنوانك بكل تفاصيله.' : 'Your address has been saved.');
     } finally { setIsSavingAddress(false); }
   };
 
@@ -294,8 +295,8 @@ export const Profile: React.FC = () => {
               <Crown className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-black text-amber-700 text-xs sm:text-sm">{isAdmin ? 'حساب مدير كامل' : 'لديك أقسام مسموحة في لوحة الإدارة'}</h3>
-              <p className="text-[11px] text-slate-600">{isAdmin ? 'يمكنك إدارة المتجر وتحديد صلاحيات المستخدمين.' : 'افتح لوحة الإدارة للوصول للأقسام التي حددها لك المدير.'}</p>
+              <h3 className="font-black text-amber-700 text-xs sm:text-sm">{isAdmin ? (ar ? 'حساب مدير كامل' : 'Full Admin Account') : (ar ? 'لديك أقسام مسموحة في لوحة الإدارة' : 'Permitted Admin Sections')}</h3>
+              <p className="text-[11px] text-slate-600">{isAdmin ? (ar ? 'يمكنك إدارة المتجر وتحديد صلاحيات المستخدمين.' : 'Manage the store and configure team permissions.') : (ar ? 'افتح لوحة الإدارة للوصول للأقسام التي حددها لك المدير.' : 'Open the admin dashboard to access your assigned sections.')}</p>
             </div>
           </div>
           <button
@@ -303,14 +304,14 @@ export const Profile: React.FC = () => {
             className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs flex items-center gap-1.5 shadow-md transition-all flex-shrink-0"
           >
             <LayoutDashboard className="w-4 h-4" />
-            <span>فتح لوحة التحكم الإدارية ←</span>
+            <span>{ar ? 'فتح لوحة التحكم الإدارية ←' : 'Open Admin Dashboard →'}</span>
           </button>
         </div>
       )}
 
       {/* 1. Header Profile Banner */}
       <div className="p-6 sm:p-8 rounded-3xl bg-white border border-amber-500/30 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-6 relative overflow-hidden">
-        <div className="flex flex-col sm:flex-row items-center gap-5 text-center sm:text-right">
+        <div className={`flex flex-col sm:flex-row items-center gap-5 text-center ${isRTL ? 'sm:text-right' : 'sm:text-left'}`}>
           <div className="relative group">
             <img
               src={user.avatar || PRESET_AVATARS[0]}
@@ -320,7 +321,7 @@ export const Profile: React.FC = () => {
             <button
               onClick={() => { setActiveTab('personal'); setShowAvatarPicker(true); }}
               className="absolute inset-0 bg-white/90 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity text-amber-700"
-              title="تغيير الصورة الرمزية"
+              title={ar ? 'تغيير الصورة الرمزية' : 'Change Avatar'}
             >
               <Camera className="w-5 h-5" />
             </button>
@@ -332,11 +333,11 @@ export const Profile: React.FC = () => {
               {isAdmin ? (
                 <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 text-[10px] font-black border border-amber-500/40 flex items-center gap-1 shadow-glow-gold">
                   <Crown className="w-3 h-3 text-amber-700" />
-                  <span>مسؤول المتجر (Admin)</span>
+                  <span>{ar ? 'مسؤول المتجر (Admin)' : 'Store Admin'}</span>
                 </span>
               ) : (
                 <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-700 text-[10px] font-bold border border-blue-500/30">
-                  عميل مميز (VIP Customer)
+                  {ar ? 'عميل مميز (VIP)' : 'VIP Customer'}
                 </span>
               )}
 
@@ -344,7 +345,7 @@ export const Profile: React.FC = () => {
                 {user.provider === 'google'
                   ? 'Google Auth'
                   : (user.provider === 'phone' || isSyntheticPhoneEmail(user.email))
-                    ? 'حساب سريع برقم الهاتف'
+                    ? (ar ? 'حساب سريع برقم الهاتف' : 'Quick Phone Account')
                     : 'Verified Email'}
               </span>
             </div>
@@ -361,7 +362,7 @@ export const Profile: React.FC = () => {
               )}
               <span className="flex items-center gap-1">
                 <Phone className="w-3.5 h-3.5 text-emerald-700" />
-                <span>{user.phone || 'لم يسجل هاتف'}</span>
+                <span>{user.phone || (ar ? 'لم يسجل هاتف' : 'No phone added')}</span>
               </span>
             </p>
 
@@ -380,25 +381,32 @@ export const Profile: React.FC = () => {
             className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-rose-500/20 text-slate-600 hover:text-rose-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition-all"
           >
             <LogOut className="w-4 h-4" />
-            <span>تسجيل الخروج</span>
+            <span>{ar ? 'تسجيل الخروج' : 'Sign Out'}</span>
           </button>
         </div>
       </div>
 
       <div className="grid lg:grid-cols-[230px_minmax(0,1fr)] gap-6 items-start">
         <aside className="bg-white rounded-2xl border border-slate-200 p-3 lg:sticky" style={{ top: 'calc(var(--store-header-height, 160px) + 16px)' }}>
-          <h2 className="font-bold px-3 py-2 text-sm">حسابي</h2>
-          <nav aria-label="إعدادات الحساب" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-1">{([
-            ['personal','الملف الشخصي',UserIcon], ['addresses','العناوين',MapPin], ['preferences','اللغة والتفضيلات',Sparkles], ['security','الأمان',Lock], ['danger','إدارة الحساب',AlertTriangle], ['orders','سجل المشتريات',ShoppingBag], ['payments','مدفوعاتي',FileText], ['warranties','الضمانات',ShieldCheck]
+          <h2 className="font-bold px-3 py-2 text-sm">{ar ? 'حسابي' : 'My Account'}</h2>
+          <nav aria-label={ar ? 'إعدادات الحساب' : 'Account Settings'} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-1">{([
+            ['personal', ar ? 'الملف الشخصي' : 'Personal Info', UserIcon],
+            ['addresses', ar ? 'العناوين' : 'Addresses', MapPin],
+            ['preferences', ar ? 'اللغة والتفضيلات' : 'Language & Preferences', Sparkles],
+            ['security', ar ? 'الأمان' : 'Security', Lock],
+            ['danger', ar ? 'إدارة الحساب' : 'Account Privacy & Deletion', AlertTriangle],
+            ['orders', ar ? 'سجل المشتريات' : 'Order History', ShoppingBag],
+            ['payments', ar ? 'مدفوعاتي' : 'My Payments', FileText],
+            ['warranties', ar ? 'الضمانات' : 'Warranties', ShieldCheck]
           ] as const).map(([key,title,Icon]) => <button key={key} onClick={() => setActiveTab(key)} aria-current={activeTab === key ? 'page' : undefined} className={`flex items-center gap-3 p-3 rounded-xl text-sm text-start ${activeTab === key ? 'bg-amber-50 text-amber-900 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}><Icon className="w-4 h-4 shrink-0" />{title}</button>)}</nav>
           {settings.points_settings?.enabled !== false && (
-            <button onClick={() => navigate('points')} className="block px-3 py-3 text-sm font-bold text-amber-700">نقاطي ومكافآتي</button>
+            <button onClick={() => navigate('points')} className="block px-3 py-3 text-sm font-bold text-amber-700">{ar ? 'نقاطي ومكافآتي' : 'Points & Rewards'}</button>
           )}
-          <button onClick={() => navigate('wishlist',undefined,{category:'all',search:''})} className="block px-3 py-3 text-sm text-slate-700">المفضلة</button><button onClick={() => navigate('recent',undefined,{category:'all',search:''})} className="block px-3 py-3 text-sm text-slate-700">شاهدتها مؤخرًا</button><button onClick={() => navigate('finder')} className="block px-3 py-3 text-sm text-slate-700">اختياراتي ومساعد الشراء</button>
+          <button onClick={() => navigate('wishlist',undefined,{category:'all',search:''})} className="block px-3 py-3 text-sm text-slate-700">{ar ? 'المفضلة' : 'Wishlist'}</button><button onClick={() => navigate('recent',undefined,{category:'all',search:''})} className="block px-3 py-3 text-sm text-slate-700">{ar ? 'شاهدتها مؤخرًا' : 'Recently Viewed'}</button><button onClick={() => navigate('finder')} className="block px-3 py-3 text-sm text-slate-700">{ar ? 'اختياراتي ومساعد الشراء' : 'My Picks & Finder'}</button>
         </aside>
         <div className="min-w-0 space-y-5">
-          {activeTab === 'preferences' && <section className="p-6 rounded-2xl bg-white border border-slate-200 space-y-5"><h2 className="text-lg font-bold">اللغة وتفضيلات التسوق</h2><label className="block text-sm">لغة العرض<select className="block mt-2 w-full border border-slate-300 rounded-xl p-3 bg-white" value={language} onChange={e => setLanguage(e.target.value as any)}><option value="ar">العربية</option><option value="en">English</option></select></label><p className="text-sm text-slate-600">اللغة والمفضلة وسجل المشاهدة محفوظة في هذا المتصفح. تقدر تضبط ميزانيتك واهتماماتك في مساعد الشراء.</p><button onClick={() => navigate('finder')} className="px-4 py-3 rounded-xl bg-amber-500 text-black font-bold">ضبط اختياراتي</button></section>}
-          {activeTab === 'payments' && <section className="space-y-3"><div className="p-5 rounded-2xl bg-white border border-slate-200"><h2 className="text-lg font-bold">سجل المدفوعات</h2><p className="mt-2 text-sm text-slate-600">حالة الدفع المسجلة لكل طلب؛ التحويل يحتاج مراجعة المحل قبل اعتباره مؤكدًا.</p></div>{userOrders.length ? userOrders.map(o => <div key={o.id} className="p-4 bg-white border border-slate-200 rounded-2xl flex flex-wrap gap-4 justify-between text-sm"><button type="button" className="detail-info-button font-bold" onClick={() => inspectOrder(o)}>#{o.order_number}</button><span>{o.payment_method === 'cod' ? 'عند الاستلام' : o.payment_method === 'instapay' ? 'InstaPay' : o.payment_method === 'vodafone_cash' ? 'فودافون كاش' : 'طريقة أخرى'}</span><span>{o.payment_status === 'verified' ? 'مؤكد من المحل' : o.payment_status === 'paid' ? 'مسجل كمدفوع' : 'غير مدفوع'}</span><strong>{formatPrice(o.total)}</strong></div>) : <p className="p-6 bg-white rounded-2xl border border-slate-200 text-slate-600">لا توجد مدفوعات مرتبطة بطلباتك حتى الآن.</p>}</section>}
+          {activeTab === 'preferences' && <section className="p-6 rounded-2xl bg-white border border-slate-200 space-y-5"><h2 className="text-lg font-bold">{ar ? 'اللغة وتفضيلات التسوق' : 'Language & Shopping Preferences'}</h2><label className="block text-sm">{ar ? 'لغة العرض' : 'Display Language'}<select className="block mt-2 w-full border border-slate-300 rounded-xl p-3 bg-white" value={language} onChange={e => setLanguage(e.target.value as any)}><option value="ar">العربية</option><option value="en">English</option></select></label><p className="text-sm text-slate-600">{ar ? 'اللغة والمفضلة وسجل المشاهدة محفوظة في هذا المتصفح. يمكنك ضبط ميزانيتك واهتماماتك في مساعد الشراء.' : 'Language, wishlist, and browsing history are saved in this browser. Configure your budget and interests in the Smart Finder.'}</p><button onClick={() => navigate('finder')} className="px-4 py-3 rounded-xl bg-amber-500 text-black font-bold">{ar ? 'ضبط اختياراتي' : 'Configure My Picks'}</button></section>}
+          {activeTab === 'payments' && <section className="space-y-3"><div className="p-5 rounded-2xl bg-white border border-slate-200"><h2 className="text-lg font-bold">{ar ? 'سجل المدفوعات' : 'Payments History'}</h2><p className="mt-2 text-sm text-slate-600">{ar ? 'حالة الدفع المسجلة لكل طلب؛ التحويل يحتاج مراجعة المحل قبل اعتباره مؤكدًا.' : 'Recorded payment status for each order; manual transfers require store verification.'}</p></div>{userOrders.length ? userOrders.map(o => <div key={o.id} className="p-4 bg-white border border-slate-200 rounded-2xl flex flex-wrap gap-4 justify-between text-sm"><button type="button" className="detail-info-button font-bold" onClick={() => inspectOrder(o)}>#{o.order_number}</button><span>{o.payment_method === 'cod' ? (ar ? 'عند الاستلام' : 'Cash on Delivery') : o.payment_method === 'instapay' ? 'InstaPay' : o.payment_method === 'vodafone_cash' ? 'Vodafone Cash' : o.payment_method === 'credit_card' ? (ar ? 'بطاقة بنكية' : 'Credit / Debit Card') : (ar ? 'طريقة أخرى' : 'Other method')}</span><span>{o.payment_status === 'verified' ? (ar ? 'مؤكد من المحل' : 'Verified') : o.payment_status === 'paid' ? (ar ? 'مسجل كمدفوع' : 'Paid') : (ar ? 'غير مدفوع' : 'Pending / Unpaid')}</span><strong>{formatPrice(o.total)}</strong></div>) : <p className="p-6 bg-white rounded-2xl border border-slate-200 text-slate-600">{ar ? 'لا توجد مدفوعات مرتبطة بطلباتك حتى الآن.' : 'No payments linked to your orders yet.'}</p>}</section>}
 
       {/* TAB 1: ORDERS */}
       {activeTab === 'orders' && (
@@ -406,29 +414,35 @@ export const Profile: React.FC = () => {
           {userOrders.length === 0 ? (
             <div className="p-12 text-center rounded-3xl bg-white border border-slate-200 space-y-3">
               <ShoppingBag className="w-12 h-12 text-slate-500 mx-auto" />
-              <h3 className="font-bold text-slate-900 text-base">لا توجد طلبات سابقة حتى الآن</h3>
-              <p className="text-xs text-slate-600">استكشف أحدث الهواتف والإكسسوارات وسجل طلبك الأول!</p>
+              <h3 className="font-bold text-slate-900 text-base">{ar ? 'لا توجد طلبات سابقة حتى الآن' : 'No previous orders yet'}</h3>
+              <p className="text-xs text-slate-600">{ar ? 'استكشف أحدث الهواتف والإكسسوارات وسجل طلبك الأول!' : 'Explore our latest phones and accessories and place your first order!'}</p>
               <button
                 onClick={() => navigate('catalog')}
                 className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-glow-gold"
               >
-                تصفح المنتجات الآن
+                {ar ? 'تصفح المنتجات الآن' : 'Browse Products'}
               </button>
             </div>
           ) : (
-            userOrders.map((ord) => (
+            userOrders.map((ord) => {
+              const govObj = findAddressGovernorate(ord.governorate);
+              const govLabel = ar ? (govObj?.name_ar || ord.governorate) : (govObj?.name_en || ord.governorate);
+              const cityObj = govObj?.cities.find(c => c.name_ar === ord.city);
+              const cityLabel = ar ? (cityObj?.name_ar || ord.city) : (cityObj?.name_en || ord.city);
+              return (
               <div key={ord.id} className="p-6 rounded-3xl bg-white border border-slate-200 space-y-4 shadow-xl">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
                   <div className="flex items-center gap-3">
                     <button type="button" onClick={() => inspectOrder(ord)} className="detail-info-button font-bold text-slate-900 font-outfit text-base">#{ord.order_number}</button>
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-700 border border-amber-500/30">
-                      {ord.order_status === 'pending' && 'قيد المراجعة'}
-                      {ord.order_status === 'confirmed' && 'تم التأكيد'}
-                      {ord.order_status === 'shipped' && 'تم الشحن'}
-                      {ord.order_status === 'delivered' && 'تم التوصيل بنجاح'}
+                      {ord.order_status === 'pending' && (ar ? 'قيد المراجعة' : 'Pending Review')}
+                      {ord.order_status === 'confirmed' && (ar ? 'تم التأكيد' : 'Confirmed')}
+                      {ord.order_status === 'shipped' && (ar ? 'تم الشحن' : 'Shipped')}
+                      {ord.order_status === 'delivered' && (ar ? 'تم التوصيل بنجاح' : 'Delivered')}
+                      {ord.order_status === 'cancelled' && (ar ? 'ملغي' : 'Cancelled')}
                     </span>
                     <span className="text-xs text-slate-600 font-outfit">
-                      {new Date(ord.created_at).toLocaleDateString('ar-EG-u-nu-latn')}
+                      {new Date(ord.created_at).toLocaleDateString(ar ? 'ar-EG-u-nu-latn' : 'en-US')}
                     </span>
                   </div>
 
@@ -453,8 +467,8 @@ export const Profile: React.FC = () => {
                           className="w-10 h-10 rounded-lg object-cover bg-slate-100"
                         />
                         <div>
-                          <button type="button" className="detail-info-button text-start font-bold text-slate-900 block" onClick={() => openDetails(productDetail(it.product, language, formatPrice))}>{it.product.name_ar}</button>
-                          <span className="text-[10px] text-slate-600">{it.selected_storage || it.product.storage} • {it.selected_color || it.product.color_ar}</span>
+                          <button type="button" className="detail-info-button text-start font-bold text-slate-900 block" onClick={() => openDetails(productDetail(it.product, language, formatPrice))}>{ar ? (it.product.name_ar || it.product.name_en) : (it.product.name_en || it.product.name_ar)}</button>
+                          <span className="text-[10px] text-slate-600">{[it.selected_storage || it.product.storage, ar ? (it.selected_color || it.product.color_ar) : (it.selected_color || it.product.color_en)].filter(Boolean).join(' • ')}</span>
                         </div>
                       </div>
                       <span className="font-outfit font-bold">{formatPrice(it.product.price * it.quantity)}</span>
@@ -463,7 +477,7 @@ export const Profile: React.FC = () => {
                 </div>
 
                 <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-slate-600">التوصيل إلى: {[ord.governorate, ord.city].filter(Boolean).join(' - ')}</span>
+                  <span className="text-slate-600">{ar ? 'التوصيل إلى:' : 'Deliver to:'} {[govLabel, cityLabel].filter(Boolean).join(' - ')}</span>
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
@@ -471,19 +485,20 @@ export const Profile: React.FC = () => {
                       className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold inline-flex items-center gap-1"
                     >
                       <FileText className="w-3.5 h-3.5" />
-                      <span>الفاتورة الإلكترونية (QR)</span>
+                      <span>{ar ? 'الفاتورة الإلكترونية (QR)' : 'E-Invoice (QR)'}</span>
                     </button>
                     <button
                       onClick={() => navigate('track-order')}
                       className="text-amber-700 hover:underline flex items-center gap-1 font-bold"
                     >
-                      <span>تتبع مسار الشحنة</span>
+                      <span>{ar ? 'تتبع مسار الشحنة' : 'Track Shipment'}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       )}
@@ -493,65 +508,65 @@ export const Profile: React.FC = () => {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="font-bold text-sm text-slate-900">دفتر عناوين الشحن</h3>
-              <p className="text-[11px] text-slate-600">احفظ عناوينك المفضلة (المنزل، العمل) لتسريع الشحن بضغطة زر واحدة.</p>
+              <h3 className="font-bold text-sm text-slate-900">{ar ? 'دفتر عناوين الشحن' : 'Saved Shipping Addresses'}</h3>
+              <p className="text-[11px] text-slate-600">{ar ? 'احفظ عناوينك المفضلة (المنزل، العمل) لتسريع الشحن بضغطة زر واحدة.' : 'Save your favorite addresses (Home, Work) for one-click checkout.'}</p>
             </div>
             <button
               onClick={() => setShowAddressForm(!showAddressForm)}
               className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 shadow-glow-gold"
             >
               <Plus className="w-4 h-4" />
-              <span>إضافة عنوان جديد</span>
+              <span>{ar ? 'إضافة عنوان جديد' : 'Add New Address'}</span>
             </button>
           </div>
 
           {showAddressForm && (
             <form onSubmit={handleAddAddress} className="p-6 rounded-3xl bg-white border border-amber-500/40 space-y-4 text-xs">
-              <h4 className="font-bold text-slate-900 text-sm">بيانات العنوان الجديد</h4>
+              <h4 className="font-bold text-slate-900 text-sm">{ar ? 'بيانات العنوان الجديد' : 'New Address Details'}</h4>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-slate-600 mb-1">تسمية العنوان:</label>
+                  <label className="block text-slate-600 mb-1">{ar ? 'تسمية العنوان:' : 'Address Label:'}</label>
                   <input
                     type="text"
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="المنزل، العمل، إلخ"
+                    placeholder={ar ? 'المنزل، العمل، إلخ' : 'Home, Work, etc.'}
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 mb-1">المحافظة:</label>
+                  <label className="block text-slate-600 mb-1">{ar ? 'المحافظة:' : 'Governorate:'}</label>
                   <select
                     value={newGov}
                     onChange={(e) => { setNewGov(e.target.value); setNewCity(''); }}
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900"
                   >
                     {egyptianGovernorates.map(g => (
-                      <option key={g.id} value={g.name_ar}>{g.name_ar}</option>
+                      <option key={g.id} value={g.name_ar}>{ar ? g.name_ar : (g.name_en || g.name_ar)}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-slate-600 mb-1">المدينة / الحي:</label>
+                  <label className="block text-slate-600 mb-1">{ar ? 'المدينة / الحي:' : 'City / Area:'}</label>
                   <input
                     type="text"
-                    required aria-label="المدينة / المركز" value={newCity}
+                    required aria-label={ar ? 'المدينة / المركز' : 'City / Area'} value={newCity}
                     onChange={(e) => setNewCity(e.target.value)}
-                    placeholder="المنصورة، طلخا، ميت غمر..."
+                    placeholder={ar ? 'المنصورة، طلخا، ميت غمر...' : 'Mansoura, Talkha, Mit Ghamr...'}
                     className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900"
                   />
                 </div>
               </div>
 
-              <DetailedAddressFields value={newDelivery} onChange={setNewDelivery} showMap />
+              <DetailedAddressFields value={newDelivery} onChange={setNewDelivery} language={language} showMap />
               <div>
-                <label className="block text-slate-600 mb-1">تفاصيل إضافية (اختياري):</label>
+                <label className="block text-slate-600 mb-1">{ar ? 'تفاصيل إضافية (اختياري):' : 'Additional Details (Optional):'}</label>
                 <input
                   type="text"
                   maxLength={500}
                   value={newDetails}
                   onChange={(e) => setNewDetails(e.target.value)}
-                  placeholder="الشارع، رقم العمارة، الشقة، علامة مميزة"
+                  placeholder={ar ? 'الشارع، رقم العمارة، الشقة، علامة مميزة' : 'Street, building number, apartment, landmark'}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900"
                 />
               </div>
@@ -562,21 +577,26 @@ export const Profile: React.FC = () => {
                   onClick={() => setShowAddressForm(false)}
                   className="px-4 py-2 rounded-xl bg-slate-100 text-slate-600"
                 >
-                  إلغاء
+                  {ar ? 'إلغاء' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingAddress}
                   className="px-5 py-2 rounded-xl bg-amber-500 text-black font-bold"
                 >
-                  {isSavingAddress ? 'جاري حفظ العنوان…' : 'حفظ العنوان'}
+                  {isSavingAddress ? (ar ? 'جاري حفظ العنوان…' : 'Saving address…') : (ar ? 'حفظ العنوان' : 'Save Address')}
                 </button>
               </div>
             </form>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {user.addresses.map((addr) => (
+            {user.addresses.map((addr) => {
+              const g = findAddressGovernorate(addr.governorate);
+              const gLabel = ar ? (g?.name_ar || addr.governorate) : (g?.name_en || addr.governorate);
+              const cObj = g?.cities.find(c => c.name_ar === addr.city);
+              const cLabel = ar ? (cObj?.name_ar || addr.city) : (cObj?.name_en || addr.city);
+              return (
               <div key={addr.id} className="p-5 rounded-2xl bg-white border border-slate-200 space-y-2 relative shadow-lg">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -584,40 +604,41 @@ export const Profile: React.FC = () => {
                     <strong className="text-slate-900 text-xs">{addr.title}</strong>
                     {addr.isDefault && (
                       <span className="px-2 py-0.2 rounded bg-emerald-500/20 text-emerald-700 text-[10px] font-bold">
-                        افتراضي
+                        {ar ? 'افتراضي' : 'Default'}
                       </span>
                     )}
                   </div>
                   <button
-                    onClick={async () => { const result = await deleteAddress(addr.id); showToast(result.success ? 'success' : 'error', result.success ? 'تم حذف العنوان بنجاح.' : result.error || 'تعذّر حذف العنوان.'); }}
+                    onClick={async () => { const result = await deleteAddress(addr.id); showToast(result.success ? 'success' : 'error', result.success ? (ar ? 'تم حذف العنوان بنجاح.' : 'Address deleted.') : result.error || (ar ? 'تعذّر حذف العنوان.' : 'Could not delete address.')); }}
                     className="text-slate-500 hover:text-rose-700 p-1 transition-colors"
-                    title="حذف العنوان"
+                    title={ar ? 'حذف العنوان' : 'Delete Address'}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <p className="text-xs text-slate-900 font-bold">{[addr.governorate, addr.city].filter(Boolean).join(' - ')}</p>
+                <p className="text-xs text-slate-900 font-bold">{[gLabel, cLabel].filter(Boolean).join(' - ')}</p>
                 <p className="text-xs text-slate-600">{formatDeliveryAddress({ ...addr, governorate: undefined, city: undefined })}</p>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
-      {activeTab === 'warranties' && <section className="space-y-4"><h2 className="text-lg font-bold">ضمان المنتجات في طلباتك المسلّمة</h2><p className="text-sm text-slate-600">نعرض المدة المسجلة للمنتج فقط. تاريخ بدء الضمان وتغطيته يُراجعان مع فاتورتك والمحل.</p>{userOrders.filter(o => o.order_status === 'delivered').flatMap(o => o.items.filter(i => i.product.warranty_months > 0).map((item, index) => <InfoButton key={`${o.id}-${index}`} className="w-full text-start rounded-xl bg-white border border-slate-200 p-4" details={{ ...productDetail(item.product, language, formatPrice), facts: [...(productDetail(item.product, language, formatPrice).facts || []), { label: 'الطلب', value: `#${o.order_number}` }] }}><strong className="block">{item.product.name_ar}</strong><span className="block mt-2 text-sm">ضمان مسجل: {item.product.warranty_months} شهر · طلب #{o.order_number}</span></InfoButton>))}{!userOrders.some(o => o.order_status === 'delivered' && o.items.some(i => i.product.warranty_months > 0)) && <p className="p-5 rounded-xl bg-white border border-slate-200 text-sm text-slate-600">لا توجد منتجات بضمان مسجل ضمن طلباتك المسلّمة حاليًا.</p>}</section>}
+      {activeTab === 'warranties' && <section className="space-y-4"><h2 className="text-lg font-bold">{ar ? 'ضمان المنتجات في طلباتك المسلّمة' : 'Product Warranties on Delivered Orders'}</h2><p className="text-sm text-slate-600">{ar ? 'نعرض المدة المسجلة للمنتج فقط. تاريخ بدء الضمان وتغطيته يُراجعان مع فاتورتك والمحل.' : 'Displays the registered warranty duration per product. Start date and coverage follow your invoice and store terms.'}</p>{userOrders.filter(o => o.order_status === 'delivered').flatMap(o => o.items.filter(i => i.product.warranty_months > 0).map((item, index) => <InfoButton key={`${o.id}-${index}`} className="w-full text-start rounded-xl bg-white border border-slate-200 p-4" details={{ ...productDetail(item.product, language, formatPrice), facts: [...(productDetail(item.product, language, formatPrice).facts || []), { label: ar ? 'الطلب' : 'Order', value: `#${o.order_number}` }] }}><strong className="block">{ar ? (item.product.name_ar || item.product.name_en) : (item.product.name_en || item.product.name_ar)}</strong><span className="block mt-2 text-sm">{ar ? `ضمان مسجل: ${item.product.warranty_months} شهر · طلب #${o.order_number}` : `Registered warranty: ${item.product.warranty_months} months · Order #${o.order_number}`}</span></InfoButton>))}{!userOrders.some(o => o.order_status === 'delivered' && o.items.some(i => i.product.warranty_months > 0)) && <p className="p-5 rounded-xl bg-white border border-slate-200 text-sm text-slate-600">{ar ? 'لا توجد منتجات بضمان مسجل ضمن طلباتك المسلّمة حاليًا.' : 'No products with registered warranties in your delivered orders yet.'}</p>}</section>}
 
       {/* TAB 4: PERSONAL INFO & AVATAR PICKER */}
       {activeTab === 'personal' && (
         <div className="p-6 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-2xl space-y-6">
           <div className="border-b border-slate-200 pb-4">
-            <h3 className="font-bold text-slate-900 text-base">تعديل الملف الشخصي والبيانات الإضافية</h3>
-            <p className="text-xs text-slate-600 mt-1">خصص اسمك، صورة حسابك، رقم هاتفك للتواصل السريع ومعلومات التوصيل.</p>
+            <h3 className="font-bold text-slate-900 text-base">{ar ? 'تعديل الملف الشخصي والبيانات الإضافية' : 'Edit Profile & Account Info'}</h3>
+            <p className="text-xs text-slate-600 mt-1">{ar ? 'خصص اسمك، صورة حسابك، رقم هاتفك للتواصل السريع ومعلومات التوصيل.' : 'Customize your name, avatar, contact phone, and delivery notes.'}</p>
           </div>
 
           <form onSubmit={handleSavePersonalInfo} className="space-y-6 text-xs font-cairo max-w-2xl">
             {/* Avatar Selection */}
             <div>
-              <label className="block text-slate-600 mb-2 font-bold">الصورة الرمزية للحساب (Avatar):</label>
+              <label className="block text-slate-600 mb-2 font-bold">{ar ? 'الصورة الرمزية للحساب (Avatar):' : 'Account Avatar:'}</label>
               <div className="flex items-center gap-3 overflow-x-auto pb-2">
                 {PRESET_AVATARS.map((av, idx) => (
                   <button
@@ -644,7 +665,7 @@ export const Profile: React.FC = () => {
                   type="url"
                   value={avatarInput}
                   onChange={(e) => setAvatarInput(e.target.value)}
-                  placeholder="أو ضع رابط صورة خارجي مخصص (URL)..."
+                  placeholder={ar ? 'أو ضع رابط صورة خارجي مخصص (URL)...' : 'Or paste a custom image URL...'}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-mono text-xs focus:outline-none focus:border-amber-400"
                 />
               </div>
@@ -652,19 +673,19 @@ export const Profile: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-slate-600 mb-1.5 font-bold">الاسم الكامل *</label>
+                <label className="block text-slate-600 mb-1.5 font-bold">{ar ? 'الاسم الكامل *' : 'Full Name *'}</label>
                 <input
                   type="text"
                   required
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
-                  placeholder="اسمك الكامل"
+                  placeholder={ar ? 'اسمك الكامل' : 'Your full name'}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl p-3 text-slate-900 focus:outline-none focus:border-amber-400"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-600 mb-1.5 font-bold">رقم الهاتف الأساسي (واتساب) *</label>
+                <label className="block text-slate-600 mb-1.5 font-bold">{ar ? 'رقم الهاتف الأساسي (واتساب) *' : 'Primary Phone (WhatsApp) *'}</label>
                 <input
                   type="tel"
                   required
@@ -677,12 +698,12 @@ export const Profile: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-slate-600 mb-1.5 font-bold">نبذة أو ملاحظات عنك (Bio / Notes):</label>
+              <label className="block text-slate-600 mb-1.5 font-bold">{ar ? 'نبذة أو ملاحظات عنك (Bio / Notes):' : 'Bio / Delivery Preferences:'}</label>
               <textarea
                 rows={3}
                 value={bioInput}
                 onChange={(e) => setBioInput(e.target.value)}
-                placeholder="أضف أي تفاصيل مفضلة للتوصيل، نوع الهواتف المفضلة، إلخ..."
+                placeholder={ar ? 'أضف أي تفاصيل مفضلة للتوصيل، نوع الهواتف المفضلة، إلخ...' : 'Add preferred delivery notes, favorite devices, etc...'}
                 className="w-full bg-slate-100 border border-slate-200 rounded-xl p-3 text-slate-900 focus:outline-none focus:border-amber-400"
               />
             </div>
@@ -693,7 +714,7 @@ export const Profile: React.FC = () => {
               className="px-8 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs shadow-glow-gold transition-all flex items-center gap-2"
             >
               <Save className="w-4 h-4" />
-              <span>{isSavingPersonal ? 'جاري الحفظ...' : 'حفظ التعديلات'}</span>
+              <span>{isSavingPersonal ? (ar ? 'جاري الحفظ...' : 'Saving...') : (ar ? 'حفظ التعديلات' : 'Save Changes')}</span>
             </button>
           </form>
         </div>
@@ -709,9 +730,11 @@ export const Profile: React.FC = () => {
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-sm">حساب تلقائي برقم الهاتف</h3>
+                  <h3 className="font-bold text-slate-900 text-sm">{ar ? 'حساب تلقائي برقم الهاتف' : 'Automatic Phone Account'}</h3>
                   <p className="text-[11px] text-slate-600">
-                    تم فتح هذا الحساب تلقائياً ببيانات طلبك ({user.phone}) دون الحاجة إلى كلمة مرور أو بريد إلكتروني.
+                    {ar
+                      ? `تم فتح هذا الحساب تلقائياً ببيانات طلبك (${user.phone}) دون الحاجة إلى كلمة مرور أو بريد إلكتروني.`
+                      : `This account was created automatically from your order (${user.phone}) without needing an email or password.`}
                   </p>
                 </div>
               </div>
@@ -720,15 +743,15 @@ export const Profile: React.FC = () => {
                 onClick={async () => {
                   const res = await logoutAll();
                   if (res.success) {
-                    showToast('success', 'تم تسجيل الخروج من جميع الأجهزة المفتوحة بنجاح.');
+                    showToast('success', ar ? 'تم تسجيل الخروج من جميع الأجهزة المفتوحة بنجاح.' : 'Signed out from all active devices.');
                     navigate('home');
                   } else {
-                    showToast('error', res.error || 'تعذر تنفيذ الخروج من الأجهزة.');
+                    showToast('error', res.error || (ar ? 'تعذر تنفيذ الخروج من الأجهزة.' : 'Could not sign out from all devices.'));
                   }
                 }}
                 className="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-xs transition-all"
               >
-                تسجيل الخروج من جميع الأجهزة
+                {ar ? 'تسجيل الخروج من جميع الأجهزة' : 'Sign Out from All Devices'}
               </button>
             </div>
           ) : (
@@ -740,14 +763,14 @@ export const Profile: React.FC = () => {
                 <Mail className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 text-sm">تغيير البريد الإلكتروني للحساب</h3>
-                <p className="text-[11px] text-slate-600">البريد الإلكتروني الحالي: <span className="font-outfit text-slate-900 font-bold">{user.email}</span></p>
+                <h3 className="font-bold text-slate-900 text-sm">{ar ? 'تغيير البريد الإلكتروني للحساب' : 'Change Account Email'}</h3>
+                <p className="text-[11px] text-slate-600">{ar ? 'البريد الإلكتروني الحالي:' : 'Current email:'} <span className="font-outfit text-slate-900 font-bold">{user.email}</span></p>
               </div>
             </div>
 
             <form onSubmit={handleChangeEmail} className="space-y-3 max-w-md text-xs font-cairo">
               <div>
-                <label className="block text-slate-600 mb-1 font-bold">البريد الإلكتروني الجديد:</label>
+                <label className="block text-slate-600 mb-1 font-bold">{ar ? 'البريد الإلكتروني الجديد:' : 'New Email Address:'}</label>
                 <input
                   type="email"
                   required
@@ -763,7 +786,7 @@ export const Profile: React.FC = () => {
                 disabled={isChangingEmail}
                 className="px-6 py-2.5 rounded-xl bg-blue-500 hover:bg-blue-400 text-on-brand font-bold text-xs shadow-md transition-all"
               >
-                {isChangingEmail ? 'جاري التحديث...' : 'تحديث البريد الإلكتروني'}
+                {isChangingEmail ? (ar ? 'جاري التحديث...' : 'Updating...') : (ar ? 'تحديث البريد الإلكتروني' : 'Update Email')}
               </button>
             </form>
           </div>
@@ -775,14 +798,14 @@ export const Profile: React.FC = () => {
                 <Lock className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 text-sm">تغيير كلمة المرور (Security & Password)</h3>
-                <p className="text-[11px] text-slate-600">احرص على استخدام كلمة مرور قوية تحتوي على أحرف وأرقام لحماية حسابك.</p>
+                <h3 className="font-bold text-slate-900 text-sm">{ar ? 'تغيير كلمة المرور' : 'Security & Password'}</h3>
+                <p className="text-[11px] text-slate-600">{ar ? 'احرص على استخدام كلمة مرور قوية تحتوي على أحرف وأرقام لحماية حسابك.' : 'Use a strong password containing both letters and numbers.'}</p>
               </div>
             </div>
 
             <form onSubmit={handleChangePassword} className="space-y-4 max-w-md text-xs font-cairo">
               <div>
-                <label className="block text-slate-600 mb-1 font-bold">كلمة المرور الحالية:</label>
+                <label className="block text-slate-600 mb-1 font-bold">{ar ? 'كلمة المرور الحالية:' : 'Current Password:'}</label>
                 <input
                   type="password"
                   value={oldPassword}
@@ -793,25 +816,25 @@ export const Profile: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-slate-600 mb-1 font-bold">كلمة المرور الجديدة:</label>
+                <label className="block text-slate-600 mb-1 font-bold">{ar ? 'كلمة المرور الجديدة:' : 'New Password:'}</label>
                 <input
                   type="password"
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="8 أحرف أو أكثر (حروف وأرقام)..."
+                  placeholder={ar ? '8 أحرف أو أكثر (حروف وأرقام)...' : '8+ chars (letters & digits)...'}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-outfit focus:outline-none focus:border-amber-400"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-600 mb-1 font-bold">تأكيد كلمة المرور الجديدة:</label>
+                <label className="block text-slate-600 mb-1 font-bold">{ar ? 'تأكيد كلمة المرور الجديدة:' : 'Confirm New Password:'}</label>
                 <input
                   type="password"
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="أعد إدخال كلمة المرور الجديدة..."
+                  placeholder={ar ? 'أعد إدخال كلمة المرور الجديدة...' : 'Re-enter new password...'}
                   className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-outfit focus:outline-none focus:border-amber-400"
                 />
               </div>
@@ -822,22 +845,22 @@ export const Profile: React.FC = () => {
                   disabled={isChangingPass}
                   className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs shadow-glow-gold transition-all"
                 >
-                  {isChangingPass ? 'جاري التحديث...' : 'تحديث كلمة المرور'}
+                  {isChangingPass ? (ar ? 'جاري التحديث...' : 'Updating...') : (ar ? 'تحديث كلمة المرور' : 'Update Password')}
                 </button>
                 <button
                   type="button"
                   onClick={async () => {
                     const res = await logoutAll();
                     if (res.success) {
-                      showToast('success', 'تم تسجيل الخروج من جميع الأجهزة المفتوحة بنجاح.');
+                      showToast('success', ar ? 'تم تسجيل الخروج من جميع الأجهزة المفتوحة بنجاح.' : 'Signed out from all active devices.');
                       navigate('home');
                     } else {
-                      showToast('error', res.error || 'تعذر تنفيذ الخروج من الأجهزة.');
+                      showToast('error', res.error || (ar ? 'تعذر تنفيذ الخروج من الأجهزة.' : 'Could not sign out from all devices.'));
                     }
                   }}
                   className="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-xs transition-all"
                 >
-                  تسجيل الخروج من جميع الأجهزة
+                  {ar ? 'تسجيل الخروج من جميع الأجهزة' : 'Sign Out from All Devices'}
                 </button>
               </div>
             </form>
@@ -855,17 +878,17 @@ export const Profile: React.FC = () => {
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="font-black text-rose-700 text-base">منطقة الخطر: حذف الحساب نهائياً</h3>
-              <p className="text-xs text-slate-600 mt-0.5">حذف حسابك سيؤدي إلى مسح جميع بياناتك المحفوظة وعناوين التوصيل بشكل نهائي من قاعدة البيانات.</p>
+              <h3 className="font-black text-rose-700 text-base">{ar ? 'منطقة الخطر: حذف الحساب نهائياً' : 'Danger Zone: Permanently Delete Account'}</h3>
+              <p className="text-xs text-slate-600 mt-0.5">{ar ? 'حذف حسابك سيؤدي إلى مسح جميع بياناتك المحفوظة وعناوين التوصيل بشكل نهائي من قاعدة البيانات.' : 'Deleting your account permanently erases your saved profile data and shipping addresses from our database.'}</p>
             </div>
           </div>
 
           <div className="p-4 rounded-2xl bg-slate-100 border border-rose-500/20 text-xs text-slate-600 space-y-2">
-            <p className="font-bold text-rose-700">ماذا يحدث عند حذف حسابك؟</p>
+            <p className="font-bold text-rose-700">{ar ? 'ماذا يحدث عند حذف حسابك؟' : 'What happens when you delete your account?'}</p>
             <ul className="list-disc list-inside space-y-1 text-[11px] text-slate-600">
-              <li>سيتم إزالة حسابك نهائياً من قاعدة بيانات Neon PostgreSQL.</li>
-              <li>سيتم مسح جميع عناوين الشحن المسجلة لك.</li>
-              <li>لن تتمكن من استرجاع هذا الحساب مجدداً بنفس الصلاحيات.</li>
+              <li>{ar ? 'سيتم إزالة حسابك نهائياً من قاعدة بيانات Neon PostgreSQL.' : 'Your account will be permanently removed from Neon PostgreSQL.'}</li>
+              <li>{ar ? 'سيتم مسح جميع عناوين الشحن المسجلة لك.' : 'All saved shipping addresses will be cleared.'}</li>
+              <li>{ar ? 'لن تتمكن من استرجاع هذا الحساب مجدداً بنفس الصلاحيات.' : 'You will not be able to recover this account.'}</li>
             </ul>
           </div>
 
@@ -874,13 +897,15 @@ export const Profile: React.FC = () => {
             className="px-6 py-3 rounded-xl bg-rose-600 hover:bg-rose-600 text-on-brand font-extrabold text-xs flex items-center gap-2 shadow-lg shadow-rose-900/30 transition-all"
           >
             <Trash2 className="w-4 h-4" />
-            <span>طلب حذف الحساب وإخفاء الهوية نهائياً</span>
+            <span>{ar ? 'طلب حذف الحساب وإخفاء الهوية نهائياً' : 'Request Account Deletion & Anonymization'}</span>
           </button>
 
           <div className="pt-4 border-t border-rose-500/20 space-y-3">
-            <h4 className="font-bold text-slate-900 text-sm">حقوق بياناتك (DSAR &amp; إلغاء الاشتراك)</h4>
+            <h4 className="font-bold text-slate-900 text-sm">{ar ? 'حقوق بياناتك (DSAR & إلغاء الاشتراك)' : 'Your Data Rights (DSAR & Unsubscribe)'}</h4>
             <p className="text-xs text-slate-600">
-              يمكنك تنزيل نسخة JSON من بياناتك المسجلة وطلباتك في أي وقت، أو إيقاف رسائل التسويق وتخصيص الذكاء الاصطناعي بضغطة واحدة.
+              {ar
+                ? 'يمكنك تنزيل نسخة JSON من بياناتك المسجلة وطلباتك في أي وقت، أو إيقاف رسائل التسويق وتخصيص الذكاء الاصطناعي بضغطة واحدة.'
+                : 'Download a JSON copy of your profile & orders anytime, or opt out of marketing and AI personalization in one click.'}
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -888,7 +913,7 @@ export const Profile: React.FC = () => {
                 onClick={async () => {
                   const res = await neonDb.exportMyData();
                   if (!res.success || !res.data) {
-                    showToast('error', res.error || 'تعذر تصدير بياناتك.');
+                    showToast('error', res.error || (ar ? 'تعذر تصدير بياناتك.' : 'Could not export your data.'));
                     return;
                   }
                   const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -900,11 +925,11 @@ export const Profile: React.FC = () => {
                   link.click();
                   link.remove();
                   URL.revokeObjectURL(url);
-                  showToast('success', 'تم تصدير نسخة بياناتك الكاملة بنجاح.');
+                  showToast('success', ar ? 'تم تصدير نسخة بياناتك الكاملة بنجاح.' : 'Your complete data export has been downloaded.');
                 }}
                 className="px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-900 font-bold text-xs"
               >
-                عرض وتصدير بياناتي (JSON / DSAR)
+                {ar ? 'عرض وتصدير بياناتي (JSON / DSAR)' : 'Export My Data (JSON / DSAR)'}
               </button>
               <button
                 type="button"
@@ -912,14 +937,14 @@ export const Profile: React.FC = () => {
                   const res = await neonDb.updateConsentPreferences({ marketing_opt_in: false, ai_training_opt_in: false });
                   if (res.success) {
                     if (res.user) await updateProfile(res.user);
-                    showToast('success', 'تم إلغاء الاشتراك من الرسائل التسويقية وتخصيص الذكاء الاصطناعي.');
+                    showToast('success', ar ? 'تم إلغاء الاشتراك من الرسائل التسويقية وتخصيص الذكاء الاصطناعي.' : 'Unsubscribed from marketing and AI personalization.');
                   } else {
-                    showToast('error', res.error || 'تعذر تحديث التفضيلات.');
+                    showToast('error', res.error || (ar ? 'تعذر تحديث التفضيلات.' : 'Could not update preferences.'));
                   }
                 }}
                 className="px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold text-xs"
               >
-                إلغاء الاشتراك التسويقي بضغطة واحدة
+                {ar ? 'إلغاء الاشتراك التسويقي بضغطة واحدة' : 'Unsubscribe Marketing (One Click)'}
               </button>
             </div>
           </div>
@@ -929,24 +954,27 @@ export const Profile: React.FC = () => {
       {/* Delete Confirmation Modal */}
       {showDeleteModal && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" aria-label="تأكيد نهائي لحذف الحساب" className="w-full max-w-md bg-white border border-rose-500/40 rounded-3xl p-6 text-slate-900 shadow-2xl space-y-4">
+          <div role="dialog" aria-modal="true" aria-label={ar ? 'تأكيد نهائي لحذف الحساب' : 'Final Account Deletion Confirmation'} className="w-full max-w-md bg-white border border-rose-500/40 rounded-3xl p-6 text-slate-900 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="font-bold text-sm text-rose-700 flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5" />
-                <span>تأكيد نهائي لحذف الحساب</span>
-              </h3>
+                <span>{ar ? 'تأكيد نهائي لحذف الحساب' : 'Final Confirmation to Delete Account'}</span></h3>
               <button onClick={() => setShowDeleteModal(false)} className="text-slate-600 hover:text-slate-900">✕</button>
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              لتأكيد الحذف النهائي، يرجى كتابة كلمة <strong className="text-rose-700 font-bold">حذف</strong> في المربع التالي ثم اضغط على زر التأكيد:
+              {ar ? (
+                <>لتأكيد الحذف النهائي، يرجى كتابة كلمة <strong className="text-rose-700 font-bold">حذف</strong> في المربع التالي ثم اضغط على زر التأكيد:</>
+              ) : (
+                <>To permanently confirm deletion, type <strong className="text-rose-700 font-bold">DELETE</strong> below then press Confirm:</>
+              )}
             </p>
 
             <input
               type="text"
               value={deleteConfirmText}
               onChange={(e) => setDeleteConfirmText(e.target.value)}
-              placeholder="اكتب: حذف"
+              placeholder={ar ? 'اكتب: حذف' : 'Type: DELETE'}
               className="w-full bg-slate-100 border border-rose-500/40 rounded-xl p-2.5 text-center text-slate-900 font-bold text-sm focus:outline-none focus:border-rose-400"
             />
 
@@ -955,7 +983,7 @@ export const Profile: React.FC = () => {
                 onClick={() => setShowDeleteModal(false)}
                 className="px-4 py-2 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold"
               >
-                إلغاء التراجع
+                {ar ? 'إلغاء التراجع' : 'Cancel'}
               </button>
               <button
                 onClick={handleDeleteAccount}
@@ -966,7 +994,7 @@ export const Profile: React.FC = () => {
                     : 'bg-rose-900/30 text-rose-700/40 cursor-not-allowed'
                 }`}
               >
-                {isDeleting ? 'جاري الحذف...' : 'تأكيد الحذف نهائياً'}
+                {isDeleting ? (ar ? 'جاري الحذف...' : 'Deleting...') : (ar ? 'تأكيد الحذف نهائياً' : 'Permanently Delete')}
               </button>
             </div>
           </div>

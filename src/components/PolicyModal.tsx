@@ -162,6 +162,7 @@ export const PolicyModal: React.FC<PolicyModalProps> = ({ policy, onClose }) => 
         ? content.text_ar
         : content.text_en;
 
+  const ar = language === 'ar';
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
       <div
@@ -169,8 +170,8 @@ export const PolicyModal: React.FC<PolicyModalProps> = ({ policy, onClose }) => 
         className="relative w-full max-w-2xl bg-white border border-amber-500/40 rounded-3xl shadow-2xl p-6 sm:p-8 text-slate-900 font-cairo space-y-5 animate-in fade-in zoom-in-95 duration-200"
       >
         <button
-          aria-label="إغلاق" onClick={onClose}
-          className="absolute top-5 left-5 p-1.5 rounded-xl bg-slate-100 hover:bg-slate-100 text-slate-600 hover:text-slate-900"
+          aria-label={ar ? 'إغلاق' : 'Close'} onClick={onClose}
+          className={`absolute top-5 ${ar ? 'left-5' : 'right-5'} p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900`}
         >
           <X className="w-5 h-5" />
         </button>
@@ -184,7 +185,7 @@ export const PolicyModal: React.FC<PolicyModalProps> = ({ policy, onClose }) => 
               {displayTitle}
             </h2>
             <p className="text-xs text-amber-700 font-semibold mt-0.5">
-              متجر جو ستور (JOE STORE) - المنصورة
+              {ar ? 'متجر JOE Store - المنصورة' : 'JOE Store - El Mansoura Branch'}
             </p>
           </div>
         </div>
@@ -211,10 +212,10 @@ export const PolicyModal: React.FC<PolicyModalProps> = ({ policy, onClose }) => 
             </a>
           </div>
           <button
-            aria-label="إغلاق" onClick={onClose}
+            aria-label={ar ? 'إغلاق' : 'Close'} onClick={onClose}
             className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs shadow-glow-gold transition-all"
           >
-            إغلاق
+            {ar ? 'إغلاق' : 'Close'}
           </button>
         </div>
       </div>

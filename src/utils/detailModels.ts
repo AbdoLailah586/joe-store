@@ -19,16 +19,38 @@ export const orderStatusNames: Record<string, string> = {
   delivered: "تم التسليم",
   cancelled: "ملغى",
 };
+export const orderStatusNamesEn: Record<string, string> = {
+  pending: "Pending Review",
+  confirmed: "Confirmed",
+  processing: "Processing",
+  shipped: "Shipped",
+  out_for_delivery: "Out for Delivery",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+};
 export const paymentStatusNames: Record<string, string> = {
   unpaid: "غير مدفوع",
   paid: "مسجل كمدفوع",
   verified: "مؤكد من المحل",
+  deposit_paid: "تم دفع العربون",
+};
+export const paymentStatusNamesEn: Record<string, string> = {
+  unpaid: "Unpaid",
+  paid: "Marked as Paid",
+  verified: "Verified by Store",
+  deposit_paid: "Deposit Paid",
 };
 export const paymentMethodNames: Record<string, string> = {
   cod: "عند الاستلام",
   instapay: "إنستاباي",
   vodafone_cash: "فودافون كاش",
   credit_card: "بطاقة",
+};
+export const paymentMethodNamesEn: Record<string, string> = {
+  cod: "Cash on Delivery",
+  instapay: "InstaPay",
+  vodafone_cash: "Vodafone Cash",
+  credit_card: "Card Payment",
 };
 type FormatPrice = (value: number) => string;
 
@@ -71,60 +93,66 @@ export function orderDetail(
   order: Order,
   formatPrice: FormatPrice,
   onProduct?: (product: Product) => void,
+  language: string = "ar",
 ): DetailSpec {
+  const ar = language === "ar";
+  const statusMap = ar ? orderStatusNames : orderStatusNamesEn;
+  const payStatusMap = ar ? paymentStatusNames : paymentStatusNamesEn;
+  const payMethodMap = ar ? paymentMethodNames : paymentMethodNamesEn;
   return {
-    title: `الطلب #${order.order_number}`,
-    description:
-      "تفاصيل هذا الطلب كما هي مسجلة. عرض البيانات لا يغيّر حالة الطلب أو الدفع.",
+    title: ar ? `الطلب #${order.order_number}` : `Order #${order.order_number}`,
+    description: ar
+      ? "تفاصيل هذا الطلب كما هي مسجلة. عرض البيانات لا يغيّر حالة الطلب أو الدفع."
+      : "Recorded order details. Viewing these details does not change order or payment status.",
     facts: [
       {
-        label: "حالة الطلب",
-        value: orderStatusNames[order.order_status] || order.order_status,
+        label: ar ? "حالة الطلب" : "Order status",
+        value: statusMap[order.order_status] || order.order_status,
       },
       {
-        label: "حالة الدفع",
-        value: paymentStatusNames[order.payment_status] || order.payment_status,
+        label: ar ? "حالة الدفع" : "Payment status",
+        value: payStatusMap[order.payment_status] || order.payment_status,
       },
       {
-        label: "طريقة الدفع",
-        value: paymentMethodNames[order.payment_method] || order.payment_method,
+        label: ar ? "طريقة الدفع" : "Payment method",
+        value: payMethodMap[order.payment_method] || order.payment_method,
       },
       {
-        label: "تاريخ الطلب",
-        value: new Date(order.created_at).toLocaleString("ar-EG-u-nu-latn"),
+        label: ar ? "تاريخ الطلب" : "Order date",
+        value: new Date(order.created_at).toLocaleString(ar ? "ar-EG-u-nu-latn" : "en-US"),
       },
-      { label: "العميل", value: order.customer_name },
+      { label: ar ? "العميل" : "Customer", value: order.customer_name },
       {
-        label: "عنوان التوصيل",
+        label: ar ? "عنوان التوصيل" : "Delivery address",
         value:
-          formatDeliveryAddress(order) ||
+          formatDeliveryAddress(order, language) ||
           [order.governorate, order.city].filter(Boolean).join(" - "),
       },
-      { label: "قيمة المنتجات", value: formatPrice(order.subtotal) },
-      { label: "الشحن", value: formatPrice(order.shipping_fee) },
-      { label: "الخصم المسجل", value: formatPrice(order.discount || 0) },
-      { label: "الإجمالي المسجل", value: formatPrice(order.total) },
+      { label: ar ? "قيمة المنتجات" : "Items subtotal", value: formatPrice(order.subtotal) },
+      { label: ar ? "الشحن" : "Shipping", value: formatPrice(order.shipping_fee) },
+      { label: ar ? "الخصم المسجل" : "Recorded discount", value: formatPrice(order.discount || 0) },
+      { label: ar ? "الإجمالي المسجل" : "Recorded total", value: formatPrice(order.total) },
       ...(order.courier_name
-        ? [{ label: "المندوب / شركة الشحن", value: order.courier_name }]
+        ? [{ label: ar ? "المندوب / شركة الشحن" : "Courier / Shipping carrier", value: order.courier_name }]
         : []),
       ...(order.tracking_number
-        ? [{ label: "رقم التتبع", value: order.tracking_number }]
+        ? [{ label: ar ? "رقم التتبع" : "Tracking number", value: order.tracking_number }]
         : []),
       ...(order.cancellation_reason
-        ? [{ label: "سبب الإلغاء", value: order.cancellation_reason }]
+        ? [{ label: ar ? "سبب الإلغاء" : "Cancellation reason", value: order.cancellation_reason }]
         : []),
     ],
     rows: order.items.map((item, i) => ({
       id: `${item.product.id}-${i}`,
-      label: item.product.name_ar,
+      label: ar ? (item.product.name_ar || item.product.name_en) : (item.product.name_en || item.product.name_ar),
       subtitle: [item.selected_storage, item.selected_color]
         .filter(Boolean)
         .join(" / "),
       value: formatPrice(item.product.price * item.quantity),
       facts: [
-        { label: "الكمية", value: item.quantity },
+        { label: ar ? "الكمية" : "Quantity", value: item.quantity },
         {
-          label: "سعر القطعة المسجل في الطلب",
+          label: ar ? "سعر القطعة المسجل في الطلب" : "Recorded unit price",
           value: formatPrice(item.product.price),
         },
       ],
@@ -137,11 +165,15 @@ export function orderRows(
   orders: Order[],
   formatPrice: FormatPrice,
   onOrder: (order: Order) => void,
+  language: string = "ar",
 ): DetailRow[] {
+  const ar = language === "ar";
+  const statusMap = ar ? orderStatusNames : orderStatusNamesEn;
+  const payStatusMap = ar ? paymentStatusNames : paymentStatusNamesEn;
   return orders.map((order) => ({
     id: order.id,
     label: `#${order.order_number} — ${order.customer_name}`,
-    subtitle: `${orderStatusNames[order.order_status] || order.order_status} • ${paymentStatusNames[order.payment_status] || order.payment_status}`,
+    subtitle: `${statusMap[order.order_status] || order.order_status} • ${payStatusMap[order.payment_status] || order.payment_status}`,
     value: formatPrice(order.total),
     onOpen: () => onOrder(order),
   }));
@@ -197,23 +229,26 @@ export function productDetail(
       ...(admin
         ? [
             {
-              label: "الكمية المسجلة",
-              value: recordedStock(product) ?? "غير محددة",
+              label: ar ? "الكمية المسجلة" : "Recorded stock",
+              value: recordedStock(product) ?? (ar ? "غير محددة" : "Unspecified"),
             },
             {
-              label: "حالة الظهور",
-              value: product.is_active === false ? "مخفي" : "معروض",
+              label: ar ? "حالة الظهور" : "Visibility",
+              value: product.is_active === false ? (ar ? "مخفي" : "Hidden") : (ar ? "معروض" : "Active"),
             },
             {
-              label: "تكلفة القطعة",
+              label: ar ? "تكلفة القطعة" : "Unit cost",
               value:
                 product.cost_price > 0
                   ? formatPrice(product.cost_price)
-                  : "غير محددة",
+                  : (ar ? "غير محددة" : "Unspecified"),
             },
           ]
         : []),
-      ...filterDisplaySpecs(publicSpecs(product.specs), hasProductWarranty(product)).map(([label, value]) => ({
+      ...filterDisplaySpecs(
+        publicSpecs(!ar && product.specs_en && Object.keys(publicSpecs(product.specs_en)).length > 0 ? product.specs_en : (product.specs_ar || product.specs)),
+        hasProductWarranty(product)
+      ).map(([label, value]) => ({
         label,
         value,
       })),
@@ -226,18 +261,20 @@ export function productRows(
   formatPrice: FormatPrice,
   onProduct: (product: Product) => void,
   admin = false,
+  language: string = "ar",
 ): DetailRow[] {
+  const ar = language === "ar";
   return products.map((product) => ({
     id: product.id,
-    label: product.name_ar,
+    label: ar ? (product.name_ar || product.name_en) : (product.name_en || product.name_ar),
     subtitle: `${product.sku || product.id} • ${product.brand || "—"}`,
-    value: product.price > 0 ? formatPrice(product.price) : "السعر غير محدد",
+    value: product.price > 0 ? formatPrice(product.price) : (ar ? "السعر غير محدد" : "Price not set"),
     ...(admin
       ? {
           facts: [
             {
-              label: "الكمية المسجلة",
-              value: recordedStock(product) ?? "غير محددة",
+              label: ar ? "الكمية المسجلة" : "Recorded stock",
+              value: recordedStock(product) ?? (ar ? "غير محددة" : "Unspecified"),
             },
           ],
         }
@@ -253,14 +290,28 @@ const UNSPECIFIED_WARRANTY_REGEX =
   /لا\s*يوجد|غير\s*محدد|غير\s*متوفر|لم\s*تُ?حدد|اسأل\s*المحل|اسأل\s*عن\s*الضمان|ask\s*(?:the\s*)?store|ask\s*about\s*warranty|unspecified|not\s*specified/i;
 
 export function getExplicitWarrantySpec(
-  product: Pick<Product, "specs" | "quick_specs">
+  product: Pick<Product, "specs" | "specs_en" | "quick_specs" | "quick_specs_en" | "warranty" | "warranty_en">,
+  ar = true
 ): string {
-  const raw =
-    product.specs?.["الضمان"] ??
-    product.specs?.["warranty"] ??
-    product.quick_specs?.["الضمان"] ??
-    product.quick_specs?.["warranty"] ??
-    "";
+  const raw = ar
+    ? (product.specs?.["الضمان"] ??
+      product.specs?.["فترة الضمان"] ??
+      product.specs?.["warranty"] ??
+      product.quick_specs?.["الضمان"] ??
+      product.quick_specs?.["warranty"] ??
+      product.warranty ??
+      "")
+    : (product.warranty_en ??
+      product.specs_en?.["Warranty"] ??
+      product.specs_en?.["warranty"] ??
+      product.quick_specs_en?.["Warranty"] ??
+      product.quick_specs_en?.["warranty"] ??
+      product.specs?.["الضمان"] ??
+      product.specs?.["warranty"] ??
+      product.quick_specs?.["الضمان"] ??
+      product.quick_specs?.["warranty"] ??
+      product.warranty ??
+      "");
   return typeof raw === "string" ? raw.trim() : "";
 }
 
@@ -299,7 +350,7 @@ export function filterDisplaySpecs(
   return Object.entries(specs || {}).filter(([key, val]) => {
     if (typeof val !== "string") return false;
     const lowerKey = key.trim().toLowerCase();
-    if ((lowerKey === "الضمان" || lowerKey === "warranty") && !hasWarranty && isWarrantyPlaceholderSpec(val)) {
+    if ((lowerKey === "الضمان" || lowerKey === "فترة الضمان" || lowerKey === "warranty") && !hasWarranty && isWarrantyPlaceholderSpec(val)) {
       return false;
     }
     return true;
@@ -307,7 +358,7 @@ export function filterDisplaySpecs(
 }
 
 export function formatProductWarranty(
-  product: Pick<Product, "warranty_months" | "specs" | "quick_specs">,
+  product: Pick<Product, "warranty_months" | "specs" | "specs_en" | "quick_specs" | "quick_specs_en" | "warranty" | "warranty_en">,
   ar: boolean,
   fallbackAr: string,
   fallbackEn: string,
@@ -318,7 +369,7 @@ export function formatProductWarranty(
   if (months > 0) {
     return `${months} ${ar ? unitAr : unitEn}`;
   }
-  const explicit = getExplicitWarrantySpec(product);
+  const explicit = getExplicitWarrantySpec(product, ar);
   if (explicit && EXPLICIT_NO_WARRANTY_REGEX.test(explicit)) {
     return ar ? "بدون ضمان" : "No warranty";
   }

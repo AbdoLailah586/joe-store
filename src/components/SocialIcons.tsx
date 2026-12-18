@@ -1,6 +1,7 @@
 import React from 'react';
 import { ExternalLink } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { useLanguage } from '../context/LanguageContext';
 import { generateWhatsAppWebLink, formatPhoneForWhatsApp } from '../utils/whatsappService';
 import { getProductSocialLinkEntries, type SocialPostPlatform } from '../utils/adLinks';
 import type { Product } from '../types';
@@ -40,8 +41,10 @@ export function BrandGlyph({ kind, className = 'w-4 h-4' }: { kind: SocialKey; c
 
 export const SocialIconLinks: React.FC = () => {
   const { settings } = useStore();
+  const { language } = useLanguage();
+  const ar = language === 'ar';
   const waNumber = settings.store_whatsapp || (settings.store_phone ? formatPhoneForWhatsApp(settings.store_phone) : '201554826209');
-  const waHref = generateWhatsAppWebLink(waNumber, 'مرحباً جو ستور!');
+  const waHref = generateWhatsAppWebLink(waNumber, ar ? 'مرحباً JOE Store!' : 'Hello JOE Store!');
   const items: { key: SocialKey; label: string; href: string }[] = [
     { key: 'whatsapp', label: 'WhatsApp', href: waHref },
     {

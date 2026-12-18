@@ -45,7 +45,7 @@ export const CartDrawer: React.FC = () => {
     ],
     rows: cart.map((item, i) => ({
       id: String(i),
-      label: item.product.name_ar,
+      label: language === 'ar' ? (item.product.name_ar || item.product.name_en) : (item.product.name_en || item.product.name_ar),
       value: formatPrice(item.product.price * item.quantity),
       facts: [{ label: language === 'ar' ? 'الكمية' : 'Quantity', value: item.quantity }]
     }))
@@ -191,7 +191,7 @@ export const CartDrawer: React.FC = () => {
                         if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
                         e.currentTarget.src = next;
                       }}
-                      alt={item.product.name_ar}
+                      alt={language === 'ar' ? (item.product.name_ar || item.product.name_en) : (item.product.name_en || item.product.name_ar)}
                       loading="lazy"
                       decoding="async"
                       className="w-full h-full object-cover"
@@ -235,7 +235,7 @@ export const CartDrawer: React.FC = () => {
                         onClick={() => updateCartQuantity(item.product.id, item.quantity + 1, item.selected_storage, item.selected_color)}
                         disabled={item.quantity >= item.product.stock}
                         className="w-5 h-5 rounded flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                        title={item.quantity >= item.product.stock ? `الحد الأقصى للمخزون (${item.product.stock})` : undefined}
+                        title={item.quantity >= item.product.stock ? (language === 'ar' ? `الحد الأقصى للمخزون (${item.product.stock})` : `Stock limit (${item.product.stock})`) : undefined}
                       >
                         <Plus className="w-3 h-3" />
                       </button>

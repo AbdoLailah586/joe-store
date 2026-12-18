@@ -121,6 +121,8 @@ export const ProductDetails: React.FC = () => {
     }
     const needsFullDetails = !catalogProduct || (
       !catalogProduct.about_item?.length &&
+      !catalogProduct.about_item_ar?.length &&
+      !catalogProduct.about_item_en?.length &&
       !catalogProduct.feature_banners?.length &&
       !catalogProduct.data_sources?.length
     );
@@ -211,8 +213,11 @@ export const ProductDetails: React.FC = () => {
   const [reviewSubmittedToast, setReviewSubmittedToast] = useState(false);
 
   // Enrich product data using our intelligent engine
-  const enriched = rawProduct ? enrichProductData(rawProduct, products) : null;
+  const enriched = rawProduct ? enrichProductData(rawProduct, products, language) : null;
   const product = rawProduct;
+  const displayProductName = product
+    ? (language === 'ar' ? (product.name_ar || product.name_en) : (product.name_en || product.name_ar))
+    : '';
 
   // Dynamic category-specific specifications comparison
   const comparisonRows = useMemo(() => {
@@ -238,8 +243,13 @@ export const ProductDetails: React.FC = () => {
       setSelectedImage(0);
       setQuantity(1);
       setSelectedStorage(product.available_storages?.[0] || product.storage || '');
-      setSelectedColor(product.available_colors?.[0]?.name_ar || product.color_ar || '');
-      document.title = `${enriched.detailed_title_ar.slice(0, 60)} | متجر جو ستور`;
+      const firstColor = product.available_colors?.[0];
+      const localizedFirstColor = firstColor
+        ? ((language === 'ar' ? (firstColor.name_ar || firstColor.name_en) : (firstColor.name_en || firstColor.name_ar)) || firstColor.hex || '')
+        : (language === 'ar' ? (product.color_ar || product.color_en || '') : (product.color_en || product.color_ar || ''));
+      setSelectedColor(localizedFirstColor);
+      const pageTitle = language === 'ar' ? enriched.detailed_title_ar : enriched.detailed_title_en;
+      document.title = `${pageTitle.slice(0, 60)} | ${language === 'ar' ? 'متجر JOE Store' : 'JOE Store'}`;
 
       // Select all bundle items by default
       const initialBundleMap: { [id: string]: boolean } = { [product.id]: true };
@@ -322,10 +332,12 @@ export const ProductDetails: React.FC = () => {
         list.push({
           id: r.id,
           author: r.author_name || r.author,
-          location: r.author_phone ? 'مصر' : (r.location || 'مصر'),
+          location: r.author_phone ? (language === 'ar' ? 'مصر' : 'Egypt') : (r.location || (language === 'ar' ? 'مصر' : 'Egypt')),
           rating: Number(r.rating) || 5,
-          date: r.created_at ? new Date(r.created_at).toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: 'short', day: 'numeric' }) : 'اليوم',
-          title: r.title || 'تقييم العميل',
+          date: r.created_at
+            ? new Date(r.created_at).toLocaleDateString(language === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+            : (language === 'ar' ? 'اليوم' : 'Today'),
+          title: r.title || (language === 'ar' ? 'تقييم العميل' : 'Customer Review'),
           comment: r.comment,
           images: Array.isArray(r.images) ? r.images : [],
           verified_purchase: Boolean(r.verified_purchase ?? true),
@@ -342,7 +354,7 @@ export const ProductDetails: React.FC = () => {
     });
 
     return list;
-  }, [dbReviews, enriched?.customer_reviews]);
+  }, [dbReviews, enriched?.customer_reviews, language]);
 
   const filteredReviews = useMemo(() => {
     return allReviews.filter(r => {
@@ -365,7 +377,7 @@ export const ProductDetails: React.FC = () => {
           onClick={() => navigate('catalog')}
           className="px-6 py-2.5 rounded-xl bg-amber-500 text-black font-bold font-cairo hover:bg-amber-400 transition-colors shadow-glow-gold"
         >
-          تصفح جميع المنتجات المتاحة في المتجر
+          {language === 'ar' ? 'تصفح جميع المنتجات المتاحة في المتجر' : 'Browse all available store products'}
         </button>
       </div>
     );
@@ -380,8 +392,11 @@ export const ProductDetails: React.FC = () => {
   const warrantyText = hasWarranty
     ? formatProductWarranty(product, language === 'ar', '', '', 'شهور', 'months')
     : '';
+  const activeRawSpecs = language !== 'ar' && product.specs_en && Object.keys(product.specs_en).length > 0
+    ? product.specs_en
+    : (product.specs_ar && Object.keys(product.specs_ar).length > 0 ? product.specs_ar : product.specs);
   const displayedQuickSpecs = filterDisplaySpecs(enriched.quick_specs, hasWarranty);
-  const displayedSpecs = filterDisplaySpecs(publicSpecs(product.specs), hasWarranty);
+  const displayedSpecs = filterDisplaySpecs(publicSpecs(activeRawSpecs), hasWarranty);
 
   // Zoom handlers
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -410,8 +425,10 @@ export const ProductDetails: React.FC = () => {
 
   const handleShareProduct = async () => {
     const shareUrl = window.location.href;
-    const shareTitle = `${product.name_ar} | متجر جو ستور`;
-    const shareText = `شاهد تفاصيل وسعر ${product.name_ar} في متجر جو ستور:`;
+    const shareTitle = `${displayProductName} | ${language === 'ar' ? 'متجر JOE Store' : 'JOE Store'}`;
+    const shareText = language === 'ar'
+      ? `شاهد تفاصيل وسعر ${displayProductName} في متجر JOE Store:`
+      : `Check out the details and price of ${displayProductName} at JOE Store:`;
 
     if (navigator.share) {
       try {
@@ -429,7 +446,7 @@ export const ProductDetails: React.FC = () => {
       setShareToast(true);
       setTimeout(() => setShareToast(false), 2500);
     } catch (_) {
-      window.prompt('انسخ رابط المنتج المباشر:', shareUrl);
+      window.prompt(language === 'ar' ? 'انسخ رابط المنتج المباشر:' : 'Copy direct product link:', shareUrl);
     }
   };
 
@@ -470,7 +487,7 @@ export const ProductDetails: React.FC = () => {
     const currentCount = reviewImages.length;
     const remaining = 3 - currentCount;
     if (remaining <= 0) {
-      alert('الحد الأقصى لرفع الصور هو 3 صور فقط');
+      alert(language === 'ar' ? 'الحد الأقصى لرفع الصور هو 3 صور فقط' : 'You can upload up to 3 images only');
       return;
     }
     const toProcess = Array.from(files).slice(0, remaining);
@@ -484,7 +501,7 @@ export const ProductDetails: React.FC = () => {
         const dataUrl = await compressImageFile(file, 800, 0.78);
         setReviewImages(prev => prev.length < 3 ? [...prev, dataUrl] : prev);
       } catch {
-        alert('تعذر معالجة صورة التقييم.');
+        alert(language === 'ar' ? 'تعذر معالجة صورة التقييم.' : 'Unable to process review image.');
       }
     }
     e.target.value = '';
@@ -495,7 +512,7 @@ export const ProductDetails: React.FC = () => {
     e.preventDefault();
     if (!newReviewAuthor.trim() || !newReviewComment.trim() || !product?.id) return;
     if (newReviewComment.trim().length > 500) {
-      alert('الحد الأقصى للتعليق هو 500 حرف');
+      alert(language === 'ar' ? 'الحد الأقصى للتعليق هو 500 حرف' : 'Comment maximum length is 500 characters');
       return;
     }
 
@@ -584,13 +601,13 @@ export const ProductDetails: React.FC = () => {
               </span>
             </button>
             <nav className="flex items-center gap-1.5 flex-wrap">
-              <button onClick={() => navigate('home')} className="hover:text-amber-700 font-semibold transition-colors">الرئيسية</button>
+              <button onClick={() => navigate('home')} className="hover:text-amber-700 font-semibold transition-colors">{language === 'ar' ? 'الرئيسية' : 'Home'}</button>
               <span className="text-slate-400">/</span>
               <button
                 onClick={() => (listingReturn && ['catalog', 'wishlist', 'deals', 'recent'].includes(listingReturn.tab) ? handleBackToCatalog() : navigate('catalog'))}
                 className="hover:text-amber-700 font-semibold transition-colors"
               >
-                الهواتف والإكسسوارات
+                {language === 'ar' ? 'الهواتف والإكسسوارات' : 'Phones & Accessories'}
               </button>
               <span className="text-slate-400">/</span>
               {product.brand && (
@@ -599,7 +616,7 @@ export const ProductDetails: React.FC = () => {
                   <span className="text-slate-400">/</span>
                 </>
               )}
-              <span className="text-slate-900 font-bold truncate max-w-xs">{product.name_ar}</span>
+              <span className="text-slate-900 font-bold truncate max-w-xs">{displayProductName}</span>
             </nav>
           </div>
 
@@ -609,19 +626,19 @@ export const ProductDetails: React.FC = () => {
               href="#about-item"
               className="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-slate-700 hover:border-amber-400 hover:text-amber-800 font-bold hidden md:inline-flex transition-colors"
             >
-              عن السلعة
+              {language === 'ar' ? 'عن السلعة' : 'About this item'}
             </a>
             <a
               href="#features-showcase"
               className="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-slate-700 hover:border-amber-400 hover:text-amber-800 font-bold hidden md:inline-flex transition-colors"
             >
-              ميزات المنتج
+              {language === 'ar' ? 'ميزات المنتج' : 'Features'}
             </a>
             <a
               href="#customer-reviews"
               className="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-slate-700 hover:border-amber-400 hover:text-amber-800 font-bold transition-colors inline-flex items-center gap-1"
             >
-              <span>التقييمات ({product.reviews_count})</span>
+              <span>{language === 'ar' ? `التقييمات (${product.reviews_count})` : `Reviews (${product.reviews_count})`}</span>
             </a>
           </div>
         </div>
@@ -707,7 +724,7 @@ export const ProductDetails: React.FC = () => {
                             if (next === '/product-placeholder.svg') event.currentTarget.onerror = null;
                             event.currentTarget.src = next;
                           }}
-                          alt={selectedImage === idx ? product.name_ar : ''}
+                          alt={selectedImage === idx ? displayProductName : ''}
                           loading={idx === selectedImage ? 'eager' : 'lazy'}
                           {...(idx === selectedImage ? ({ fetchpriority: 'high' } as Record<string, string>) : {})}
                           decoding="async"
@@ -732,13 +749,13 @@ export const ProductDetails: React.FC = () => {
                   <div className="absolute top-3 right-3 flex flex-col gap-1.5 pointer-events-none z-10">
                     {product.discount_percentage > 0 && (
                       <span className="joe-discount-badge px-3 py-1 rounded-xl bg-gradient-to-l from-rose-600 to-rose-500 text-white font-black text-[11px] shadow-md tracking-tight">
-                        خصم {product.discount_percentage}%
+                        {language === 'ar' ? `خصم ${product.discount_percentage}%` : `${product.discount_percentage}% OFF`}
                       </span>
                     )}
                     {product.is_best_seller && (
                       <span className="px-3 py-1 rounded-xl bg-amber-500 text-black font-extrabold text-[11px] shadow-md flex items-center gap-1">
                         <Flame className="w-3.5 h-3.5 fill-current" />
-                        الأكثر مبيعاً
+                        {language === 'ar' ? 'الأكثر مبيعاً' : 'Best Seller'}
                       </span>
                     )}
                   </div>
@@ -759,7 +776,7 @@ export const ProductDetails: React.FC = () => {
                           e.stopPropagation();
                           setSelectedImage((prev) => (prev - 1 + galleryImages.length) % galleryImages.length);
                         }}
-                        aria-label="الصورة السابقة"
+                        aria-label={language === 'ar' ? 'الصورة السابقة' : 'Previous image'}
                         className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 md:w-9 md:h-9 rounded-full bg-white/90 hover:bg-white text-slate-800 shadow-md flex items-center justify-center z-10 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300 active:scale-90"
                       >
                         <ChevronLeft className="w-5 h-5" />
@@ -770,7 +787,7 @@ export const ProductDetails: React.FC = () => {
                           e.stopPropagation();
                           setSelectedImage((prev) => (prev + 1) % galleryImages.length);
                         }}
-                        aria-label="الصورة التالية"
+                        aria-label={language === 'ar' ? 'الصورة التالية' : 'Next image'}
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 md:w-9 md:h-9 rounded-full bg-white/90 hover:bg-white text-slate-800 shadow-md flex items-center justify-center z-10 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300 active:scale-90"
                       >
                         <ChevronRight className="w-5 h-5" />
@@ -799,14 +816,14 @@ export const ProductDetails: React.FC = () => {
                       setLightboxOpen(true);
                     }}
                     className="hidden md:flex absolute bottom-3 left-3 p-2 rounded-xl bg-white/95 hover:bg-white text-slate-900 backdrop-blur-md border border-slate-200 transition-all opacity-80 group-hover:opacity-100 z-10"
-                    title="تكبير الصورة بالحجم الكامل"
+                    title={language === 'ar' ? 'تكبير الصورة بالحجم الكامل' : 'View full size'}
                   >
                     <Maximize2 className="w-4 h-4" />
                   </button>
 
                   {/* Hover zoom hint */}
                   <div className="absolute bottom-3 right-3 px-2 py-1 rounded-md bg-white/95 text-slate-600 text-[10px] pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
-                    حرك المؤشر للتكبير
+                    {language === 'ar' ? 'حرك المؤشر للتكبير' : 'Move pointer to zoom'}
                   </div>
                 </div>
 
@@ -817,7 +834,7 @@ export const ProductDetails: React.FC = () => {
                     className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50/90 hover:bg-white hover:border-amber-400 text-slate-700 hover:text-amber-700 font-bold shadow-xs transition-all cursor-pointer"
                   >
                     <Share2 className="w-4 h-4" />
-                    <span>مشاركة رابط السلعة</span>
+                    <span>{language === 'ar' ? 'مشاركة رابط السلعة' : 'Share product link'}</span>
                   </button>
 
                   <button
@@ -829,7 +846,7 @@ export const ProductDetails: React.FC = () => {
                     }`}
                   >
                     <Heart className={`w-4 h-4 ${isLiked ? 'fill-rose-500 text-rose-700' : ''}`} />
-                    <span>{isLiked ? 'في قائمة الرغبات' : 'إضافة للرغبات'}</span>
+                    <span>{isLiked ? (language === 'ar' ? 'في قائمة الرغبات' : 'In wishlist') : (language === 'ar' ? 'إضافة للرغبات' : 'Add to wishlist')}</span>
                   </button>
                 </div>
               </div>
@@ -844,7 +861,7 @@ export const ProductDetails: React.FC = () => {
                     type="button"
                     onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand, search: '' })}
                     className="text-xs font-bold text-amber-700 hover:text-amber-800 hover:underline cursor-pointer flex items-center gap-1 transition-colors"
-                    title={`عرض جميع منتجات ماركة ${product.brand}`}
+                    title={language === 'ar' ? `عرض جميع منتجات ماركة ${product.brand}` : `View all ${product.brand} products`}
                   >
                     <Award className="w-3.5 h-3.5 text-amber-700" />
                     <span>{product.brand}</span>
@@ -867,7 +884,7 @@ export const ProductDetails: React.FC = () => {
                     <span className="text-slate-600 text-[11px]">({product.reviews_count})</span>
                   </a>
                 ) : (
-                  <span className="text-[11px] text-slate-500">لا توجد تقييمات بعد</span>
+                  <span className="text-[11px] text-slate-500">{language === 'ar' ? 'لا توجد تقييمات بعد' : 'No reviews yet'}</span>
                 )}
               </div>
 
@@ -896,7 +913,7 @@ export const ProductDetails: React.FC = () => {
                 {product.is_featured && (
                   <span className="px-2 py-0.5 rounded bg-white border border-amber-500/40 text-[11px] font-bold text-amber-700 flex items-center gap-1">
                     <Sparkles className="w-3 h-3 text-amber-700" />
-                    <span>اختيار جو ستور</span>
+                    <span>{language === 'ar' ? 'اختيار JOE Store' : 'JOE Store Pick'}</span>
                   </span>
                 )}
               </div>
@@ -916,11 +933,11 @@ export const ProductDetails: React.FC = () => {
                   {product.original_price > product.price && product.price > 0 && (
                     <>
                       <span className="text-xs text-slate-500 line-through font-outfit">
-                        سعر القائمة: {formatPrice(product.original_price)}
+                        {language === 'ar' ? `سعر القائمة: ${formatPrice(product.original_price)}` : `List price: ${formatPrice(product.original_price)}`}
                       </span>
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
                         <Tag className="w-3 h-3" />
-                        <span>وفر {formatPrice(product.original_price - product.price)}</span>
+                        <span>{language === 'ar' ? <>وفر {formatPrice(product.original_price - product.price)}</> : <>Save {formatPrice(product.original_price - product.price)}</>}</span>
                       </span>
                     </>
                   )}
@@ -951,7 +968,7 @@ export const ProductDetails: React.FC = () => {
                 </div>
                 {product.stock > 0 && product.stock <= 20 && (
                   <p className="text-[11px] text-amber-700 font-bold">
-                    متبقي فقط {product.stock} قطع في المحل - اطلب قريباً!
+                    {language === 'ar' ? `متبقي فقط ${product.stock} قطع في المحل - اطلب قريباً!` : `Only ${product.stock} left in store - order soon!`}
                   </p>
                 )}
               </div>
@@ -959,7 +976,7 @@ export const ProductDetails: React.FC = () => {
               {/* Quantity Selector */}
               <div className="space-y-1 pt-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-600 font-bold">الكمية المطلوبة:</span>
+                  <span className="text-slate-600 font-bold">{language === 'ar' ? 'الكمية المطلوبة:' : 'Quantity:'}</span>
                   <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl px-1.5 py-1">
                     <button
                       type="button"
@@ -993,7 +1010,7 @@ export const ProductDetails: React.FC = () => {
                 </div>
                 {product.stock > 0 && quantity >= product.stock && (
                   <p className="text-[10px] text-amber-700 font-bold text-end">
-                    أقصى كمية يمكنك طلبها هي {product.stock} قطع (حد المخزون المتوفر).
+                    {language === 'ar' ? `أقصى كمية يمكنك طلبها هي ${product.stock} قطع (حد المخزون المتوفر).` : `Maximum order quantity is ${product.stock} units (available stock limit).`}
                   </p>
                 )}
               </div>
@@ -1007,7 +1024,7 @@ export const ProductDetails: React.FC = () => {
                   className="joe-cta-cart w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-sm flex items-center justify-center gap-2 shadow-glow-gold transition-all active:scale-95 cursor-pointer"
                 >
                   <ShoppingCart className="w-4 h-4" />
-                  <span>أضف إلى عربة التسوق</span>
+                  <span>{language === 'ar' ? 'أضف إلى عربة التسوق' : 'Add to Cart'}</span>
                 </button>
 
                 {/* Buy Now (Instant Checkout - Distinct Secondary CTA) */}
@@ -1017,7 +1034,7 @@ export const ProductDetails: React.FC = () => {
                   className="joe-cta-buy w-full py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-sm flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md cursor-pointer"
                 >
                   <Zap className="w-4 h-4 fill-current" />
-                  <span>شراء الآن (إتمام فوري)</span>
+                  <span>{language === 'ar' ? 'شراء الآن (إتمام فوري)' : 'Buy Now (Instant Checkout)'}</span>
                 </button>
 
                 <ProductSocialPostButtons product={product} language={language} />
@@ -1027,14 +1044,14 @@ export const ProductDetails: React.FC = () => {
               {addedToast && (
                 <div className="p-2.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-700 text-xs font-bold flex items-center gap-2 animate-fadeIn">
                   <Check className="w-4 h-4" />
-                  <span>تمت إضافة المنتج إلى عربة التسوق بنجاح!</span>
+                  <span>{language === 'ar' ? 'تمت إضافة المنتج إلى عربة التسوق بنجاح!' : 'Product added to your cart successfully!'}</span>
                 </div>
               )}
 
               {shareToast && (
                 <div className="p-2.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-700 text-xs font-bold flex items-center gap-2 animate-fadeIn">
                   <CheckCircle className="w-4 h-4 text-amber-700" />
-                  <span>تم نسخ الرابط بنجاح! يمكنك مشاركته الآن</span>
+                  <span>{language === 'ar' ? 'تم نسخ الرابط بنجاح! يمكنك مشاركته الآن' : 'Link copied! Ready to share'}</span>
                 </div>
               )}
             </div>
@@ -1054,7 +1071,7 @@ export const ProductDetails: React.FC = () => {
                       type="button"
                       onClick={() => navigate('catalog', undefined, { category: 'all', brand: product.brand, search: '' })}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-50 border border-slate-200 hover:border-amber-400 text-xs font-extrabold text-slate-800 hover:text-amber-700 cursor-pointer transition-all shadow-xs"
-                      title={`عرض جميع منتجات ماركة ${product.brand}`}
+                      title={language === 'ar' ? `عرض جميع منتجات ماركة ${product.brand}` : `View all ${product.brand} products`}
                     >
                       <Award className="w-3.5 h-3.5 text-amber-600" />
                       <span>{product.brand}</span>
@@ -1100,7 +1117,7 @@ export const ProductDetails: React.FC = () => {
                         />
                       ))}
                     </div>
-                    <span className="text-slate-600 text-[11px] font-bold mr-1">({product.reviews_count} تقييم)</span>
+                    <span className="text-slate-600 text-[11px] font-bold ms-1">({language === 'ar' ? `${product.reviews_count} تقييم` : `${product.reviews_count} ratings`})</span>
                   </a>
                 ) : (
                   <a href="#customer-reviews" className="flex items-center gap-2 text-slate-600 hover:text-slate-900 text-xs font-semibold">
@@ -1109,14 +1126,14 @@ export const ProductDetails: React.FC = () => {
                         <Star key={i} className="w-3.5 h-3.5 text-slate-300" />
                       ))}
                     </div>
-                    <span className="text-[11px]">لا توجد تقييمات بعد</span>
+                    <span className="text-[11px]">{language === 'ar' ? 'لا توجد تقييمات بعد' : 'No reviews yet'}</span>
                   </a>
                 )}
 
                 {product.is_featured && (
                   <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-300 text-[11px] font-extrabold text-amber-800 flex items-center gap-1 shadow-xs">
                     <Sparkles className="w-3 h-3 text-amber-600" />
-                    <span>اختيار جو ستور</span>
+                    <span>{language === 'ar' ? 'اختيار JOE Store' : 'JOE Store Pick'}</span>
                   </span>
                 )}
               </div>
@@ -1135,11 +1152,11 @@ export const ProductDetails: React.FC = () => {
                   {product.original_price > product.price && product.price > 0 && (
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs text-slate-500 line-through font-outfit">
-                        سعر القائمة: {formatPrice(product.original_price)}
+                        {language === 'ar' ? `سعر القائمة: ${formatPrice(product.original_price)}` : `List price: ${formatPrice(product.original_price)}`}
                       </span>
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
                         <Tag className="w-3 h-3" />
-                        <span>وفر {formatPrice(product.original_price - product.price)}</span>
+                        <span>{language === 'ar' ? <>وفر {formatPrice(product.original_price - product.price)}</> : <>Save {formatPrice(product.original_price - product.price)}</>}</span>
                       </span>
                     </div>
                   )}
@@ -1157,7 +1174,7 @@ export const ProductDetails: React.FC = () => {
                     <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-extrabold">
                       <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                       <span>
-                        +{Math.floor((product.price / 100) * Number(settings.points_settings?.points_per_100_egp ?? 5))} نقطة مكافأة
+                        +{Math.floor((product.price / 100) * Number(settings.points_settings?.points_per_100_egp ?? 5))} {language === 'ar' ? 'نقطة مكافأة' : 'reward points'}
                       </span>
                     </div>
                   )}
@@ -1189,9 +1206,9 @@ export const ProductDetails: React.FC = () => {
                 {product.model_variants && product.model_variants.length > 0 && (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-700">الطراز المختار:</span>
+                      <span className="font-bold text-slate-700">{language === 'ar' ? 'الطراز المختار:' : 'Model:'}</span>
                       <strong className="text-slate-900 font-extrabold px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200">
-                        {product.model_name || 'النموذج القياسي'}
+                        {product.model_name || (language === 'ar' ? 'النموذج القياسي' : 'Standard Model')}
                       </strong>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -1219,7 +1236,7 @@ export const ProductDetails: React.FC = () => {
                 {product.available_colors && product.available_colors.length > 0 && (
                   <div className={`${product.model_variants?.length ? 'pt-3 border-t border-slate-200/80' : ''} space-y-2`}>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-700">اللون:</span>
+                      <span className="font-bold text-slate-700">{language === 'ar' ? 'اللون:' : 'Color:'}</span>
                       {selectedColor && (
                         <strong className="text-slate-900 font-extrabold px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200">
                           {selectedColor}
@@ -1228,9 +1245,9 @@ export const ProductDetails: React.FC = () => {
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {product.available_colors.map((c, i) => {
-                        const colorLabel = (language === 'ar' ? (c.name_ar || c.name_en) : (c.name_en || c.name_ar)) || c.hex || `لون ${i + 1}`;
-                        const matchKey = c.name_ar || c.name_en || c.hex || '';
-                        const isActive = selectedColor === matchKey || selectedColor === c.name_ar;
+                        const colorLabel = (language === 'ar' ? (c.name_ar || c.name_en) : (c.name_en || c.name_ar)) || c.hex || (language === 'ar' ? `لون ${i + 1}` : `Color ${i + 1}`);
+                        const matchKey = colorLabel;
+                        const isActive = selectedColor === matchKey || selectedColor === c.name_ar || selectedColor === c.name_en;
                         return (
                           <button
                             key={i}
@@ -1259,7 +1276,7 @@ export const ProductDetails: React.FC = () => {
                 {product.available_storages && product.available_storages.length > 0 && (
                   <div className={`${(product.model_variants?.length || product.available_colors?.length) ? 'pt-3 border-t border-slate-200/80' : ''} space-y-2`}>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-700">سعة التخزين:</span>
+                      <span className="font-bold text-slate-700">{language === 'ar' ? 'سعة التخزين:' : 'Storage capacity:'}</span>
                       {selectedStorage && (
                         <strong className="text-slate-900 font-extrabold px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 font-outfit">
                           {selectedStorage}
@@ -1294,7 +1311,7 @@ export const ProductDetails: React.FC = () => {
                   <span className="w-7 h-7 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-xs">
                     <Layers className="w-3.5 h-3.5 text-amber-700" />
                   </span>
-                  <h3 className="text-xs font-black text-slate-900">المواصفات الأساسية</h3>
+                  <h3 className="text-xs font-black text-slate-900">{language === 'ar' ? 'المواصفات الأساسية' : 'Key Specifications'}</h3>
                 </div>
                 <div className="divide-y divide-slate-200/80 text-xs">
                   {displayedQuickSpecs.map(([key, val], idx) => (
@@ -1318,7 +1335,7 @@ export const ProductDetails: React.FC = () => {
                 <span className="w-7 h-7 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center">
                   <Info className="w-4 h-4 text-amber-700" />
                 </span>
-                <h3 className="text-sm font-black text-slate-900">عن هذه السلعة</h3>
+                <h3 className="text-sm font-black text-slate-900">{language === 'ar' ? 'عن هذه السلعة' : 'About this item'}</h3>
               </div>
               <ul className="space-y-2 text-xs text-slate-700 leading-relaxed list-none">
                 {enriched.about_item.map((bullet, idx) => {
@@ -1329,7 +1346,7 @@ export const ProductDetails: React.FC = () => {
                         <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                         <div>
                           <strong className="text-slate-900 font-extrabold">{parts[0].replace('[', '')}:</strong>
-                          <span className="text-slate-700 mr-1">{parts[1]}</span>
+                          <span className="text-slate-700 ms-1">{parts[1]}</span>
                         </div>
                       </li>
                     );
@@ -1377,8 +1394,8 @@ export const ProductDetails: React.FC = () => {
                       {language === 'ar' ? 'التكلفة والموعد عند تأكيد الطلب' : 'Cost and timing are confirmed with your order'}
                     </p>
                     <div className="text-[11px] text-slate-600 flex items-center gap-1 pt-0.5">
-                      <span>التوصيل إلى:</span>
-                      <strong className="text-slate-900">مصر (كافة المحافظات)</strong>
+                      <span>{language === 'ar' ? 'التوصيل إلى:' : 'Deliver to:'}</span>
+                      <strong className="text-slate-900">{language === 'ar' ? 'مصر (كافة المحافظات)' : 'Egypt (All Governorates)'}</strong>
                     </div>
                   </div>
                 </div>
@@ -1398,7 +1415,7 @@ export const ProductDetails: React.FC = () => {
                 </div>
                 {product.stock > 0 && product.stock <= 20 && (
                   <p className="text-[11px] text-amber-700 font-bold px-1">
-                    متبقي فقط {product.stock} قطع في المحل - اطلب قريباً!
+                    {language === 'ar' ? `متبقي فقط ${product.stock} قطع في المحل - اطلب قريباً!` : `Only ${product.stock} left in store - order soon!`}
                   </p>
                 )}
               </div>
@@ -1406,7 +1423,7 @@ export const ProductDetails: React.FC = () => {
               {/* Quantity Selector */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
-                  <span className="text-slate-700 font-extrabold">الكمية المطلوبة:</span>
+                  <span className="text-slate-700 font-extrabold">{language === 'ar' ? 'الكمية المطلوبة:' : 'Quantity:'}</span>
                   <div className="flex items-center bg-white border border-slate-200 rounded-xl px-1 py-0.5 shadow-xs">
                     <button
                       type="button"
@@ -1440,7 +1457,7 @@ export const ProductDetails: React.FC = () => {
                 </div>
                 {product.stock > 0 && quantity >= product.stock && (
                   <p className="text-[10px] text-amber-700 font-bold text-end">
-                    أقصى كمية يمكنك طلبها هي {product.stock} قطع (حد المخزون المتوفر).
+                    {language === 'ar' ? `أقصى كمية يمكنك طلبها هي ${product.stock} قطع (حد المخزون المتوفر).` : `Maximum order quantity is ${product.stock} units (available stock limit).`}
                   </p>
                 )}
               </div>
@@ -1454,7 +1471,7 @@ export const ProductDetails: React.FC = () => {
                   className="joe-cta-cart w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-glow-gold transition-all active:scale-95 cursor-pointer"
                 >
                   <ShoppingCart className="w-4 h-4" />
-                  <span>أضف إلى عربة التسوق</span>
+                  <span>{language === 'ar' ? 'أضف إلى عربة التسوق' : 'Add to Cart'}</span>
                 </button>
 
                 {/* Buy Now (Instant Checkout - Distinct Secondary Action) */}
@@ -1464,7 +1481,7 @@ export const ProductDetails: React.FC = () => {
                   className="joe-cta-buy w-full py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md cursor-pointer"
                 >
                   <Zap className="w-4 h-4 fill-current" />
-                  <span>شراء الآن (إتمام فوري)</span>
+                  <span>{language === 'ar' ? 'شراء الآن (إتمام فوري)' : 'Buy Now (Instant Checkout)'}</span>
                 </button>
 
                 <ProductSocialPostButtons product={product} language={language} />
@@ -1473,12 +1490,12 @@ export const ProductDetails: React.FC = () => {
               {/* Guarantees & Seller info */}
               <div className="p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/80 text-[11px] text-slate-600 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span>يُشحن من:</span>
-                  <strong className="text-slate-900">متجر جو ستور الرسمي</strong>
+                  <span>{language === 'ar' ? 'يُشحن من:' : 'Ships from:'}</span>
+                  <strong className="text-slate-900">{language === 'ar' ? 'متجر JOE Store الرسمي' : 'JOE Store Official'}</strong>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span>يباع بواسطة:</span>
-                  <strong className="text-slate-900">جو ستور (JOE STORE)</strong>
+                  <span>{language === 'ar' ? 'يباع بواسطة:' : 'Sold by:'}</span>
+                  <strong className="text-slate-900">JOE Store</strong>
                 </div>
                 <div className="flex items-center gap-1.5 text-emerald-700 font-bold pt-1.5 border-t border-slate-200/80">
                   <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
@@ -1494,14 +1511,14 @@ export const ProductDetails: React.FC = () => {
               {addedToast && (
                 <div className="p-2.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-700 text-xs font-bold flex items-center gap-2 animate-fadeIn">
                   <Check className="w-4 h-4" />
-                  <span>تمت إضافة المنتج إلى عربة التسوق بنجاح!</span>
+                  <span>{language === 'ar' ? 'تمت إضافة المنتج إلى عربة التسوق بنجاح!' : 'Product added to your cart successfully!'}</span>
                 </div>
               )}
 
               {shareToast && (
                 <div className="p-2.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-700 text-xs font-bold flex items-center gap-2 animate-fadeIn">
                   <CheckCircle className="w-4 h-4 text-amber-700" />
-                  <span>تم نسخ الرابط بنجاح! يمكنك مشاركته الآن</span>
+                  <span>{language === 'ar' ? 'تم نسخ الرابط بنجاح! يمكنك مشاركته الآن' : 'Link copied! Ready to share'}</span>
                 </div>
               )}
             </div>
@@ -1529,7 +1546,7 @@ export const ProductDetails: React.FC = () => {
                         checked={!!bundleSelected[product.id]}
                         onChange={(e) => setBundleSelected(prev => ({ ...prev, [product.id]: e.target.checked }))}
                         className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
-                        title={product.name_ar}
+                        title={displayProductName}
                       />
                     </label>
                     <img
@@ -1541,13 +1558,13 @@ export const ProductDetails: React.FC = () => {
                         if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
                         e.currentTarget.src = next;
                       }}
-                      alt={product.name_ar}
+                      alt={displayProductName}
                       className={`max-w-full max-h-28 sm:max-h-36 object-contain transition-opacity ${bundleSelected[product.id] ? 'opacity-100' : 'opacity-40'}`}
                     />
                     <ProductWatermark size="xs" />
                   </div>
                   <p className="text-xs text-slate-800 line-clamp-2 leading-snug">
-                    <strong className="text-slate-900">هذا المنتج:</strong> {product.name_ar}
+                    <strong className="text-slate-900">{language === 'ar' ? 'هذا المنتج:' : 'This item:'}</strong> {displayProductName}
                   </p>
                   <p className="text-sm font-black text-slate-900 font-outfit">
                     {displayedPrice}
@@ -1569,7 +1586,7 @@ export const ProductDetails: React.FC = () => {
                             checked={!!bundleSelected[acc.id]}
                             onChange={(e) => setBundleSelected(prev => ({ ...prev, [acc.id]: e.target.checked }))}
                             className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
-                            title={acc.name_ar}
+                            title={language === 'ar' ? (acc.name_ar || acc.name_en) : (acc.name_en || acc.name_ar)}
                           />
                         </label>
                         <img
@@ -1581,13 +1598,13 @@ export const ProductDetails: React.FC = () => {
                             if (next === '/product-placeholder.svg') e.currentTarget.onerror = null;
                             e.currentTarget.src = next;
                           }}
-                          alt={acc.name_ar}
+                          alt={language === 'ar' ? (acc.name_ar || acc.name_en) : (acc.name_en || acc.name_ar)}
                           className={`max-w-full max-h-28 sm:max-h-36 object-contain transition-opacity ${bundleSelected[acc.id] ? 'opacity-100' : 'opacity-40'}`}
                         />
                         <ProductWatermark size="xs" />
                       </div>
                       <p className="text-xs text-slate-800 line-clamp-2 leading-snug">
-                        {acc.name_ar}
+                        {language === 'ar' ? (acc.name_ar || acc.name_en) : (acc.name_en || acc.name_ar)}
                       </p>
                       <p className="text-sm font-black text-slate-900 font-outfit">
                         {formatPrice(acc.price)}
@@ -1598,9 +1615,9 @@ export const ProductDetails: React.FC = () => {
               </div>
 
               {/* Amazon Total & Action Container */}
-              <div className="w-full lg:w-72 flex-shrink-0 p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-center sm:text-right">
+              <div className="w-full lg:w-72 flex-shrink-0 p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-center sm:text-start">
                 <div className="text-sm text-slate-800">
-                  <span>إجمالي السعر: </span>
+                  <span>{language === 'ar' ? 'إجمالي السعر: ' : 'Total price: '}</span>
                   <strong className="text-lg sm:text-xl font-black font-outfit text-slate-900">
                     {formatPrice(bundleFinalTotal)}
                   </strong>
@@ -1611,16 +1628,20 @@ export const ProductDetails: React.FC = () => {
                   disabled={selectedBundleItems.length === 0 || !selectedBundleItems.every(canPurchaseProduct)}
                   className="w-full py-2.5 px-4 rounded-full bg-[#FFD814] hover:bg-[#F7CA00] active:scale-95 text-slate-950 font-bold text-xs sm:text-sm shadow-sm transition-all disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                 >
-                  {selectedBundleItems.length === 1
-                    ? 'إضافة سلعة واحدة إلى عربة التسوق'
-                    : selectedBundleItems.length === 2
-                    ? 'إضافة سلعتين إلى عربة التسوق'
-                    : `إضافة ${selectedBundleItems.length} سلع إلى عربة التسوق`}
+                  {language === 'ar'
+                    ? (selectedBundleItems.length === 1
+                        ? 'إضافة سلعة واحدة إلى عربة التسوق'
+                        : selectedBundleItems.length === 2
+                        ? 'إضافة سلعتين إلى عربة التسوق'
+                        : `إضافة ${selectedBundleItems.length} سلع إلى عربة التسوق`)
+                    : (selectedBundleItems.length === 1
+                        ? 'Add item to Cart'
+                        : `Add all ${selectedBundleItems.length} items to Cart`)}
                 </button>
 
                 {bundleToast && (
                   <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold text-center">
-                    ✓ تمت إضافة السلع المختارة إلى سلتك بنجاح!
+                    {language === 'ar' ? '✓ تمت إضافة السلع المختارة إلى سلتك بنجاح!' : '✓ Selected items added to your cart!'}
                   </div>
                 )}
               </div>
@@ -1714,25 +1735,25 @@ export const ProductDetails: React.FC = () => {
               </span>
               <div>
                 <h2 className="text-lg sm:text-xl font-black text-slate-900 font-cairo">
-                  مقارنة مع منتجات مشابهة من نفس الفئة
+                  {language === 'ar' ? 'مقارنة مع منتجات مشابهة من نفس الفئة' : 'Compare with similar items'}
                 </h2>
-                <p className="text-[11px] text-slate-600">مقارنة سريعة للمواصفات والسعر لتختار الأنسب لاحتياجك</p>
+                <p className="text-[11px] text-slate-600">{language === 'ar' ? 'مقارنة سريعة للمواصفات والسعر لتختار الأنسب لاحتياجك' : 'Quick specs and price comparison to pick what fits best'}</p>
               </div>
             </div>
 
             <div className="overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-md">
-              <table className="w-full text-xs text-right border-collapse">
+              <table className={`w-full text-xs ${isRTL ? 'text-right' : 'text-left'} border-collapse`}>
                 <thead>
                   <tr className="bg-slate-50 border-b-2 border-slate-200">
-                    <th className="p-4 text-slate-700 font-black min-w-[140px]">المواصفة / المنتج</th>
+                    <th className="p-4 text-slate-700 font-black min-w-[140px]">{language === 'ar' ? 'المواصفة / المنتج' : 'Spec / Product'}</th>
                     {/* Current Product */}
                     <th className="p-4 text-center min-w-[180px] bg-amber-50/70 border-x border-amber-200">
                       <div className="space-y-2">
                         <div className="w-16 h-16 mx-auto rounded-xl overflow-hidden bg-white border border-slate-200 p-1 shadow-xs">
                           <img src={getOptimizedImageUrl(galleryImages[0], 'thumb')} loading="lazy" decoding="async" alt="" className="w-full h-full object-contain" />
                         </div>
-                        <span className="text-slate-900 font-extrabold block truncate max-w-[160px] mx-auto">{product.name_ar}</span>
-                        <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-500 text-black font-extrabold text-[10px] shadow-xs">المنتج الحالي</span>
+                        <span className="text-slate-900 font-extrabold block truncate max-w-[160px] mx-auto">{displayProductName}</span>
+                        <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-500 text-black font-extrabold text-[10px] shadow-xs">{language === 'ar' ? 'المنتج الحالي' : 'This Item'}</span>
                       </div>
                     </th>
 
@@ -1747,7 +1768,7 @@ export const ProductDetails: React.FC = () => {
                             onClick={() => navigate('product', comp.id)}
                             className="text-slate-900 hover:text-amber-700 font-extrabold block truncate max-w-[160px] mx-auto text-center cursor-pointer"
                           >
-                            {comp.name_ar}
+                            {language === 'ar' ? (comp.name_ar || comp.name_en) : (comp.name_en || comp.name_ar)}
                           </button>
                           <span className="text-slate-600 text-[10px] font-semibold block">{comp.brand}</span>
                         </div>
@@ -1758,7 +1779,7 @@ export const ProductDetails: React.FC = () => {
                 <tbody className="divide-y divide-slate-200">
                   {/* Price */}
                   <tr>
-                    <td className="p-3 text-slate-600 font-semibold">السعر</td>
+                    <td className="p-3 text-slate-600 font-semibold">{language === 'ar' ? 'السعر' : 'Price'}</td>
                     <td className="p-3 text-center font-black font-outfit text-amber-700 bg-amber-500/5 border-x border-amber-500/20">
                       {displayedPrice}
                     </td>
@@ -1771,7 +1792,7 @@ export const ProductDetails: React.FC = () => {
 
                   {/* Rating */}
                   <tr>
-                    <td className="p-3 text-slate-600 font-semibold">التقييم</td>
+                    <td className="p-3 text-slate-600 font-semibold">{language === 'ar' ? 'التقييم' : 'Rating'}</td>
                     <td className="p-3 text-center bg-amber-500/5 border-x border-amber-500/20">
                       {product.reviews_count > 0 && product.rating > 0 ? <><span className="font-bold text-slate-900 font-outfit">★ {product.rating}</span><span className="text-[10px] text-slate-600 block font-outfit">({product.reviews_count})</span></> : <span>{language === 'ar' ? 'لا توجد تقييمات' : 'No reviews'}</span>}
                     </td>
@@ -1807,14 +1828,14 @@ export const ProductDetails: React.FC = () => {
 
                   {/* Action row */}
                   <tr>
-                    <td className="p-3 text-slate-600 font-semibold">الإجراء</td>
+                    <td className="p-3 text-slate-600 font-semibold">{language === 'ar' ? 'الإجراء' : 'Action'}</td>
                     <td className="p-3 text-center bg-amber-500/5 border-x border-amber-500/20">
                       <button
                         onClick={handleAddToCart}
                         disabled={!canPurchase}
                         className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs"
                       >
-                        أضف للسلة
+                        {language === 'ar' ? 'أضف للسلة' : 'Add to Cart'}
                       </button>
                     </td>
                     {enriched.comparison_items.map(comp => (
@@ -1829,7 +1850,7 @@ export const ProductDetails: React.FC = () => {
                           disabled={!canPurchaseProduct(comp)}
                           className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-100 text-slate-900 font-bold text-xs"
                         >
-                          أضف للسلة
+                          {language === 'ar' ? 'أضف للسلة' : 'Add to Cart'}
                         </button>
                       </td>
                     ))}
@@ -1850,9 +1871,9 @@ export const ProductDetails: React.FC = () => {
             </span>
             <div>
               <h2 className="text-lg sm:text-xl font-black text-slate-900 font-cairo">
-                المواصفات والتفاصيل الفنية الكاملة
+                {language === 'ar' ? 'المواصفات والتفاصيل الفنية الكاملة' : 'Full Technical Specifications'}
               </h2>
-              <p className="text-[11px] text-slate-600">كل البيانات الفنية المسجلة للمنتج بوضوح</p>
+              <p className="text-[11px] text-slate-600">{language === 'ar' ? 'كل البيانات الفنية المسجلة للمنتج بوضوح' : 'All recorded technical details for this product'}</p>
             </div>
           </div>
           <div className="rounded-3xl border border-slate-200/95 bg-white p-5 sm:p-6 shadow-md space-y-4">
@@ -1889,17 +1910,18 @@ export const ProductDetails: React.FC = () => {
           <div className="flex items-center justify-between flex-wrap gap-4">
             <div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 font-cairo">
-                تقييمات وآراء العملاء المسجلة
+                {language === 'ar' ? 'تقييمات وآراء العملاء المسجلة' : 'Customer Reviews & Ratings'}
               </h2>
               <p className="text-xs text-slate-600 mt-1">
-                المراجعات الحقيقية من مشتري المنتج وعملاء المتجر.
+                {language === 'ar' ? 'المراجعات الحقيقية من مشتري المنتج وعملاء المتجر.' : 'Verified feedback from product buyers and store customers.'}
               </p>
               {settings.points_settings?.enabled !== false && (settings.points_settings?.review_bonus_points ?? 20) > 0 && (
                 <p className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
                   <Award className="w-3.5 h-3.5 text-amber-600" />
                   <span>
-                    اكسب +{settings.points_settings?.review_bonus_points ?? 20} نقطة مكافأة عند كتابة تقييمك وتعليقك
-                    {(settings.points_settings?.award_review_on_approval ?? true) ? ' ونشره من الإدارة' : ''}
+                    {language === 'ar'
+                      ? <>اكسب +{settings.points_settings?.review_bonus_points ?? 20} نقطة مكافأة عند كتابة تقييمك وتعليقك{(settings.points_settings?.award_review_on_approval ?? true) ? ' ونشره من الإدارة' : ''}</>
+                      : <>Earn +{settings.points_settings?.review_bonus_points ?? 20} bonus points when writing your review{(settings.points_settings?.award_review_on_approval ?? true) ? ' once approved' : ''}</>}
                   </span>
                 </p>
               )}
@@ -1910,7 +1932,7 @@ export const ProductDetails: React.FC = () => {
               className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs flex items-center gap-2 transition-all shadow-sm cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>اكتب تقييمك وتجربتك</span>
+              <span>{language === 'ar' ? 'اكتب تقييمك وتجربتك' : 'Write a review'}</span>
             </button>
           </div>
 
@@ -1931,7 +1953,7 @@ export const ProductDetails: React.FC = () => {
                     ))}
                   </div>
                   <span className="text-xs text-slate-600 font-outfit">
-                    {product.reviews_count} تقييم عالمي
+                    {language === 'ar' ? `${product.reviews_count} تقييم مسجل` : `${product.reviews_count} ratings`}
                   </span>
                 </div>
               </div>
@@ -1946,14 +1968,14 @@ export const ProductDetails: React.FC = () => {
                   { stars: 1, pct: enriched.rating_breakdown.one_star }
                 ].map(({ stars, pct }) => (
                   <div key={stars} className="flex items-center gap-3">
-                    <span className="w-12 text-slate-600 font-medium">{stars} نجوم</span>
+                    <span className="w-12 text-slate-600 font-medium">{language === 'ar' ? `${stars} نجوم` : `${stars} stars`}</span>
                     <div className="flex-1 h-3 rounded-full bg-slate-100 overflow-hidden relative">
                       <div
                         style={{ width: `${pct}%` }}
                         className="joe-rating-fill h-full bg-amber-400 rounded-full transition-all duration-500"
                       />
                     </div>
-                    <span className="w-9 text-slate-600 font-outfit text-left">{pct}%</span>
+                    <span className="w-9 text-slate-600 font-outfit text-end">{pct}%</span>
                   </div>
                 ))}
               </div>
@@ -1972,7 +1994,7 @@ export const ProductDetails: React.FC = () => {
                       : 'bg-slate-100 text-slate-600 hover:text-slate-900 border border-slate-200'
                   }`}
                 >
-                  جميع المراجعات ({allReviews.length})
+                  {language === 'ar' ? `جميع المراجعات (${allReviews.length})` : `All reviews (${allReviews.length})`}
                 </button>
                 <button
                   onClick={() => setReviewFilter('5')}
@@ -1982,7 +2004,7 @@ export const ProductDetails: React.FC = () => {
                       : 'bg-slate-100 text-slate-600 hover:text-slate-900 border border-slate-200'
                   }`}
                 >
-                  5 نجوم فقط
+                  {language === 'ar' ? '5 نجوم فقط' : '5 stars only'}
                 </button>
                 <button
                   onClick={() => setReviewFilter('4')}
@@ -1992,7 +2014,7 @@ export const ProductDetails: React.FC = () => {
                       : 'bg-slate-100 text-slate-600 hover:text-slate-900 border border-slate-200'
                   }`}
                 >
-                  4 نجوم فقط
+                  {language === 'ar' ? '4 نجوم فقط' : '4 stars only'}
                 </button>
               </div>
 
@@ -2011,7 +2033,7 @@ export const ProductDetails: React.FC = () => {
                           </div>
                           <div>
                             <strong className="text-slate-900 block font-bold">{rev.author}</strong>
-                            <span className="text-[11px] text-slate-600">{rev.location || 'مصر'}</span>
+                            <span className="text-[11px] text-slate-600">{rev.location ? (language !== 'ar' && rev.location === 'مصر' ? 'Egypt' : rev.location) : (language === 'ar' ? 'مصر' : 'Egypt')}</span>
                           </div>
                         </div>
 
@@ -2028,7 +2050,7 @@ export const ProductDetails: React.FC = () => {
                         {rev.verified_purchase && (
                           <span className="text-[11px] text-emerald-700 font-bold flex items-center gap-1">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>شراء موثق من جو ستور</span>
+                            <span>{language === 'ar' ? 'شراء موثق من JOE Store' : 'Verified Purchase'}</span>
                           </span>
                         )}
                       </div>
@@ -2048,9 +2070,9 @@ export const ProductDetails: React.FC = () => {
                               type="button"
                               onClick={() => setPreviewReviewImage(img)}
                               className="w-16 h-16 rounded-xl overflow-hidden border border-slate-200 hover:border-amber-500 transition-all p-0.5 bg-slate-50 cursor-pointer shadow-sm hover:scale-105"
-                              title="انقر لتكبير الصورة"
+                              title={language === 'ar' ? 'انقر لتكبير الصورة' : 'Click to enlarge image'}
                             >
-                              <img src={img} alt={`صورة التقييم ${idx + 1}`} className="w-full h-full object-cover rounded-lg" />
+                              <img src={img} alt={language === 'ar' ? `صورة التقييم ${idx + 1}` : `Review photo ${idx + 1}`} className="w-full h-full object-cover rounded-lg" />
                             </button>
                           ))}
                         </div>
@@ -2058,7 +2080,7 @@ export const ProductDetails: React.FC = () => {
 
                       {/* Helpful Button */}
                       <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
-                        <span>هل كانت هذه المراجعة مفيدة لك؟</span>
+                        <span>{language === 'ar' ? 'هل كانت هذه المراجعة مفيدة لك؟' : 'Was this review helpful to you?'}</span>
                         <button
                           onClick={() => handleHelpfulVote(rev.id, rev.helpful_count)}
                           className={`flex items-center gap-1.5 px-3 py-1 rounded-lg border transition-all ${
@@ -2068,7 +2090,7 @@ export const ProductDetails: React.FC = () => {
                           }`}
                         >
                           <ThumbsUp className="w-3.5 h-3.5" />
-                          <span>مفيد ({currentHelpful})</span>
+                          <span>{language === 'ar' ? `مفيد (${currentHelpful})` : `Helpful (${currentHelpful})`}</span>
                         </button>
                       </div>
                     </div>
@@ -2084,8 +2106,8 @@ export const ProductDetails: React.FC = () => {
                     onClick={() => setShowAllReviewsModal(true)}
                     className="w-full py-3 px-4 rounded-xl bg-white border border-slate-300 hover:border-amber-500 hover:bg-amber-50/50 text-slate-800 hover:text-amber-800 font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer"
                   >
-                    <span>قراءة المزيد من التقييمات (عرض كافة الـ {allReviews.length} تقييم)</span>
-                    <ChevronLeft className="w-4 h-4" />
+                    <span>{language === 'ar' ? `قراءة المزيد من التقييمات (عرض كافة الـ ${allReviews.length} تقييم)` : `Read more reviews (View all ${allReviews.length})`}</span>
+                    {isRTL ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                   </button>
                 </div>
               )}
@@ -2098,14 +2120,14 @@ export const ProductDetails: React.FC = () => {
               {language === 'ar' ? 'لا توجد مراجعات مسجلة لهذا المنتج بعد.' : 'No recorded reviews for this product yet.'}
             </h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              كن أول من يكتب تقييماً ويشارك تجربته حول أداء المنتج وجودته لمساعدة باقي المشترين.
+              {language === 'ar' ? 'كن أول من يكتب تقييماً ويشارك تجربته حول أداء المنتج وجودته لمساعدة باقي المشترين.' : 'Be the first to write a review and share your experience with the product quality and performance.'}
             </p>
             <button
               onClick={() => setShowReviewModal(true)}
               className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs inline-flex items-center gap-2 transition-all shadow-sm cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>أضف تقييمك الآن</span>
+              <span>{language === 'ar' ? 'أضف تقييمك الآن' : 'Add your review now'}</span>
             </button>
           </div>
         )}
@@ -2117,14 +2139,14 @@ export const ProductDetails: React.FC = () => {
         <div className="space-y-4 pt-6 border-t border-slate-200">
           <div className="flex items-center justify-between">
             <h2 className="text-lg sm:text-xl font-black text-slate-900 font-cairo">
-              منتجات متعلقة بهذه السلعة (Related Products)
+              {language === 'ar' ? 'منتجات متعلقة بهذه السلعة' : 'Related Products'}
             </h2>
             <button
               onClick={() => navigate('catalog')}
               className="text-xs text-amber-700 hover:underline flex items-center gap-1 font-bold"
             >
-              <span>مشاهدة الكل في الكتالوج</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              <span>{language === 'ar' ? 'مشاهدة الكل في الكتالوج' : 'View all in catalog'}</span>
+              {isRTL ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
             </button>
           </div>
 
@@ -2149,9 +2171,9 @@ export const ProductDetails: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-white/95 backdrop-blur-xl flex flex-col p-4 sm:p-6 animate-fadeIn">
           {/* Top bar */}
           <div className="flex items-center justify-between text-slate-900 pb-4 border-b border-slate-200">
-            <span className="text-sm font-bold truncate max-w-md">{product.name_ar}</span>
+            <span className="text-sm font-bold truncate max-w-md">{displayProductName}</span>
             <button
-              aria-label="إغلاق الصورة المكبرة" onClick={() => setLightboxOpen(false)}
+              aria-label={language === 'ar' ? 'إغلاق الصورة المكبرة' : 'Close enlarged image'} onClick={() => setLightboxOpen(false)}
               className="p-2 rounded-xl bg-slate-100 hover:bg-slate-100 text-slate-900"
             >
               <X className="w-5 h-5" />
@@ -2196,7 +2218,7 @@ export const ProductDetails: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedImage((prev) => (prev - 1 + galleryImages.length) % galleryImages.length)}
-                  aria-label="الصورة السابقة"
+                  aria-label={language === 'ar' ? 'الصورة السابقة' : 'Previous image'}
                   className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center z-10 transition-transform active:scale-90"
                 >
                   <ChevronLeft className="w-5 h-5" />
@@ -2204,7 +2226,7 @@ export const ProductDetails: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedImage((prev) => (prev + 1) % galleryImages.length)}
-                  aria-label="الصورة التالية"
+                  aria-label={language === 'ar' ? 'الصورة التالية' : 'Next image'}
                   className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center z-10 transition-transform active:scale-90"
                 >
                   <ChevronRight className="w-5 h-5" />
@@ -2239,7 +2261,7 @@ export const ProductDetails: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
           <div className="w-full max-w-md bg-white border border-slate-200 rounded-3xl p-6 space-y-4 shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="font-bold text-base text-slate-900">إضافة تقييم جديد للمنتج</h3>
+              <h3 className="font-bold text-base text-slate-900">{language === 'ar' ? 'إضافة تقييم جديد للمنتج' : 'Add a New Product Review'}</h3>
               <button onClick={() => setShowReviewModal(false)} className="text-slate-600 hover:text-slate-900">
                 <X className="w-5 h-5" />
               </button>
@@ -2249,23 +2271,23 @@ export const ProductDetails: React.FC = () => {
               {settings.points_settings?.enabled !== false && (settings.points_settings?.review_bonus_points ?? 20) > 0 && (
                 <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold flex items-center gap-2">
                   <Award className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>سجّل تقييمك واحصل على +{settings.points_settings?.review_bonus_points ?? 20} نقطة في رصيد مكافآتك!</span>
+                  <span>{language === 'ar' ? `سجّل تقييمك واحصل على +${settings.points_settings?.review_bonus_points ?? 20} نقطة في رصيد مكافآتك!` : `Submit your review and earn +${settings.points_settings?.review_bonus_points ?? 20} reward points!`}</span>
                 </div>
               )}
               <div>
-                <label className="block text-slate-700 font-bold mb-1">اسمك الكامل *:</label>
+                <label className="block text-slate-700 font-bold mb-1">{language === 'ar' ? 'اسمك الكامل *:' : 'Full Name *:'}</label>
                 <input
                   type="text"
                   required
                   value={newReviewAuthor}
                   onChange={(e) => setNewReviewAuthor(e.target.value)}
-                  placeholder="مثال: أحمد محمود"
+                  placeholder={language === 'ar' ? 'مثال: أحمد محمود' : 'e.g. Ahmed Mahmoud'}
                   className="w-full px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-900 focus:border-amber-400 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-700 font-bold mb-1">رقم الهاتف للتواصل (اختياري):</label>
+                <label className="block text-slate-700 font-bold mb-1">{language === 'ar' ? 'رقم الهاتف للتواصل (اختياري):' : 'Contact Phone (Optional):'}</label>
                 <input
                   type="tel"
                   value={newReviewPhone}
@@ -2276,7 +2298,7 @@ export const ProductDetails: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-slate-700 font-bold mb-1">تقييمك بالنجوم:</label>
+                <label className="block text-slate-700 font-bold mb-1">{language === 'ar' ? 'تقييمك بالنجوم:' : 'Your Star Rating:'}</label>
                 <div className="flex gap-2">
                   {[1, 2, 3, 4, 5].map(st => (
                     <button
@@ -2289,16 +2311,16 @@ export const ProductDetails: React.FC = () => {
                     </button>
                   ))}
                   <span className="text-xs font-bold text-slate-700 self-center ms-2">
-                    {newReviewRating} من 5 نجوم
+                    {language === 'ar' ? `${newReviewRating} من 5 نجوم` : `${newReviewRating} of 5 stars`}
                   </span>
                 </div>
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-slate-700 font-bold">تفاصيل تجربتك ورأيك بالمنتج *:</label>
+                  <label className="block text-slate-700 font-bold">{language === 'ar' ? 'تفاصيل تجربتك ورأيك بالمنتج *:' : 'Your Review Details *:'}</label>
                   <span className={`text-[10px] font-mono ${newReviewComment.length > 450 ? 'text-amber-700 font-bold' : 'text-slate-500'}`}>
-                    {newReviewComment.length} / 500 حرف
+                    {newReviewComment.length} / 500 {language === 'ar' ? 'حرف' : 'chars'}
                   </span>
                 </div>
                 <textarea
@@ -2307,7 +2329,7 @@ export const ProductDetails: React.FC = () => {
                   maxLength={500}
                   value={newReviewComment}
                   onChange={(e) => setNewReviewComment(e.target.value)}
-                  placeholder="اكتب رأيك بصراحة في جودة المنتج، البطارية، الشحن، وسرعة التوصيل..."
+                  placeholder={language === 'ar' ? 'اكتب رأيك بصراحة في جودة المنتج، البطارية، الشحن، وسرعة التوصيل...' : 'Share honest feedback on product quality, battery, charging, and delivery speed...'}
                   className="w-full px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-900 focus:border-amber-400 focus:outline-none"
                 />
               </div>
@@ -2315,17 +2337,17 @@ export const ProductDetails: React.FC = () => {
               {/* Upload up to 3 images */}
               <div>
                 <label className="block text-slate-700 font-bold mb-1.5">
-                  إرفاق صور للمنتج من جهازك (اختياري - حتى 3 صور):
+                  {language === 'ar' ? 'إرفاق صور للمنتج من جهازك (اختياري - حتى 3 صور):' : 'Attach product photos (Optional - up to 3):'}
                 </label>
                 <div className="flex items-center gap-2 flex-wrap">
                   {reviewImages.map((img, idx) => (
                     <div key={idx} className="relative w-16 h-16 rounded-xl border border-slate-300 overflow-hidden group shadow-xs">
-                      <img src={img} alt={`مرفق ${idx + 1}`} className="w-full h-full object-cover" />
+                      <img src={img} alt={language === 'ar' ? `مرفق ${idx + 1}` : `Attachment ${idx + 1}`} className="w-full h-full object-cover" />
                       <button
                         type="button"
                         onClick={() => setReviewImages(prev => prev.filter((_, i) => i !== idx))}
                         className="absolute top-1 right-1 w-5 h-5 bg-rose-600 text-white rounded-full flex items-center justify-center text-xs hover:bg-rose-700 shadow-md cursor-pointer"
-                        title="حذف الصورة"
+                        title={language === 'ar' ? 'حذف الصورة' : 'Remove image'}
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -2335,7 +2357,7 @@ export const ProductDetails: React.FC = () => {
                   {reviewImages.length < 3 && (
                     <label className="w-16 h-16 rounded-xl border-2 border-dashed border-slate-300 hover:border-amber-500 bg-slate-50 hover:bg-amber-50/50 flex flex-col items-center justify-center cursor-pointer transition-colors text-slate-500 hover:text-amber-700">
                       <Camera className="w-5 h-5 mb-0.5" />
-                      <span className="text-[10px] font-bold">إضافة صورة</span>
+                      <span className="text-[10px] font-bold">{language === 'ar' ? 'إضافة صورة' : 'Add photo'}</span>
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp"
@@ -2347,7 +2369,7 @@ export const ProductDetails: React.FC = () => {
                   )}
                 </div>
                 <p className="text-[10px] text-slate-500 mt-1">
-                  يمكنك رفع صور حية للمنتج مباشرة من الكاميرا أو ألبوم الصور على جهازك.
+                  {language === 'ar' ? 'يمكنك رفع صور حية للمنتج مباشرة من الكاميرا أو ألبوم الصور على جهازك.' : 'Upload live product photos directly from your camera or gallery.'}
                 </p>
               </div>
 
@@ -2357,14 +2379,14 @@ export const ProductDetails: React.FC = () => {
                   disabled={isSubmittingReview}
                   className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-slate-300 text-black font-extrabold transition-all shadow-sm cursor-pointer"
                 >
-                  {isSubmittingReview ? 'جاري النشر...' : 'نشر التقييم'}
+                  {isSubmittingReview ? (language === 'ar' ? 'جاري النشر...' : 'Submitting...') : (language === 'ar' ? 'نشر التقييم' : 'Submit Review')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowReviewModal(false)}
                   className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 hover:text-slate-900 cursor-pointer"
                 >
-                  إلغاء
+                  {language === 'ar' ? 'إلغاء' : 'Cancel'}
                 </button>
               </div>
             </form>
@@ -2380,10 +2402,10 @@ export const ProductDetails: React.FC = () => {
             <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <div>
                 <h3 className="font-black text-slate-900 text-base sm:text-lg">
-                  جميع تقييمات المشترين ({allReviews.length} تقييم)
+                  {language === 'ar' ? `جميع تقييمات المشترين (${allReviews.length} تقييم)` : `All Customer Reviews (${allReviews.length})`}
                 </h3>
                 <p className="text-xs text-slate-600 truncate max-w-md">
-                  {product.name_ar}
+                  {displayProductName}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -2395,7 +2417,7 @@ export const ProductDetails: React.FC = () => {
                   className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1 shadow-sm cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>أضف تقييمك</span>
+                  <span>{language === 'ar' ? 'أضف تقييمك' : 'Write a review'}</span>
                 </button>
                 <button
                   onClick={() => setShowAllReviewsModal(false)}
@@ -2420,7 +2442,7 @@ export const ProductDetails: React.FC = () => {
                         <Star key={i} className="w-4 h-4 fill-amber-400 text-amber-500" />
                       ))}
                     </div>
-                    <span className="text-xs text-slate-600">{allReviews.length} تقييم مسجل</span>
+                    <span className="text-xs text-slate-600">{language === 'ar' ? `${allReviews.length} تقييم مسجل` : `${allReviews.length} recorded reviews`}</span>
                   </div>
                 </div>
 
@@ -2433,7 +2455,7 @@ export const ProductDetails: React.FC = () => {
                         : 'bg-white text-slate-600 border border-slate-200'
                     }`}
                   >
-                    الكل ({allReviews.length})
+                    {language === 'ar' ? `الكل (${allReviews.length})` : `All (${allReviews.length})`}
                   </button>
                   <button
                     onClick={() => setReviewFilter('5')}
@@ -2443,7 +2465,7 @@ export const ProductDetails: React.FC = () => {
                         : 'bg-white text-slate-600 border border-slate-200'
                     }`}
                   >
-                    5 نجوم
+                    {language === 'ar' ? '5 نجوم' : '5 stars'}
                   </button>
                   <button
                     onClick={() => setReviewFilter('4')}
@@ -2453,7 +2475,7 @@ export const ProductDetails: React.FC = () => {
                         : 'bg-white text-slate-600 border border-slate-200'
                     }`}
                   >
-                    4 نجوم
+                    {language === 'ar' ? '4 نجوم' : '4 stars'}
                   </button>
                 </div>
               </div>
@@ -2469,7 +2491,7 @@ export const ProductDetails: React.FC = () => {
                         </div>
                         <div>
                           <strong className="text-slate-900 block font-bold">{rev.author}</strong>
-                          <span className="text-[11px] text-slate-500">{rev.location || 'مصر'}</span>
+                          <span className="text-[11px] text-slate-500">{rev.location ? (language !== 'ar' && rev.location === 'مصر' ? 'Egypt' : rev.location) : (language === 'ar' ? 'مصر' : 'Egypt')}</span>
                         </div>
                       </div>
                       <span className="text-[11px] text-slate-500 font-outfit">{rev.date}</span>
@@ -2484,7 +2506,7 @@ export const ProductDetails: React.FC = () => {
                       {rev.verified_purchase && (
                         <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" />
-                          <span>شراء موثق</span>
+                          <span>{language === 'ar' ? 'شراء موثق' : 'Verified Purchase'}</span>
                         </span>
                       )}
                     </div>
@@ -2501,7 +2523,7 @@ export const ProductDetails: React.FC = () => {
                             onClick={() => setPreviewReviewImage(img)}
                             className="w-16 h-16 rounded-xl overflow-hidden border border-slate-200 hover:border-amber-500 transition-all p-0.5 bg-slate-50 cursor-pointer shadow-sm hover:scale-105"
                           >
-                            <img src={img} alt={`مرفق ${idx + 1}`} className="w-full h-full object-cover rounded-lg" />
+                            <img src={img} alt={language === 'ar' ? `مرفق ${idx + 1}` : `Attachment ${idx + 1}`} className="w-full h-full object-cover rounded-lg" />
                           </button>
                         ))}
                       </div>
@@ -2517,7 +2539,7 @@ export const ProductDetails: React.FC = () => {
                 onClick={() => setShowAllReviewsModal(false)}
                 className="px-5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs cursor-pointer"
               >
-                إغلاق
+                {language === 'ar' ? 'إغلاق' : 'Close'}
               </button>
             </div>
           </div>
@@ -2539,7 +2561,7 @@ export const ProductDetails: React.FC = () => {
             </button>
             <img
               src={previewReviewImage}
-              alt="صورة التقييم مكبرة"
+              alt={language === 'ar' ? 'صورة التقييم مكبرة' : 'Enlarged review photo'}
               className="max-h-[80vh] max-w-full rounded-2xl object-contain shadow-2xl border border-white/20"
             />
           </div>
@@ -2550,7 +2572,7 @@ export const ProductDetails: React.FC = () => {
       {reviewSubmittedToast && (
         <div className="fixed bottom-6 right-6 z-50 p-4 rounded-2xl bg-white border-2 border-emerald-500 text-emerald-800 text-xs font-bold shadow-2xl flex items-center gap-2 animate-fadeIn">
           <CheckCircle className="w-5 h-5 text-emerald-600" />
-          <span>تم تسجيل تقييمك ومشاركته بنجاح! شكراً لرأيك الصادق.</span>
+          <span>{language === 'ar' ? 'تم تسجيل تقييمك ومشاركته بنجاح! شكراً لرأيك الصادق.' : 'Your review has been submitted! Thank you for your honest feedback.'}</span>
         </div>
       )}
     </div>
