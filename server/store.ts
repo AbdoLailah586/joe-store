@@ -1911,7 +1911,26 @@ async recordDeliveryRefusal(
         VALUES (${`refusal-${Date.now()}`}, ${orderId}, ${rows[0].customer_phone}, ${reason}, ${courierName || null}, ${actor?.id || null});
       `;
       await logAudit({ actorId: actor?.id, actorName: actor?.name, action: 'DELIVERY_REFUSED', entity: 'order', entityId: orderId, reason });
-      await cancelStoredOrder(sql, orderId, `رفض استلام: ${reason}`, 'admin');
+      const ordRows = await sql`SELECT id, order_number, items FROM orders WHERE id = ${orderId} OR order_number = ${orderId} LIMIT 1`;
+      const ordRow = ordRows[0];
+      const cancelledOk = await cancelStoredOrder(sql, orderId, `رفض استلام: ${reason}`, 'admin');
+      if (cancelledOk && ordRow) {
+        const { notifySahlErp } = await import('./erpSync.js');
+        const { enqueueBackgroundJob } = await import('./jobs.js');
+        const itemsList = (Array.isArray(ordRow.items) ? ordRow.items : []).map((it: any) => ({
+          productId: it?.product?.id || it?.product_id || '',
+          quantity: Number(it?.quantity || 0),
+          price: Number(it?.product?.price || it?.price || 0),
+        })).filter((it: any) => it.productId && it.quantity > 0);
+        if (itemsList.length > 0) {
+          await notifySahlErp(sql, {
+            event: 'order_cancelled',
+            orderId: ordRow.id,
+            orderNumber: ordRow.order_number || orderId,
+            items: itemsList,
+          }, { enqueueJob: enqueueBackgroundJob }).catch(() => {});
+        }
+      }
       return { success: true };
     } catch (err: any) {
       console.error('❌ neonDb.recordDeliveryRefusal error:', err);

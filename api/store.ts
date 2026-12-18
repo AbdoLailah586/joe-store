@@ -56,6 +56,10 @@ import {
   getPrintPushClientConfig,
   notifyPrintQueueChanged
 } from '../server/printPush.js';
+import {
+  notifySahlErp,
+  mapDbProductToErpSync
+} from '../server/erpSync.js';
 
 const fail = (status: number, message: string, code?: string) => Object.assign(new Error(message), {status, code});
 const forbidden = () => fail(403,'هذا الإجراء غير متاح ضمن صلاحيات حسابك.');
@@ -1146,12 +1150,24 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       const rows=await sql`SELECT customer_email,status FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`;
       if(!rows[0]||rows[0].customer_email?.toLowerCase()!==user.email.toLowerCase()||!['pending','confirmed'].includes(rows[0].status)) throw forbidden();
     }
-    const ordLookup = await sql`SELECT order_number FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`.catch(() => []);
-    const ordRef = ordLookup?.[0]?.order_number || String(args[0] || '');
+    const ordLookup = await sql`SELECT id, order_number, items FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`.catch(() => []);
+    const ordRow = ordLookup?.[0];
+    const ordRef = ordRow?.order_number || String(args[0] || '');
     const cancelledOk = await cancelStoredOrder(sql,args[0],String(args[1]||'').slice(0,1000),canAccessSection(user,'orders')?'admin':'customer_whatsapp');
     if (cancelledOk) {
       const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
       await reverseOrderPoints(sql, ordRef, rawSettings).catch(() => {});
+      const erpSync = deps?.notifySahlErp || (!deps ? (p: any) => notifySahlErp(sql, p, { enqueueJob: enqueueBackgroundJob }) : null);
+      if (erpSync && ordRow) {
+        const itemsList = (Array.isArray(ordRow.items) ? ordRow.items : []).map((it: any) => ({
+          productId: it?.product?.id || it?.product_id || '',
+          quantity: Number(it?.quantity || 0),
+          price: Number(it?.product?.price || it?.price || 0),
+        })).filter((it: any) => it.productId && it.quantity > 0);
+        if (itemsList.length > 0) {
+          await erpSync({ event: 'order_cancelled', orderId: ordRow.id, orderNumber: ordRef, items: itemsList }).catch(() => {});
+        }
+      }
     }
     return cancelledOk;
   }
@@ -1160,12 +1176,24 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     if(changes.order_status&&!statuses.includes(changes.order_status)) throw fail(400,'حالة الطلب غير صالحة.');
     if(changes.payment_status&&!['unpaid','paid','verified'].includes(changes.payment_status)) throw fail(400,'حالة الدفع غير صالحة.');
     if(changes.order_status==='cancelled') {
-      const ordLookup = await sql`SELECT order_number FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`.catch(() => []);
-      const ordRef = ordLookup?.[0]?.order_number || String(args[0] || '');
+      const ordLookup = await sql`SELECT id, order_number, items FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`.catch(() => []);
+      const ordRow = ordLookup?.[0];
+      const ordRef = ordRow?.order_number || String(args[0] || '');
       const cancelledOk = await cancelStoredOrder(sql,args[0],'إلغاء من لوحة الإدارة','admin');
       if (cancelledOk) {
         const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
         await reverseOrderPoints(sql, ordRef, rawSettings).catch(() => {});
+        const erpSync = deps?.notifySahlErp || (!deps ? (p: any) => notifySahlErp(sql, p, { enqueueJob: enqueueBackgroundJob }) : null);
+        if (erpSync && ordRow) {
+          const itemsList = (Array.isArray(ordRow.items) ? ordRow.items : []).map((it: any) => ({
+            productId: it?.product?.id || it?.product_id || '',
+            quantity: Number(it?.quantity || 0),
+            price: Number(it?.product?.price || it?.price || 0),
+          })).filter((it: any) => it.productId && it.quantity > 0);
+          if (itemsList.length > 0) {
+            await erpSync({ event: 'order_cancelled', orderId: ordRow.id, orderNumber: ordRef, items: itemsList }).catch(() => {});
+          }
+        }
       }
       return cancelledOk;
     }
@@ -1537,6 +1565,22 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           orderNumber: safeOrderNumber
         });
       }
+      const erpSyncGw = deps?.notifySahlErp || (!deps ? (p: any) => notifySahlErp(sql, p, { enqueueJob: enqueueBackgroundJob }) : null);
+      if (erpSyncGw) {
+        await erpSyncGw({
+          event: 'order_created',
+          orderId: safeOrderId,
+          orderNumber: safeOrderNumber,
+          createdAt: new Date().toISOString(),
+          customerName: fullOrder.customer_name,
+          customerPhone: fullOrder.customer_phone,
+          items: authoritativeItems.map((it: any) => ({
+            productId: it?.product?.id || it?.product_id || '',
+            quantity: Number(it?.quantity || 0),
+            price: Number(it?.product?.price || 0),
+          })),
+        }).catch(() => {});
+      }
       return {
         success: true,
         id: safeOrderId,
@@ -1640,6 +1684,22 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         event: 'new_order',
         orderId: safeOrderId,
         orderNumber: safeOrderNumber
+      }).catch(() => {});
+    }
+    const erpSync = deps?.notifySahlErp || (!deps ? (p: any) => notifySahlErp(sql, p, { enqueueJob: enqueueBackgroundJob }) : null);
+    if (erpSync) {
+      await erpSync({
+        event: 'order_created',
+        orderId: safeOrderId,
+        orderNumber: safeOrderNumber,
+        createdAt: new Date().toISOString(),
+        customerName: fullOrder.customer_name,
+        customerPhone: fullOrder.customer_phone,
+        items: authoritativeItems.map((it: any) => ({
+          productId: it?.product?.id || it?.product_id || '',
+          quantity: Number(it?.quantity || 0),
+          price: Number(it?.product?.price || 0),
+        })),
       }).catch(() => {});
     }
     return {
@@ -1856,6 +1916,37 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         orderId: typeof args[0] === 'string' ? args[0] : undefined,
         orderNumber: result?.order_number
       }).catch(() => {});
+    }
+    const erpProductSync = deps?.notifySahlErp || (!deps ? (p: any) => notifySahlErp(sql, p, { enqueueJob: enqueueBackgroundJob }) : null);
+    if (
+      erpProductSync &&
+      ['toggleProductVisibility', 'updateProduct', 'bulkUpdateProducts', 'bulkInsertProducts'].includes(method) &&
+      result &&
+      result !== false &&
+      result.success !== false
+    ) {
+      try {
+        const touchedIds =
+          method === 'bulkUpdateProducts' && Array.isArray(args[0])
+            ? args[0].map((x: any) => String(x)).filter(Boolean)
+            : method === 'bulkInsertProducts' && Array.isArray(args[0])
+              ? args[0].map((p: any) => String(p?.id || '')).filter(Boolean)
+              : typeof args[0] === 'string' && args[0]
+                ? [args[0]]
+                : [];
+        if (touchedIds.length > 0 && sql?.query) {
+          const syncedRows = await sql.query(
+            `SELECT id, name_ar, name_en, category, brand, price, cost_price, stock_quantity, is_active, images, specs FROM products WHERE id = ANY($1)`,
+            [touchedIds]
+          );
+          const mapped = (Array.isArray(syncedRows) ? syncedRows : [])
+            .map((r: any) => mapDbProductToErpSync(r))
+            .filter(Boolean);
+          if (mapped.length > 0) {
+            await erpProductSync({ event: 'products_sync', products: mapped }).catch(() => {});
+          }
+        }
+      } catch {}
     }
     return result;
   }

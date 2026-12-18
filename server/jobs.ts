@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { dispatchWhatsAppViaCrm } from './whatsappCrm.js';
 import { recordOperationalAlert } from './monitoring.js';
 import { sendTransactionalEmail } from '../lib/mailer.js';
+import { sendErpWebhookDirect } from './erpSync.js';
 
-export type BackgroundJobType = 'whatsapp_dispatch' | 'email_dispatch';
+export type BackgroundJobType = 'whatsapp_dispatch' | 'email_dispatch' | 'erp_sync_webhook';
 
 let jobsTableReady = false;
 
@@ -92,6 +93,9 @@ export async function processPendingBackgroundJobs(
       } else if (job.job_type === 'email_dispatch') {
         const res = await sendTransactionalEmail(payload);
         if (!res.success) throw new Error(res.error || 'Email dispatch failed');
+      } else if (job.job_type === 'erp_sync_webhook') {
+        const res = await sendErpWebhookDirect(payload);
+        if (!res.ok && !res.skipped) throw new Error(res.error || 'ERP webhook sync failed');
       }
       await sql`
         UPDATE background_jobs
