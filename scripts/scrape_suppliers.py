@@ -52,7 +52,7 @@ KNOWN_BRANDS = [
 
 def make_id(site: str, key: str) -> str:
     slug = re.sub(r"[^a-z0-9-]+", "-", key.lower()).strip("-")
-    h = hashlib.sha1(key.encode("utf-8")).hexdigest()[:10]
+    h = hashlib.sha256(key.encode("utf-8")).hexdigest()[:10]
     if len(slug) > 70:
         slug = slug[:70].strip("-")
     return f"scr-{site}-{slug}-{h}" if slug else f"scr-{site}-{h}"

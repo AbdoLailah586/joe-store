@@ -57,7 +57,7 @@ items = [
     # Bei Qi / iQibla Smart Ring
     {
         'id': 'prod-tasbih-beiqi-s7pro-smartring',
-        'url': 'http://iqibla.com/cdn/shop/files/J01Tblack.png?v=1766479907&width=2048',
+        'url': 'https://iqibla.com/cdn/shop/files/J01Tblack.png?v=1766479907&width=2048',
         'filename': 'tasbih-beiqi-s7pro-studio.png'
     },
     # Smart World Tag
@@ -163,6 +163,8 @@ for it in items:
     outpath = os.path.join(dst_dir, fname)
     
     try:
+        if not url.startswith('https://'):
+            raise ValueError(f"Refusing non-HTTPS URL: {url}")
         r = requests.get(url, headers=headers, timeout=15)
         if r.status_code == 200 and len(r.content) > 1000:
             im = Image.open(io.BytesIO(r.content))

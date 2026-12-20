@@ -582,7 +582,7 @@ export const SahlSyncStudio: React.FC = () => {
                                         <textarea rows={2} value={val} onChange={(e) => setVal(e.target.value)} className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white" />
                                         <div className="flex flex-wrap gap-1 mt-1">
                                           {DYNAMIC_VARS.map((v) => (
-                                            <button key={v} type="button" dir="ltr" onClick={() => setVal(`${val || ''} ${v}`.trim())} className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700">
+                                            <button key={v} type="button" dir="ltr" onClick={() => setVal([String(val || '').trim(), v].filter(Boolean).join(' '))} className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700">
                                               {v}
                                             </button>
                                           ))}

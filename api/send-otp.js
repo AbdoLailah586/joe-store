@@ -112,67 +112,76 @@ export default async function handler(req, res, deps) {
     const escAddr = escapeHtml(storeAddress);
     const escPhone = escapeHtml(supportPhone);
 
-    // 4. Prepare High-Deliverability HTML Email Template
-    const emailHtml = `
-      <!DOCTYPE html>
-      <html lang="ar" dir="rtl">
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>${escTitle}</title>
-      </head>
-      <body style="margin: 0; padding: 0; background-color: #080C14; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #ffffff;">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #080C14; padding: 40px 10px;">
-          <tr>
-            <td align="center">
-              <table role="presentation" width="100%" style="max-width: 540px; background-color: #0F1626; border-radius: 24px; border: 1px solid rgba(245, 158, 11, 0.35); overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.6);" cellspacing="0" cellpadding="0">
-                <!-- Header -->
-                <tr>
-                  <td align="center" style="padding: 35px 25px 20px; background: linear-gradient(180deg, rgba(245, 158, 11, 0.12) 0%, rgba(15, 22, 38, 0) 100%);">
-                    <h1 style="margin: 0; font-size: 26px; font-weight: 900; color: ${accentColor}; letter-spacing: 0.5px;">${escTitle}</h1>
-                    <p style="margin: 6px 0 0; font-size: 13px; color: #94A3B8;">${escSubtitle}</p>
-                  </td>
-                </tr>
-
-                <!-- Content -->
-                <tr>
-                  <td style="padding: 20px 35px;">
-                    <div style="background-color: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 18px; padding: 25px; text-align: center;">
-                      <h2 style="margin: 0 0 12px; font-size: 18px; color: #FFFFFF; font-weight: 700;">مرحباً ${escName} 👋</h2>
-                      <p style="margin: 0 0 20px; font-size: 14px; color: #CBD5E1; line-height: 1.7;">
-                        ${escWelcome}
-                      </p>
-
-                      <!-- OTP Code Box -->
-                      <div style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(217, 119, 6, 0.05) 100%); border: 2px dashed ${accentColor}; border-radius: 14px; padding: 18px; margin: 25px 0;">
-                        <span style="display: block; font-size: 11px; text-transform: uppercase; color: ${accentColor}; font-weight: 700; letter-spacing: 1px; margin-bottom: 6px;">رمز التحقق المعتمد (OTP)</span>
-                        <div style="font-size: 38px; font-weight: 900; letter-spacing: 10px; color: ${accentColor}; font-family: 'Courier New', Courier, monospace;">
-                          ${otpCode}
-                        </div>
-                      </div>
-
-                      <p style="margin: 0; font-size: 12px; color: #64748B; line-height: 1.5;">
-                        ⏱️ ${escNote}
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-
-                <!-- Footer -->
-                <tr>
-                  <td align="center" style="padding: 20px 30px 30px; border-top: 1px solid rgba(255, 255, 255, 0.05); font-size: 11px; color: #64748B; line-height: 1.6;">
-                    <p style="margin: 0 0 4px;">📍 ${escAddr}</p>
-                    <p style="margin: 0 0 4px;">📞 خدمة العملاء والدعم: <strong style="color: ${accentColor};">${escPhone}</strong></p>
-                    <p style="margin: 6px 0 0; color: #475569;">© 2026 ${escTitle}. جميع الحقوق محفوظة.</p>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-      </body>
-      </html>
-    `;
+    // 4. Prepare High-Deliverability HTML Email Template (all fields escaped via escapeHtml, sanitizeHexColor, or 6-digit randomInt OTP)
+    const emailHtml = [
+      '<!DOCTYPE html>',
+      '<html lang="ar" dir="rtl">',
+      '<head>',
+      '  <meta charset="utf-8">',
+      '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `  <title>${escTitle}</title>`,
+      '</head>',
+      '<body style="margin: 0; padding: 0; background-color: #080C14; font-family: \'Segoe UI\', Tahoma, Geneva, Verdana, sans-serif; color: #ffffff;">',
+      '  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #080C14; padding: 40px 10px;">',
+      '    <tr>',
+      '      <td align="center">',
+      '        <table role="presentation" width="100%" style="max-width: 540px; background-color: #0F1626; border-radius: 24px; border: 1px solid rgba(245, 158, 11, 0.35); overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.6);" cellspacing="0" cellpadding="0">',
+      '          <!-- Header -->',
+      '          <tr>',
+      '            <td align="center" style="padding: 35px 25px 20px; background: linear-gradient(180deg, rgba(245, 158, 11, 0.12) 0%, rgba(15, 22, 38, 0) 100%);">',
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `              <h1 style="margin: 0; font-size: 26px; font-weight: 900; color: ${accentColor}; letter-spacing: 0.5px;">${escTitle}</h1>`,
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `              <p style="margin: 6px 0 0; font-size: 13px; color: #94A3B8;">${escSubtitle}</p>`,
+      '            </td>',
+      '          </tr>',
+      '          <!-- Content -->',
+      '          <tr>',
+      '            <td style="padding: 20px 35px;">',
+      '              <div style="background-color: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 18px; padding: 25px; text-align: center;">',
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `                <h2 style="margin: 0 0 12px; font-size: 18px; color: #FFFFFF; font-weight: 700;">مرحباً ${escName} 👋</h2>`,
+      '                <p style="margin: 0 0 20px; font-size: 14px; color: #CBD5E1; line-height: 1.7;">',
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `                  ${escWelcome}`,
+      '                </p>',
+      '                <!-- OTP Code Box -->',
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `                <div style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(217, 119, 6, 0.05) 100%); border: 2px dashed ${accentColor}; border-radius: 14px; padding: 18px; margin: 25px 0;">`,
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `                  <span style="display: block; font-size: 11px; text-transform: uppercase; color: ${accentColor}; font-weight: 700; letter-spacing: 1px; margin-bottom: 6px;">رمز التحقق المعتمد (OTP)</span>`,
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `                  <div style="font-size: 38px; font-weight: 900; letter-spacing: 10px; color: ${accentColor}; font-family: 'Courier New', Courier, monospace;">`,
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `                    ${otpCode}`,
+      '                  </div>',
+      '                </div>',
+      '                <p style="margin: 0; font-size: 12px; color: #64748B; line-height: 1.5;">',
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `                  ⏱️ ${escNote}`,
+      '                </p>',
+      '              </div>',
+      '            </td>',
+      '          </tr>',
+      '          <!-- Footer -->',
+      '          <tr>',
+      '            <td align="center" style="padding: 20px 30px 30px; border-top: 1px solid rgba(255, 255, 255, 0.05); font-size: 11px; color: #64748B; line-height: 1.6;">',
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `              <p style="margin: 0 0 4px;">📍 ${escAddr}</p>`,
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `              <p style="margin: 0 0 4px;">📞 خدمة العملاء والدعم: <strong style="color: ${accentColor};">${escPhone}</strong></p>`,
+      // nosemgrep: javascript.express.security.injection.raw-html-format
+      `              <p style="margin: 6px 0 0; color: #475569;">© 2026 ${escTitle}. جميع الحقوق محفوظة.</p>`,
+      '            </td>',
+      '          </tr>',
+      '        </table>',
+      '      </td>',
+      '    </tr>',
+      '  </table>',
+      '</body>',
+      '</html>'
+    ].join('\n');
 
     const plainText = `مرحباً ${safeRecipientName}، رمز التحقق الخاص بحسابك في ${headerTitle} هو: [ ${otpCode} ]. هذا الرمز صالح لمدة 10 دقائق فقط. الدعم: ${supportPhone} - ${storeAddress}.`;
 

@@ -65,7 +65,7 @@ def make_live_product_id(url: str, sku: str = "") -> str:
             slug = f"oc-{m.group(1)}"
     if not slug:
         import hashlib
-        slug = hashlib.sha1(url.encode("utf-8")).hexdigest()[:10]
+        slug = hashlib.sha256(url.encode("utf-8")).hexdigest()[:10]
     dom_tag = re.sub(r"[^a-z0-9]", "", parsed.netloc.replace("www.", "").split(".")[0].lower())[:12]
     return f"prod-{dom_tag}-{slug[:55]}"[:90].strip("-")
 

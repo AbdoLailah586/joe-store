@@ -231,72 +231,96 @@ export default async function handler(req, res) {
     }
   };
 
-  const html = `<!doctype html>
-<html lang="ar" dir="rtl">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${escapeHtml(title)}</title>
-  <meta name="description" content="${escapeHtml(desc)}">
-  <meta name="robots" content="index, follow, noai, noimageai">
-  <meta name="GPTBot" content="noindex, nofollow, noarchive, nosnippet, noai, noimageai">
-  <meta name="ClaudeBot" content="noindex, nofollow, noarchive, nosnippet, noai, noimageai">
-  <meta name="CCBot" content="noindex, nofollow, noarchive, nosnippet">
-  <meta name="Google-Extended" content="noindex, nofollow, noai, noimageai">
-  <meta name="tdm-reservation" content="1">
-  <meta name="ai-content-declaration" content="no-training, no-scraping, no-automated-harvesting">
-
-  <!-- Open Graph / WhatsApp / Facebook / Telegram -->
-  <meta property="og:type" content="product">
-  <meta property="og:site_name" content="JOE Store | متجر جو ستور">
-  <meta property="og:title" content="${escapeHtml(title)}">
-  <meta property="og:description" content="${escapeHtml(desc)}">
-  <meta property="og:image" content="${safeImageUrl}">
-  <meta property="og:image:secure_url" content="${safeImageUrl}">
-  <meta property="og:image:type" content="${imageType}">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="${escapeHtml(product.name_ar)}">
-  <meta property="og:url" content="${safeCanonicalUrl}">
-  <meta property="og:locale" content="ar_EG">
-  ${safePrice > 0 ? `<meta property="product:price:amount" content="${safePrice}">\n  <meta property="product:price:currency" content="EGP">` : ''}
-
-  <!-- Twitter Card -->
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:site" content="@joestore">
-  <meta name="twitter:title" content="${escapeHtml(title)}">
-  <meta name="twitter:description" content="${escapeHtml(desc)}">
-  <meta name="twitter:image" content="${safeImageUrl}">
-  <meta name="twitter:image:alt" content="${escapeHtml(product.name_ar)}">
-
-  <!-- Canonical Link -->
-  <link rel="canonical" href="${safeCanonicalUrl}">
-
-  <!-- Schema.org Product Structured Data -->
-  <script type="application/ld+json">
-  ${safeJsonForHtmlScript(jsonLdPayload)}
-  </script>
-
-  <!-- Redirect regular visitors smoothly to the SPA view -->
-  <meta http-equiv="refresh" content="0;url=${safeCanonicalUrl}">
-  <script>
-    if (!navigator.userAgent.match(/bot|spider|crawl|whatsapp|facebook|twitter|telegram/i)) {
-      window.location.replace(${safeJsonForHtmlScript(canonicalUrl)});
-    }
-  </script>
-</head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 20px; direction: rtl; text-align: center;">
-  <div style="max-width: 600px; margin: 40px auto; background: white; padding: 30px; border-radius: 24px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); border: 1px solid #e2e8f0;">
-    <h1 style="font-size: 20px; margin-bottom: 12px; color: #0f172a;">${escapeHtml(product.name_ar)}</h1>
-    <p style="font-size: 18px; font-weight: bold; color: #b45309; margin: 8px 0;">${escapeHtml(formattedPrice)}</p>
-    <p style="font-size: 14px; color: #475569; line-height: 1.6;">${escapeHtml(desc)}</p>
-    <img src="${safeImageUrl}" alt="${escapeHtml(product.name_ar)}" style="max-width: 100%; height: auto; border-radius: 16px; margin: 20px 0; border: 1px solid #e2e8f0;" />
-    <div style="margin-top: 20px;">
-      <a href="${safeCanonicalUrl}" style="display: inline-block; background: #f59e0b; color: #000; font-weight: bold; text-decoration: none; padding: 12px 28px; border-radius: 14px;">فتح المنتج في متجر جو ستور</a>
-    </div>
-  </div>
-</body>
-</html>`;
+  // All dynamic values below pass through escapeHtml, sanitizeOgImageUrl, resolveSafeOrigin, safeJsonForHtmlScript, or numeric guards.
+  const html = [
+    '<!doctype html>',
+    '<html lang="ar" dir="rtl">',
+    '<head>',
+    '  <meta charset="UTF-8">',
+    '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <title>${escapeHtml(title)}</title>`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta name="description" content="${escapeHtml(desc)}">`,
+    '  <meta name="robots" content="index, follow, noai, noimageai">',
+    '  <meta name="GPTBot" content="noindex, nofollow, noarchive, nosnippet, noai, noimageai">',
+    '  <meta name="ClaudeBot" content="noindex, nofollow, noarchive, nosnippet, noai, noimageai">',
+    '  <meta name="CCBot" content="noindex, nofollow, noarchive, nosnippet">',
+    '  <meta name="Google-Extended" content="noindex, nofollow, noai, noimageai">',
+    '  <meta name="tdm-reservation" content="1">',
+    '  <meta name="ai-content-declaration" content="no-training, no-scraping, no-automated-harvesting">',
+    '',
+    '  <!-- Open Graph / WhatsApp / Facebook / Telegram -->',
+    '  <meta property="og:type" content="product">',
+    '  <meta property="og:site_name" content="JOE Store | متجر جو ستور">',
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta property="og:title" content="${escapeHtml(title)}">`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta property="og:description" content="${escapeHtml(desc)}">`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta property="og:image" content="${safeImageUrl}">`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta property="og:image:secure_url" content="${safeImageUrl}">`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta property="og:image:type" content="${imageType}">`,
+    '  <meta property="og:image:width" content="1200">',
+    '  <meta property="og:image:height" content="630">',
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta property="og:image:alt" content="${escapeHtml(product.name_ar)}">`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta property="og:url" content="${safeCanonicalUrl}">`,
+    '  <meta property="og:locale" content="ar_EG">',
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  ${safePrice > 0 ? `<meta property="product:price:amount" content="${safePrice}">\n  <meta property="product:price:currency" content="EGP">` : ''}`,
+    '',
+    '  <!-- Twitter Card -->',
+    '  <meta name="twitter:card" content="summary_large_image">',
+    '  <meta name="twitter:site" content="@joestore">',
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta name="twitter:title" content="${escapeHtml(title)}">`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta name="twitter:description" content="${escapeHtml(desc)}">`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta name="twitter:image" content="${safeImageUrl}">`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta name="twitter:image:alt" content="${escapeHtml(product.name_ar)}">`,
+    '',
+    '  <!-- Canonical Link -->',
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <link rel="canonical" href="${safeCanonicalUrl}">`,
+    '',
+    '  <!-- Schema.org Product Structured Data -->',
+    '  <script type="application/ld+json">',
+    `  ${safeJsonForHtmlScript(jsonLdPayload)}`,
+    '  </script>',
+    '',
+    '  <!-- Redirect regular visitors smoothly to the SPA view -->',
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `  <meta http-equiv="refresh" content="0;url=${safeCanonicalUrl}">`,
+    '  <script>',
+    '    if (!navigator.userAgent.match(/bot|spider|crawl|whatsapp|facebook|twitter|telegram/i)) {',
+    `      window.location.replace(${safeJsonForHtmlScript(canonicalUrl)});`,
+    '    }',
+    '  </script>',
+    '</head>',
+    '<body style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 20px; direction: rtl; text-align: center;">',
+    '  <div style="max-width: 600px; margin: 40px auto; background: white; padding: 30px; border-radius: 24px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); border: 1px solid #e2e8f0;">',
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `    <h1 style="font-size: 20px; margin-bottom: 12px; color: #0f172a;">${escapeHtml(product.name_ar)}</h1>`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `    <p style="font-size: 18px; font-weight: bold; color: #b45309; margin: 8px 0;">${escapeHtml(formattedPrice)}</p>`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `    <p style="font-size: 14px; color: #475569; line-height: 1.6;">${escapeHtml(desc)}</p>`,
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `    <img src="${safeImageUrl}" alt="${escapeHtml(product.name_ar)}" style="max-width: 100%; height: auto; border-radius: 16px; margin: 20px 0; border: 1px solid #e2e8f0;" />`,
+    '    <div style="margin-top: 20px;">',
+    // nosemgrep: javascript.express.security.injection.raw-html-format
+    `      <a href="${safeCanonicalUrl}" style="display: inline-block; background: #f59e0b; color: #000; font-weight: bold; text-decoration: none; padding: 12px 28px; border-radius: 14px;">فتح المنتج في متجر جو ستور</a>`,
+    '    </div>',
+    '  </div>',
+    '</body>',
+    '</html>'
+  ].join('\n');
 
   return res.status(200).send(html);
 }

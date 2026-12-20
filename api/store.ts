@@ -74,6 +74,19 @@ import {
 
 const fail = (status: number, message: string, code?: string) => Object.assign(new Error(message), {status, code});
 const forbidden = () => fail(403,'هذا الإجراء غير متاح ضمن صلاحيات حسابك.');
+const couponTableReadySet = new WeakSet<object>();
+const makePresetSvgAvatar = (bg1: string, bg2: string, accent: string, label: string) =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="120" height="120" rx="60" fill="url(#g)"/><circle cx="60" cy="45" r="20" fill="${accent}" opacity="0.92"/><path d="M26 106c5-20 19-30 34-30s29 10 34 30" fill="${accent}" opacity="0.92"/><text x="60" y="51" font-family="sans-serif" font-size="14" font-weight="bold" fill="${bg1}" text-anchor="middle">${label}</text></svg>`
+  )}`;
+const ALLOWED_PRESET_AVATARS = new Set([
+  makePresetSvgAvatar('#0f172a', '#1e293b', '#f59e0b', 'JS'),
+  makePresetSvgAvatar('#064e3b', '#047857', '#ecfdf5', 'PRO'),
+  makePresetSvgAvatar('#312e81', '#4338ca', '#eef2ff', 'VIP'),
+  makePresetSvgAvatar('#78350f', '#b45309', '#fef3c7', 'AU'),
+  makePresetSvgAvatar('#881337', '#be123c', '#ffe4e6', 'EL'),
+  makePresetSvgAvatar('#0f766e', '#0d9488', '#f0fdfa', 'JO')
+]);
 const hasAny = (user: any, sections: string[]) => sections.some(section=>canAccessSection(user,section));
 const productSections=['products','inventory','quality','stocktake','reorder','labels','suppliers'];
 const orderSections=['overview','analytics','orders','crm'];
@@ -1262,6 +1275,18 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     // Email identity is established only by a verified sign-in, never profile input.
     if(data.email&&data.email.trim().toLowerCase()!==user.email.toLowerCase()) throw fail(400,'تغيير البريد يحتاج تسجيل دخول موثق بالبريد الجديد.');
     delete data.email;delete data.role;delete data.admin_permissions;
+    if (data.avatar !== undefined && data.avatar !== null && String(data.avatar).trim() !== '') {
+      const rawAvatar = String(data.avatar).trim();
+      if (!ALLOWED_PRESET_AVATARS.has(rawAvatar)) {
+        const safeAvatar = sanitizeUploadedImage(rawAvatar, 500_000);
+        if (!safeAvatar) {
+          throw fail(400, 'رابط أو صيغة الصورة الشخصية غير صالحة (المسموح PNG/JPEG/WebP أو رابط HTTPS آمن).');
+        }
+        data.avatar = safeAvatar;
+      } else {
+        data.avatar = rawAvatar;
+      }
+    }
     const result=await store.updateUserProfile(user.id,data);
     return {...result,user:result.user ? {...publicUser(result.user),admin_permissions:user.admin_permissions}:undefined};
   }
@@ -1660,8 +1685,94 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       payment_status: 'unpaid',
       order_status: 'pending'
     };
-    const saved = await saveOrder(sql, fullOrder);
-    if (!saved) return saved;
+    let claimedCouponCode = '';
+    if (couponResult.couponCode && typeof sql?.query === 'function') {
+      const couponCodeKey = String(couponResult.couponCode).trim().toUpperCase();
+      const redeemerCandidates = Array.from(
+        new Set(
+          [user?.id, user?.email ? String(user.email).toLowerCase() : '', phone]
+            .map(v => String(v || '').trim())
+            .filter(Boolean)
+        )
+      );
+      const primaryRedeemer = redeemerCandidates[0] || 'customer';
+      try {
+        if (!couponTableReadySet.has(sql)) {
+          await sql.query(
+            `CREATE TABLE IF NOT EXISTS coupon_redemptions (
+               coupon_code TEXT NOT NULL,
+               redeemer_key TEXT NOT NULL,
+               order_id TEXT,
+               order_number TEXT,
+               created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+               PRIMARY KEY (coupon_code, redeemer_key)
+             )`
+          ).catch(() => {});
+          couponTableReadySet.add(sql);
+        }
+        const claimRows = await sql.query(
+          `WITH existing AS (
+             SELECT 1 AS hit
+             FROM coupon_redemptions
+             WHERE coupon_code = $1 AND redeemer_key = ANY($2::text[])
+             LIMIT 1
+           ),
+           inserted AS (
+             INSERT INTO coupon_redemptions (coupon_code, redeemer_key, order_id, order_number)
+             SELECT $1, $3, $4, $5
+             WHERE NOT EXISTS (SELECT 1 FROM existing)
+             ON CONFLICT (coupon_code, redeemer_key) DO NOTHING
+             RETURNING 1 AS hit
+           )
+           SELECT
+             EXISTS(SELECT 1 FROM existing) OR NOT EXISTS(SELECT 1 FROM inserted) AS already_claimed,
+             EXISTS(SELECT 1 FROM inserted) AS newly_claimed`,
+          [
+            couponCodeKey,
+            redeemerCandidates.length ? redeemerCandidates : [primaryRedeemer],
+            primaryRedeemer,
+            safeOrderId,
+            safeOrderNumber
+          ]
+        );
+        const claim = Array.isArray(claimRows) ? claimRows[0] : null;
+        if (claim && (claim.already_claimed === true || claim.newly_claimed === false)) {
+          throw fail(400, 'لقد استخدمت كود الخصم هذا مسبقاً.');
+        }
+        if (claim?.newly_claimed === true) {
+          claimedCouponCode = couponCodeKey;
+        }
+      } catch (claimErr: any) {
+        if (claimErr?.status) throw claimErr;
+        await recordOperationalAlert(sql, {
+          severity: 'error',
+          source: 'createOrder.couponClaim',
+          message: String(claimErr?.message || claimErr),
+          orderNumber: safeOrderNumber
+        }).catch(() => {});
+        throw fail(500, 'تعذر التحقق من صلاحية استخدام كود الخصم حالياً. حاول مجدداً.');
+      }
+    }
+    const releaseClaimedCoupon = async () => {
+      if (claimedCouponCode && typeof sql?.query === 'function') {
+        await sql.query(
+          `DELETE FROM coupon_redemptions WHERE coupon_code = $1 AND order_id = $2`,
+          [claimedCouponCode, safeOrderId]
+        ).catch(() => {});
+        claimedCouponCode = '';
+      }
+    };
+    let saved: any;
+    try {
+      saved = await saveOrder(sql, fullOrder);
+    } catch (saveErr) {
+      await releaseClaimedCoupon();
+      throw saveErr;
+    }
+    if (!saved) {
+      await releaseClaimedCoupon();
+      return saved;
+    }
 
     if (serverPointsRedeemed > 0 && user?.id) {
       const redeemRes = await redeemPointsFifo(sql, {
@@ -1670,6 +1781,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         orderNumber: safeOrderNumber
       });
       if (!redeemRes.ok) {
+        await releaseClaimedCoupon();
         await cancelStoredOrder(sql, safeOrderId, 'رصيد النقاط المتاح غير كافٍ', 'admin').catch(() => {});
         throw fail(409, 'رصيد النقاط المتاح تغيّر. حدّث الصفحة وحاول مجدداً.');
       }
@@ -1742,6 +1854,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           settings: orderSettings
         });
       } catch (gwErr: any) {
+        await releaseClaimedCoupon();
         await cancelStoredOrder(sql, safeOrderId, 'تعذر تهيئة رابط بوابة الدفع الإلكتروني', 'admin').catch(() => {});
         await reverseOrderPoints(sql, safeOrderNumber, orderSettings).catch(() => {});
         await recordOperationalAlert(sql, {
