@@ -723,13 +723,13 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       const status = ['synced', 'failed', 'skipped', 'pending'].includes(ack.status) ? ack.status : 'failed';
       await sql.query(
         `UPDATE sahl_desktop_orders
-         SET status=$2,
-             sahl_invoice_number=COALESCE($3, sahl_invoice_number),
-             sahl_account_name=COALESCE($4, sahl_account_name),
-             last_error=$5,
-             synced_at=CASE WHEN $2='synced' THEN NOW() ELSE synced_at END,
+         SET status=$2::text,
+             sahl_invoice_number=COALESCE($3::text, sahl_invoice_number),
+             sahl_account_name=COALESCE($4::text, sahl_account_name),
+             last_error=$5::text,
+             synced_at=CASE WHEN $2::text='synced' THEN NOW() ELSE synced_at END,
              updated_at=NOW()
-         WHERE order_id=$1`,
+         WHERE order_id=$1::text`,
         [orderId, status, ack.sahlInvoiceNumber || null, ack.sahlAccountName || null, status === 'synced' ? '' : String(ack.error || '').slice(0, 800)]
       );
       return { ok: true, orderId, status };
