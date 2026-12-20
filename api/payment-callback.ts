@@ -2,6 +2,7 @@ import { database } from '../lib/session.js';
 import { neonDb } from '../server/store.js';
 import { processPaymentGatewayCallback } from '../server/paymentGateway.js';
 import { notifyPrintQueueChanged } from '../server/printPush.js';
+import { ensureSahlDesktopTables } from '../server/sahlDesktop.js';
 
 export default async function handler(req: any, res: any, deps?: any) {
   res.setHeader('Cache-Control', 'no-store');
@@ -40,6 +41,21 @@ export default async function handler(req: any, res: any, deps?: any) {
       event: 'payment_paid',
       orderNumber: result.orderNumber
     }).catch(() => {});
+  }
+  if (!deps && result.verified && result.paid && result.orderNumber) {
+    try {
+      await ensureSahlDesktopTables(sql);
+      await sql.query(
+        `UPDATE sahl_desktop_orders
+         SET paid_amount = total_amount,
+             remaining_amount = 0,
+             payment_method = 'paymob',
+             notes = CONCAT(notes, ' | تم تأكيد الدفع Paymob'),
+             updated_at = NOW()
+         WHERE order_number = $1 AND status IN ('pending', 'failed')`,
+        [String(result.orderNumber)]
+      );
+    } catch {}
   }
 
   if (req.method === 'POST') {

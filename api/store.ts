@@ -60,6 +60,17 @@ import {
   notifySahlErp,
   mapDbProductToErpSync
 } from '../server/erpSync.js';
+import {
+  ensureSahlDesktopTables,
+  resolveSahlSyncSettings,
+  enqueueOrderToSahlDesktop,
+  reconcileSahlDesktopHour,
+  ingestSahlDesktopEvents,
+  applySingleReverseEventToStore,
+  getSahlSyncDashboardData,
+  DEFAULT_SAHL_WORKFLOWS,
+  SAHL_TOOL_CATALOG
+} from '../server/sahlDesktop.js';
 
 const fail = (status: number, message: string, code?: string) => Object.assign(new Error(message), {status, code});
 const forbidden = () => fail(403,'هذا الإجراء غير متاح ضمن صلاحيات حسابك.');
@@ -92,7 +103,17 @@ const policies: Record<string,string[]> = {
   fetchProductImageForExport:['products'],
   getAdminPointsOverview:['points'],
   adminAdjustUserPoints:['points'],
-  savePointsSettings:['points','settings','overview']
+  savePointsSettings:['points','settings','overview'],
+  getSahlSyncDashboard:['sahl','settings'],
+  saveSahlSyncConfig:['sahl','settings'],
+  saveSahlWorkflows:['sahl','settings'],
+  getSahlAgentToken:['sahl','settings'],
+  regenerateSahlAgentToken:['sahl','settings'],
+  enqueueSahlTestOrder:['sahl','settings'],
+  runSahlReconcile:['sahl','settings'],
+  retrySahlOrder:['sahl','settings'],
+  triggerSahlManualTask:['sahl','settings'],
+  applySahlReverseEvent:['sahl','settings']
 };
 function safeSettings(settings: any) {
   if (!settings || typeof settings !== 'object') return settings;
@@ -106,6 +127,13 @@ function safeSettings(settings: any) {
     delete ps.print_station_token;
     copy.print_settings = ps;
     copy.has_print_station_token = hasToken;
+  }
+  if (copy.sahl_sync_settings && typeof copy.sahl_sync_settings === 'object') {
+    const ss = { ...copy.sahl_sync_settings };
+    const hasSahlToken = Boolean(ss.agent_token);
+    delete ss.agent_token;
+    copy.sahl_sync_settings = ss;
+    copy.has_sahl_agent_token = hasSahlToken;
   }
   if (hasGatewaySettingsMetadata(settings)) {
     copy.payment_gateway_public = toPublicPaymentGatewayState(settings);
@@ -625,7 +653,185 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const status = args[1] === 'skipped' ? 'skipped' : 'printed';
     return store.markOrderPrinted(String(args[0] || ''), status);
   }
+  const SAHL_AGENT_METHODS = new Set(['sahlAgentPoll', 'sahlAgentAck', 'sahlAgentPushEvents', 'sahlAgentReconcile', 'sahlAgentCommandAck']);
+  if (SAHL_AGENT_METHODS.has(method)) {
+    const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
+    const cfg = resolveSahlSyncSettings(rawSettings);
+    const headerToken = String(req?.headers?.['x-sahl-agent-token'] || '').trim();
+    const tokenOk = safeTokenMatches(headerToken, cfg.agent_token) || safeTokenMatches(headerToken, String(process.env.SAHL_AGENT_TOKEN || ''));
+    const adminOk = hasAny(user, ['sahl', 'settings']);
+    if (!tokenOk && !adminOk) throw forbidden();
+    await ensureSahlDesktopTables(sql);
+
+    if (method === 'sahlAgentPoll') {
+      const heartbeat = args[0] && typeof args[0] === 'object' ? args[0] : {};
+      const limit = Math.max(1, Math.min(20, Number(args[1]) || 3));
+      const nextCfg = {
+        ...cfg,
+        agent_heartbeat: { ...heartbeat, last_seen_at: new Date().toISOString() },
+      };
+      if (store.updateStoreSettings) {
+        await store.updateStoreSettings({ ...(rawSettings || {}), sahl_sync_settings: nextCfg }).catch(() => {});
+      }
+      const pendingCmds = await sql.query(
+        `UPDATE sahl_desktop_commands SET status='claimed'
+         WHERE id IN (SELECT id FROM sahl_desktop_commands WHERE status='pending' ORDER BY created_at ASC LIMIT 3)
+         RETURNING id, kind, payload_json`
+      );
+      const staleCutoff = new Date(Date.now() - 5 * 60_000).toISOString();
+      const orders = await sql.query(
+        `UPDATE sahl_desktop_orders
+         SET status='claimed', agent_id=$1, claimed_at=NOW(), attempts=attempts+1, updated_at=NOW()
+         WHERE id IN (
+           SELECT id FROM sahl_desktop_orders
+           WHERE status='pending' OR (status='claimed' AND attempts<5 AND claimed_at<$2)
+           ORDER BY created_at ASC LIMIT $3
+         )
+         RETURNING id, order_id AS "orderId", order_number AS "orderNumber", source,
+           customer_name AS "customerName", customer_phone AS "customerPhone",
+           customer_address AS "customerAddress", payment_method AS "paymentMethod",
+           total_amount::float8 AS "totalAmount", paid_amount::float8 AS "paidAmount",
+           remaining_amount::float8 AS "remainingAmount", items_json AS "items",
+           notes, status, attempts`,
+        [String(heartbeat.agent_id || 'sahl-laptop').slice(0, 80), staleCutoff, limit]
+      );
+      const { agent_token: _strip, ...publicCfg } = nextCfg;
+      return {
+        ok: true,
+        config: publicCfg,
+        orders,
+        commands: pendingCmds.map((c: any) => ({ id: c.id, kind: c.kind, ...(c.payload_json || {}) })),
+      };
+    }
+
+    if (method === 'sahlAgentAck') {
+      const ack = args[0] && typeof args[0] === 'object' ? args[0] : {};
+      const orderId = String(ack.orderId || '').trim();
+      const status = ['synced', 'failed', 'skipped', 'pending'].includes(ack.status) ? ack.status : 'failed';
+      await sql.query(
+        `UPDATE sahl_desktop_orders
+         SET status=$2,
+             sahl_invoice_number=COALESCE($3, sahl_invoice_number),
+             sahl_account_name=COALESCE($4, sahl_account_name),
+             last_error=$5,
+             synced_at=CASE WHEN $2='synced' THEN NOW() ELSE synced_at END,
+             updated_at=NOW()
+         WHERE order_id=$1`,
+        [orderId, status, ack.sahlInvoiceNumber || null, ack.sahlAccountName || null, status === 'synced' ? '' : String(ack.error || '').slice(0, 800)]
+      );
+      return { ok: true, orderId, status };
+    }
+
+    if (method === 'sahlAgentPushEvents') {
+      return ingestSahlDesktopEvents(sql, Array.isArray(args[0]) ? args[0] : [], cfg);
+    }
+
+    if (method === 'sahlAgentReconcile') {
+      const opts = args[0] && typeof args[0] === 'object' ? args[0] : {};
+      return reconcileSahlDesktopHour(sql, cfg, opts);
+    }
+
+    if (method === 'sahlAgentCommandAck') {
+      const cmdId = String(args[0] || '');
+      const status = args[1] === 'done' ? 'done' : 'failed';
+      const resultText = String(args[2] || '').slice(0, 800);
+      await sql.query(
+        `UPDATE sahl_desktop_commands SET status=$2, result_text=$3, completed_at=NOW() WHERE id=$1`,
+        [cmdId, status, resultText]
+      );
+      return { ok: true };
+    }
+  }
   if(policies[method]&&!hasAny(user,policies[method])) throw forbidden();
+  if (method === 'getSahlSyncDashboard') {
+    const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
+    const cfg = resolveSahlSyncSettings(rawSettings);
+    return getSahlSyncDashboardData(sql, cfg);
+  }
+  if (method === 'getSahlAgentToken') {
+    const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
+    const cfg = resolveSahlSyncSettings(rawSettings);
+    if (!rawSettings?.sahl_sync_settings?.agent_token && store.updateStoreSettings) {
+      await store.updateStoreSettings({ ...(rawSettings || {}), sahl_sync_settings: cfg }).catch(() => {});
+    }
+    return { success: true, agent_token: cfg.agent_token };
+  }
+  if (method === 'regenerateSahlAgentToken') {
+    const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
+    const cfg = resolveSahlSyncSettings(rawSettings);
+    const nextToken = `jsa_${randomBytes(24).toString('hex')}`;
+    const nextCfg = { ...cfg, agent_token: nextToken };
+    if (store.updateStoreSettings) {
+      await store.updateStoreSettings({ ...(rawSettings || {}), sahl_sync_settings: nextCfg });
+    }
+    return { success: true, agent_token: nextToken };
+  }
+  if (method === 'saveSahlSyncConfig') {
+    const patch = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
+    const cfg = resolveSahlSyncSettings(rawSettings);
+    const nextCfg = {
+      ...cfg,
+      ...patch,
+      agent_token: cfg.agent_token, // Never overwrite via general config save
+      treasury_map: { ...cfg.treasury_map, ...(patch.treasury_map || {}) },
+      reverse_sync: { ...cfg.reverse_sync, ...(patch.reverse_sync || {}) },
+      workflows: Array.isArray(patch.workflows) ? patch.workflows : cfg.workflows,
+    };
+    if (store.updateStoreSettings) {
+      await store.updateStoreSettings({ ...(rawSettings || {}), sahl_sync_settings: nextCfg });
+    }
+    const { agent_token: _s, ...pub } = nextCfg;
+    return { success: true, config: { ...pub, has_agent_token: true } };
+  }
+  if (method === 'saveSahlWorkflows') {
+    const wfs = Array.isArray(args[0]) ? args[0] : DEFAULT_SAHL_WORKFLOWS;
+    const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
+    const cfg = resolveSahlSyncSettings(rawSettings);
+    const nextCfg = { ...cfg, workflows: wfs, workflows_updated_at: new Date().toISOString() };
+    if (store.updateStoreSettings) {
+      await store.updateStoreSettings({ ...(rawSettings || {}), sahl_sync_settings: nextCfg });
+    }
+    return { success: true, workflows: wfs, workflows_updated_at: nextCfg.workflows_updated_at, tools: SAHL_TOOL_CATALOG };
+  }
+  if (method === 'enqueueSahlTestOrder') {
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    return enqueueOrderToSahlDesktop(sql, input);
+  }
+  if (method === 'runSahlReconcile') {
+    const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
+    const cfg = resolveSahlSyncSettings(rawSettings);
+    const opts = args[0] && typeof args[0] === 'object' ? args[0] : { runType: 'manual', lookbackMinutes: 60 };
+    return reconcileSahlDesktopHour(sql, cfg, { ...opts, runType: 'manual' });
+  }
+  if (method === 'retrySahlOrder') {
+    await ensureSahlDesktopTables(sql);
+    const orderId = String(args[0] || '').trim();
+    await sql.query(
+      `UPDATE sahl_desktop_orders SET status='pending', agent_id=NULL, claimed_at=NULL, last_error='', updated_at=NOW() WHERE order_id=$1`,
+      [orderId]
+    );
+    return { success: true };
+  }
+  if (method === 'triggerSahlManualTask') {
+    await ensureSahlDesktopTables(sql);
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    const cmdId = `scmd-${randomBytes(8).toString('hex')}`;
+    await sql.query(
+      `INSERT INTO sahl_desktop_commands (id, kind, payload_json, status) VALUES ($1,$2,$3::jsonb,'pending')`,
+      [cmdId, String(input.kind || 'run_workflow'), JSON.stringify(input.payload || {})]
+    );
+    return { success: true, id: cmdId };
+  }
+  if (method === 'applySahlReverseEvent') {
+    await ensureSahlDesktopTables(sql);
+    const eventId = String(args[0] || '').trim();
+    const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
+    const cfg = resolveSahlSyncSettings(rawSettings);
+    const rows = await sql.query(`SELECT * FROM sahl_desktop_events WHERE event_id=$1 LIMIT 1`, [eventId]);
+    if (!rows.length) throw fail(404, 'الحدث غير موجود.');
+    return applySingleReverseEventToStore(sql, rows[0], { ...cfg.reverse_sync, auto_apply_stock_to_store: true, auto_apply_price_to_store: true });
+  }
   if(method==='createImageUploadUrl') {
     const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
     const folder = String(input.folder || 'products').trim();
@@ -902,6 +1108,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         'store_email',
         'store_maps_url',
         'print_settings',
+        'sahl_sync_settings',
         'deposit_settings',
         'free_shipping_enabled',
         'points_settings'
@@ -919,8 +1126,15 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           print_station_token: current.print_settings.print_station_token
         };
       }
+      if (incoming.sahl_sync_settings && typeof incoming.sahl_sync_settings === 'object' && current.sahl_sync_settings?.agent_token) {
+        incoming.sahl_sync_settings = {
+          ...incoming.sahl_sync_settings,
+          agent_token: current.sahl_sync_settings.agent_token
+        };
+      }
       delete incoming.payment_gateway_public;
       delete incoming.has_print_station_token;
+      delete incoming.has_sahl_agent_token;
     } catch {}
     printAuthCache = null;
     return store.updateStoreSettings ? store.updateStoreSettings(incoming) : {success:true};
@@ -1581,6 +1795,23 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           })),
         }).catch(() => {});
       }
+      if (!deps) {
+        const itemsSumGw = authoritativeItems.reduce((s: number, it: any) => s + Number(it?.quantity || 0) * Number(it?.product?.price || 0), 0);
+        await enqueueOrderToSahlDesktop(sql, {
+          orderId: safeOrderId,
+          orderNumber: safeOrderNumber,
+          source: 'joe_store_gateway',
+          customerName: fullOrder.customer_name,
+          customerPhone: fullOrder.customer_phone,
+          customerAddress: [order.governorate, order.address].filter(Boolean).join(' - '),
+          paymentMethod: order.payment_method || 'paymob',
+          totalAmount: itemsSumGw,
+          paidAmount: 0,
+          remainingAmount: itemsSumGw,
+          notes: 'في انتظار تأكيد Paymob',
+          items: authoritativeItems,
+        }).catch(() => {});
+      }
       return {
         success: true,
         id: safeOrderId,
@@ -1700,6 +1931,25 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           quantity: Number(it?.quantity || 0),
           price: Number(it?.product?.price || 0),
         })),
+      }).catch(() => {});
+    }
+    if (!deps) {
+      const itemsSum = authoritativeItems.reduce((s: number, it: any) => s + Number(it?.quantity || 0) * Number(it?.product?.price || 0), 0);
+      const sahlCfg = resolveSahlSyncSettings(orderSettings);
+      const paidAmt = sahlCfg.unpaid_policy === 'paid_to_treasury' ? itemsSum : 0;
+      await enqueueOrderToSahlDesktop(sql, {
+        orderId: safeOrderId,
+        orderNumber: safeOrderNumber,
+        source: 'joe_store_checkout',
+        customerName: fullOrder.customer_name,
+        customerPhone: fullOrder.customer_phone,
+        customerAddress: [order.governorate, order.address].filter(Boolean).join(' - '),
+        paymentMethod: order.payment_method || 'cod',
+        totalAmount: itemsSum,
+        paidAmount: paidAmt,
+        remainingAmount: Math.max(0, itemsSum - paidAmt),
+        notes: String(order.notes || ''),
+        items: authoritativeItems,
       }).catch(() => {});
     }
     return {
@@ -2010,19 +2260,27 @@ export default async function handler(req:any,res:any,deps?:any) {
     parsedPostBody &&
     (parsedPostBody.method === 'getPendingPrintOrders' || parsedPostBody.method === 'markOrderPrinted')
   );
+  const sahlAgentHeader = String(req.headers?.['x-sahl-agent-token'] || '').trim();
+  const isSahlAgentPost = Boolean(
+    req.method === 'POST' &&
+    sahlAgentHeader.length >= 16 &&
+    parsedPostBody &&
+    ['sahlAgentPoll', 'sahlAgentAck', 'sahlAgentPushEvents', 'sahlAgentReconcile', 'sahlAgentCommandAck'].includes(parsedPostBody.method)
+  );
+  const isTrustedAgentPost = isPrintAgentPost || isSahlAgentPost;
   for (const [hk, hv] of Object.entries(BOT_SHIELD_HEADERS)) {
     res.setHeader(hk, hv);
   }
   const incomingUa = String(req.headers?.['user-agent'] || '').trim();
   const secFetchMode = String(req.headers?.['sec-fetch-mode'] || '').toLowerCase();
-  if (!isPrintAgentPost && ((incomingUa && classifyIncomingBot(incomingUa).blocked) || secFetchMode === 'navigate')) {
+  if (!isTrustedAgentPost && ((incomingUa && classifyIncomingBot(incomingUa).blocked) || secFetchMode === 'navigate')) {
     const challenge = buildBotChallengeJson(
       secFetchMode === 'navigate' ? 'direct_api_navigation_blocked' : 'bot_user_agent',
       403
     );
     return res.status(challenge.status).json(challenge.body);
   }
-  if(!sameOrigin(req) && !isPrintAgentPost) return res.status(403).json({error:'الطلب يجب أن يأتي من المتجر نفسه.'});
+  if(!sameOrigin(req) && !isTrustedAgentPost) return res.status(403).json({error:'الطلب يجب أن يأتي من المتجر نفسه.'});
   if(req.method==='GET') {
     const parsed=parsePublicGetRequest(req.url);
     if(!parsed) return res.status(405).json({error:'Method Not Allowed'});

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes, Coins } from 'lucide-react';
+import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes, Coins, Workflow } from 'lucide-react';
 import { JoeStoreLogo } from '../../components/JoeStoreLogo';
 import { smartTextMatches } from '../../utils/nlpSearch';
 export const adminSections = [
@@ -13,7 +13,7 @@ export const adminSections = [
   ['emails', 'رسائل البريد', Mail, 'العملاء والتواصل'], ['whatsapp', 'إعدادات واتساب', MessageCircle, 'العملاء والتواصل'],
   ['screens', 'فاحص الاسكرينات', Smartphone, 'أدوات المحل'], ['covers', 'دليل الكفرات', Shapes, 'أدوات المحل'], ['pricing', 'حاسبة التسعير والربح', Calculator, 'أدوات المحل'],
   ['labels', 'بطاقات الأسعار والطباعة', Tags, 'أدوات المحل'], ['tools', 'مركز الأدوات', Wrench, 'أدوات المحل'],
-  ['points', 'نظام النقاط والمكافآت', Coins, 'الإعدادات'], ['security', 'الأمان وسجل المراجعة', Lock, 'الإعدادات'], ['settings', 'المظهر وإعدادات المتجر', Settings, 'الإعدادات'],
+  ['points', 'نظام النقاط والمكافآت', Coins, 'الإعدادات'], ['sahl', 'ربط سهل الحقيقي (RPA)', Workflow, 'الإعدادات'], ['security', 'الأمان وسجل المراجعة', Lock, 'الإعدادات'], ['settings', 'المظهر وإعدادات المتجر', Settings, 'الإعدادات'],
 ] as const;
 export type AdminSection = typeof adminSections[number][0];
 export function initialAdminSection(): AdminSection {
@@ -43,6 +43,7 @@ export const adminSectionsEn: Record<string, { title: string; group: string }> =
   labels: { title: 'Price Labels & Print', group: 'Store Tools' },
   tools: { title: 'Tools Center', group: 'Store Tools' },
   points: { title: 'Loyalty Points', group: 'Settings' },
+  sahl: { title: 'Sahl Desktop Sync (RPA)', group: 'Settings' },
   security: { title: 'Security & Audit Log', group: 'Settings' },
   settings: { title: 'Theme & Store Settings', group: 'Settings' },
 };

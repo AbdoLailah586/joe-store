@@ -60,7 +60,10 @@ export default function middleware(request) {
   if (
     pathname === '/api/store' &&
     method === 'POST' &&
-    (request.headers.get('x-print-token') || '').trim().length >= 16
+    (
+      (request.headers.get('x-print-token') || '').trim().length >= 16 ||
+      (request.headers.get('x-sahl-agent-token') || '').trim().length >= 16
+    )
   ) {
     return;
   }

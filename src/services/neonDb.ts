@@ -775,5 +775,45 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
 
   async adminAdjustUserPoints(params: { userId: string; deltaPoints: number; note?: string; expiryMonths?: number }): Promise<{ success: boolean; error?: string }> {
     return await callStore('adminAdjustUserPoints', [params]);
+  },
+
+  async getSahlSyncDashboard(): Promise<any> {
+    return await callStore('getSahlSyncDashboard', []);
+  },
+
+  async getSahlAgentToken(): Promise<{ success: boolean; agent_token?: string }> {
+    return await callStore('getSahlAgentToken', []);
+  },
+
+  async regenerateSahlAgentToken(): Promise<{ success: boolean; agent_token?: string }> {
+    return await callStore('regenerateSahlAgentToken', []);
+  },
+
+  async saveSahlSyncConfig(patch: any): Promise<any> {
+    return await callStore('saveSahlSyncConfig', [patch]);
+  },
+
+  async saveSahlWorkflows(workflows: any[]): Promise<any> {
+    return await callStore('saveSahlWorkflows', [workflows]);
+  },
+
+  async enqueueSahlTestOrder(order: any): Promise<any> {
+    return await callStore('enqueueSahlTestOrder', [order]);
+  },
+
+  async runSahlReconcile(opts?: { lookbackMinutes?: number }): Promise<any> {
+    return await callStore('runSahlReconcile', [opts || {}]);
+  },
+
+  async retrySahlOrder(orderId: string): Promise<any> {
+    return await callStore('retrySahlOrder', [orderId]);
+  },
+
+  async triggerSahlManualTask(kind: string, payload?: any): Promise<any> {
+    return await callStore('triggerSahlManualTask', [{ kind, payload: payload || {} }]);
+  },
+
+  async applySahlReverseEvent(eventId: string): Promise<any> {
+    return await callStore('applySahlReverseEvent', [eventId]);
   }
 };

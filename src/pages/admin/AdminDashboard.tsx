@@ -7,6 +7,7 @@ const AdminTools = lazy(() => import('./AdminTools').then(m => ({ default: m.Adm
 const ScreenFinder = lazy(() => import('./ScreenFinder').then(m => ({ default: m.ScreenFinder })));
 const CoverFinder = lazy(() => import('./CoverFinder').then(m => ({ default: m.CoverFinder })));
 const PointsPanel = lazy(() => import('./PointsPanel').then(m => ({ default: m.PointsPanel })));
+const SahlSyncStudio = lazy(() => import('./SahlSyncStudio').then(m => ({ default: m.SahlSyncStudio })));
 const ReviewsModerationPanel = lazy(() => import('./ReviewsModerationPanel').then(m => ({ default: m.ReviewsModerationPanel })));
 import { ThemeStudioCard } from './ThemeStudioCard';
 import {
@@ -1511,6 +1512,13 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB 7: WHATSAPP AUTOMATION HUB */}
       {activeTab === 'whatsapp' && (
         <WhatsAppCrmAdminSection />
+      )}
+
+      {/* TAB: SAHL DESKTOP SYNC STUDIO (BIDIRECTIONAL RPA) */}
+      {activeTab === 'sahl' && (
+        <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">جاري تحميل استوديو سهل...</div>}>
+          <SahlSyncStudio />
+        </Suspense>
       )}
 
       {/* TAB 5: STORE SETTINGS */}
