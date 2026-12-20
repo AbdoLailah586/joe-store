@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes, Coins } from 'lucide-react';
 import { JoeStoreLogo } from '../../components/JoeStoreLogo';
+import { smartTextMatches } from '../../utils/nlpSearch';
 export const adminSections = [
   ['overview', 'نظرة عامة', LayoutDashboard, 'الإدارة'], ['analytics', 'تحليلات المبيعات', TrendingUp, 'الإدارة'],
   ['products', 'المنتجات', Package, 'الكتالوج والمخزون'], ['inventory', 'المخزون والتقارير', Layers, 'الكتالوج والمخزون'],
@@ -60,7 +61,7 @@ export function AdminShell({ active, onChange, onVisit, name, children, allowed,
   const labelOf = (key: string, arTitle: string) => (ar ? arTitle : (adminSectionsEn[key]?.title || arTitle));
   const groupOf = (key: string, arGroup: string) => (ar ? arGroup : (adminSectionsEn[key]?.group || arGroup));
   const visible = adminSections.filter(s => !allowed || allowed.includes(s[0]));
-  const sections = visible.filter(s => `${s[1]} ${s[3]} ${labelOf(s[0], s[1])} ${groupOf(s[0], s[3])}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const sections = visible.filter(s => smartTextMatches(search, `${s[1]} ${s[3]} ${labelOf(s[0], s[1])} ${groupOf(s[0], s[3])}`));
   const activeEntry = adminSections.find(s => s[0] === active);
   // Admin-only "dark mode" for long shifts: a scoped filter-invert, not a storewide
   // theme — the customer storefront's own light-mode fix (StoreContext.tsx) is

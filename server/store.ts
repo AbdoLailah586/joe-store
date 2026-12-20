@@ -1,3 +1,4 @@
+import { getJoeStoreSearchEngine } from '../src/utils/nlpSearch/index.js';
 import { cancelOrder as cancelStoredOrder } from './orderWrites.js';
 /// <reference types="vite/client" />
 import { neon } from '@neondatabase/serverless';
@@ -322,6 +323,16 @@ export async function logAudit(entry: {
     console.warn('⚠️ Could not write audit log entry:', error);
   }
 }
+const _serverCatalogCache: {
+    all?: { ts: number; products: Product[] };
+    active?: { ts: number; products: Product[] };
+} = {};
+
+function invalidateServerCatalogCache(): void {
+    _serverCatalogCache.all = undefined;
+    _serverCatalogCache.active = undefined;
+}
+
 export const neonDb = {
     async getAllProducts(params?: {
         includeHidden?: boolean;
@@ -375,10 +386,28 @@ export const neonDb = {
                 paramIndex++;
             }
             if (search) {
-                queryStr += ` AND (name_ar ILIKE $${paramIndex} OR name_en ILIKE $${paramIndex} OR brand ILIKE $${paramIndex})`;
-                countStr += ` AND (name_ar ILIKE $${paramIndex} OR name_en ILIKE $${paramIndex} OR brand ILIKE $${paramIndex})`;
-                queryParams.push(`%${search}%`);
-                paramIndex++;
+                const cacheKey = includeHidden ? 'all' : 'active';
+                const nowMs = Date.now();
+                if (!_serverCatalogCache[cacheKey] || nowMs - _serverCatalogCache[cacheKey]!.ts > 60_000) {
+                    const allBaseSql = includeHidden
+                        ? `SELECT ${selectCols} FROM products ORDER BY is_featured DESC, created_at DESC, id ASC`
+                        : `SELECT ${selectCols} FROM products WHERE is_active = true ORDER BY is_featured DESC, created_at DESC, id ASC`;
+                    const allRows = await sql.query(allBaseSql, []);
+                    _serverCatalogCache[cacheKey] = {
+                        ts: nowMs,
+                        products: (allRows as any[]).map(mapRowToProduct),
+                    };
+                }
+                const cachedProducts = _serverCatalogCache[cacheKey]!.products;
+                const nlpRes = getJoeStoreSearchEngine(cachedProducts).search(search, {
+                    categoryFilter: category || 'all',
+                    adminMode: includeHidden,
+                    disableIntentFilters: includeHidden,
+                    topK: cachedProducts.length,
+                });
+                const total = nlpRes.total_hits;
+                const products = nlpRes.results.slice(offset, offset + limit).map(h => h.item);
+                return { products, total };
             }
             queryStr += ` ORDER BY is_featured DESC, created_at DESC, id ASC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
             const finalParams = [...queryParams, limit, offset];
@@ -419,6 +448,7 @@ export const neonDb = {
         SET is_active = ${isActive}, updated_at = NOW()
         WHERE id = ${productId};
       `;
+            invalidateServerCatalogCache();
             return true;
         }
         catch (error) {
@@ -435,6 +465,7 @@ export const neonDb = {
             if (!cleanId) return false;
             const before = await sql `SELECT id, name_ar, name_en, brand, category, price FROM products WHERE id = ${cleanId} LIMIT 1;`;
             await sql `DELETE FROM products WHERE id = ${cleanId};`;
+            invalidateServerCatalogCache();
             if (before.length > 0) {
                 await logAudit({
                     actorId: actor?.id,
@@ -550,6 +581,7 @@ export const neonDb = {
 
       const q = `UPDATE products SET ${setParts.join(', ')} WHERE id = $1;`;
       await sql.query(q, params);
+      invalidateServerCatalogCache();
       if (priceChanging && before) {
         await logAudit({
           actorId: actor?.id, actorName: actor?.name, action: 'PRODUCT_PRICE_CHANGED', entity: 'product', entityId: productId,
@@ -794,6 +826,7 @@ export const neonDb = {
           after: { count: updatedCount, patch: rawPatch }
         });
 
+        invalidateServerCatalogCache();
         return { success: true, updatedCount };
       } catch (error) {
         console.error('❌ neonDb.bulkUpdateProducts error:', error);
@@ -880,6 +913,7 @@ export const neonDb = {
                 errors += chunk.length;
             }
         }
+        if (inserted > 0) invalidateServerCatalogCache();
         return { inserted, errors };
     },
     /**

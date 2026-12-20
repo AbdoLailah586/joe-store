@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { smartTextMatches } from '../../utils/nlpSearch';
 import {
   Award,
   Coins,
@@ -164,12 +165,9 @@ export function PointsPanel() {
   };
 
   const filteredCustomers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     if (!q) return customers;
-    return customers.filter((c) => {
-      const hay = `${c.name || ''} ${c.phone || ''} ${c.email || ''}`.toLowerCase();
-      return hay.includes(q);
-    });
+    return customers.filter((c) => smartTextMatches(q, `${c.name || ''} ${c.phone || ''} ${c.email || ''}`));
   }, [customers, searchQuery]);
 
   const activeCoupons = useMemo(

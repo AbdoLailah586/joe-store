@@ -150,6 +150,7 @@ test('server/store bulkUpdateProducts executes single-statement batch UPDATE, cl
     {
       '@neondatabase/serverless': { neon: () => sql },
       '../src/utils/deliveryAddress.js': {},
+      '../src/utils/nlpSearch/index.js': { getJoeStoreSearchEngine: () => ({ search: () => ({ total_hits: 0, results: [] }) }) },
       './orderWrites.js': {},
       './whatsappCrm.js': {},
       './paymentGateway.js': {},

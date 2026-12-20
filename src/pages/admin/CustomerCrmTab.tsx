@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { smartTextMatches } from '../../utils/nlpSearch';
 import { useAuth } from '../../context/AuthContext';
 import { generateWhatsAppWebLink } from '../../utils/whatsappService';
 import { neonDb } from '../../services/neonDb';
@@ -74,8 +75,7 @@ export const CustomerCrmTab: React.FC<{ onNavigateSection?: (section: AdminSecti
   const filteredGuests = guests.filter(g => {
     if (guestChannelFilter !== 'all' && (g.source_channel || 'direct') !== guestChannelFilter) return false;
     if (guestSearch.trim()) {
-      const q = guestSearch.trim().toLowerCase();
-      return [g.customer_name, g.customer_phone, g.source_label, g.utm_campaign, g.landing_path].join(' ').toLowerCase().includes(q);
+      return smartTextMatches(guestSearch, [g.customer_name, g.customer_phone, g.source_label, g.utm_campaign, g.landing_path].filter(Boolean).join(' '));
     }
     return true;
   });

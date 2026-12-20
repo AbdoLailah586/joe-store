@@ -25,6 +25,7 @@ import { productRows } from '../utils/detailModels';
 import { sortCatalogProducts } from '../utils/productSorting';
 import { initMetaPixel, trackMetaEvent } from '../utils/metaPixel';
 import { hasAnalyticsConsent, initGa4, trackGa4Search } from '../utils/analytics';
+import { getJoeStoreSearchEngine, smartTextMatches } from '../utils/nlpSearch';
 import {
   CASE_DEVICE_BRANDS,
   CHARGING_SUBSECTIONS,
@@ -207,10 +208,10 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
       const model = getCaseDeviceModel(p);
       if (model) map.set(model, (map.get(model) || 0) + 1);
     });
-    const q = modelQuickSearch.trim().toLowerCase();
+    const q = modelQuickSearch.trim();
     return Array.from(map.entries())
       .map(([model, count]) => ({ model, count }))
-      .filter(item => !q || item.model.toLowerCase().includes(q))
+      .filter(item => !q || smartTextMatches(q, item.model))
       .sort((a, b) => b.count - a.count || a.model.localeCompare(b.model));
   }, [activeCaseProducts, selectedDeviceBrand, modelQuickSearch]);
 
@@ -230,42 +231,47 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
     setAvailableOnly(false);
   };
 
-  // Filtered & Sorted Products
+  // Filtered & Sorted Products (powered by background Bilingual NLP Search Engine + Keyboard Layout Recovery)
   const filteredProducts = useMemo(() => {
-    const matched = products.filter(p => {
+    const q = searchQuery.trim();
+    const baseMatched = products.filter(p => {
       if (p.is_active === false) return false;
       if (mode === 'wishlist' && !wishlist.includes(p.id)) return false;
       if (mode === 'deals' && !(p.price > 0 && ((p.original_price || 0) > p.price || p.is_flash_sale))) return false;
       if (mode === 'recent' && !recentIds.includes(p.id)) return false;
       if (availableOnly && !(p.in_stock && p.stock > 0 && p.price > 0)) return false;
-      // Category (with parent/child group support)
       if (!productMatchesCategory(p, selectedCategory)) return false;
-      // Charging / Cable Subsection
       if (selectedSubSection !== 'all' && !productMatchesSubsection(p, selectedSubSection)) return false;
-      // Case Device Brand & Phone Model
       if ((selectedDeviceBrand !== 'all' || selectedDeviceModel !== 'all') && !productMatchesCaseFilter(p, selectedDeviceBrand, selectedDeviceModel)) return false;
-      // Brand
       if (selectedBrand !== 'all' && p.brand !== selectedBrand) return false;
-      // Condition
       if (selectedCondition !== 'all' && p.condition !== selectedCondition) return false;
-      // Battery Health
       if (minBatteryHealth > 0) {
         if (!p.battery_health || p.battery_health < minBatteryHealth) return false;
       }
-      // Price
       if (p.price > maxPrice) return false;
-      // Storage
       if (storages.length > 0 && selectedStorage !== 'all' && p.storage !== selectedStorage && !p.available_storages?.includes(selectedStorage)) return false;
-      // Search
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const combined = `${p.name_ar} ${p.name_en} ${p.brand} ${p.storage || ''} ${p.description_ar} ${p.description_en || ''} ${p.specs?.['الموديل المتوافق'] || ''} ${p.specs_en?.['Compatible Model'] || ''}`.toLowerCase();
-        if (!combined.includes(q)) return false;
-      }
       return true;
     });
 
-    return sortCatalogProducts(matched, sortBy);
+    if (!q) {
+      return sortCatalogProducts(baseMatched, sortBy);
+    }
+
+    const baseIdSet = new Set(baseMatched.map(p => p.id));
+    const engine = getJoeStoreSearchEngine(products);
+    const nlpRes = engine.search(q, {
+      topK: products.length,
+      sortOverride: sortBy !== 'newest' && sortBy !== 'featured'
+        ? (sortBy === 'rating' ? 'rating_desc' : sortBy)
+        : undefined,
+    });
+    const matched = nlpRes.results
+      .map(h => h.item)
+      .filter(p => baseIdSet.has(p.id));
+
+    return sortBy === 'newest'
+      ? matched
+      : sortCatalogProducts(matched, sortBy);
   }, [products, selectedCategory, selectedSubSection, selectedDeviceBrand, selectedDeviceModel, selectedBrand, selectedCondition, minBatteryHealth, maxPrice, selectedStorage, searchQuery, sortBy, availableOnly, mode, wishlist, recentIds.join()]);
 
   const filterKey = JSON.stringify([selectedCategory, selectedSubSection, selectedDeviceBrand, selectedDeviceModel, selectedBrand, selectedCondition, minBatteryHealth, maxPrice, selectedStorage, searchQuery, sortBy, availableOnly, pageSize, mode]);

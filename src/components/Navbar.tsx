@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import {
   Search,
   ShoppingBag,
@@ -18,6 +18,7 @@ import {
   Coins,
 } from "lucide-react";
 import { useStore } from "../context/StoreContext";
+import { getJoeStoreSearchEngine } from "../utils/nlpSearch";
 import { useLanguage } from "../context/LanguageContext";
 import { useAuth } from "../context/AuthContext";
 import { AccountMenu } from "./AccountMenu";
@@ -77,18 +78,15 @@ export const Navbar: React.FC = () => {
     setSearchFocused(false);
     navigate("catalog", undefined, { category: "all", search: searchQuery });
   };
-  const results = searchQuery.trim()
-    ? products
-        .filter((p) => {
-          const text =
-            `${p.name_ar} ${p.name_en} ${p.brand} ${p.storage || ""}`.toLowerCase();
-          return (
-            p.is_active !== false &&
-            text.includes(searchQuery.trim().toLowerCase())
-          );
-        })
-        .slice(0, 5)
-    : [];
+  const results = useMemo(() => {
+    const q = searchQuery.trim();
+    if (!q) return [];
+    return getJoeStoreSearchEngine(products)
+      .search(q, { topK: 20 })
+      .results.map((h) => h.item)
+      .filter((p) => p.is_active !== false)
+      .slice(0, 5);
+  }, [products, searchQuery]);
 
   useEffect(() => {
     const measure = () => {

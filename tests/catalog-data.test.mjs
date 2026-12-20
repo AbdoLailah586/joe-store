@@ -23,7 +23,7 @@ function compile(relative, mocks, transform = value => value) {
   return module.exports;
 }
 const deliveryHelpers = compile('src/utils/deliveryAddress.ts', {});
-const { neonDb } = compile('server/store.ts', { './orderWrites.js': {}, './whatsappCrm.js': {}, './paymentGateway.js': {}, './monitoring.js': { fetchWithTimeout: fetch, logStructured() {}, recordOperationalAlert: async () => {} }, '@neondatabase/serverless': { neon: () => sql } },
+const { neonDb } = compile('server/store.ts', { './orderWrites.js': {}, '../src/utils/nlpSearch/index.js': { getJoeStoreSearchEngine: () => ({ search: () => ({ total_hits: 0, results: [] }) }) }, './whatsappCrm.js': {}, './paymentGateway.js': {}, './monitoring.js': { fetchWithTimeout: fetch, logStructured() {}, recordOperationalAlert: async () => {} }, '@neondatabase/serverless': { neon: () => sql } },
   source => source.replace(/const DB_URL\s*=[\s\S]*?const sql = neon\(DB_URL\);/, 'const sql = neon("mock://catalog");'));
 const row = (id = 'prod-pos-0', details = {}) => ({ id, name_ar: 'صنف', name_en: 'Item', category: 'audio',
   brand: 'Brand', price: '0', cost_price: '0', stock_quantity: 0, old_price: null,
@@ -150,6 +150,7 @@ const { AdminDashboard, createEmptyProductForm, PRESET_PRODUCT_COLORS } = compil
   '../../components/DetailsDialog': { useDetails: () => ({openDetails:noop,closeDetails:noop}) },
   '../../context/AuthContext': { useAuth: () => ({ user: null, isAdmin: false, canAccessAdmin:false, adminSections:[], sessionReady:true, openAuthModal: noop }) },
   '../../context/LanguageContext': { useLanguage: () => ({ language: 'ar', t: value => value, formatPrice: value => String(value) }) },
+  '../../utils/nlpSearch': { getJoeStoreSearchEngine: () => ({ search: () => ({ total_hits: 0, results: [] }) }), smartTextMatches: (q, t) => String(t).toLowerCase().includes(String(q).toLowerCase()) },
   '../../context/StoreContext': { useStore: () => ({ products: [], orders: [], activeCarts: [], whatsappLogs: [], settings: {}, navigate: noop }) }
 });
 

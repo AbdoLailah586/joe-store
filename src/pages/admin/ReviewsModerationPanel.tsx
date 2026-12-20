@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { smartTextMatches } from '../../utils/nlpSearch';
 import {
   Star,
   CheckCircle,
@@ -113,12 +114,10 @@ export const ReviewsModerationPanel: React.FC<{ onNavigateToProduct?: (productId
   // Filter reviews by search query
   const filteredReviews = reviews.filter(r => {
     if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    const nameMatch = (r.author_name || '').toLowerCase().includes(q);
-    const phoneMatch = (r.author_phone || '').includes(q);
-    const prodMatch = (r.product_name_ar || '').toLowerCase().includes(q) || (r.product_id || '').toLowerCase().includes(q);
-    const commentMatch = (r.comment || '').toLowerCase().includes(q);
-    return nameMatch || phoneMatch || prodMatch || commentMatch;
+    return smartTextMatches(
+      searchQuery,
+      `${r.author_name || ''} ${r.author_phone || ''} ${r.product_name_ar || ''} ${r.product_id || ''} ${r.comment || ''}`,
+    );
   });
 
   return (

@@ -22,7 +22,7 @@ function compile(file, mocks = {}, transform = x => x) {
     }
   }).outputText;
   const module = { exports: {} };
-  new Function('require', 'module', 'exports', code)(id => mocks[id] || require(id), module, module.exports);
+  new Function('require', 'module', 'exports', code)(id => mocks[id] || (id === '../../utils/nlpSearch' ? { smartTextMatches: (q, t) => String(t).toLowerCase().includes(String(q).toLowerCase()) } : require(id)), module, module.exports);
   return module.exports;
 }
 
@@ -144,6 +144,7 @@ test('server/store getGuestInsights reads search queries from metadata->>query a
   const { neonDb } = compile('server/store.ts', {
     '@neondatabase/serverless': { neon: () => sql },
     '../src/utils/deliveryAddress.js': { decodeDeliveryNotes: () => ({}), encodeDeliveryNotes: () => '', formatDeliveryAddress: () => '' },
+    '../src/utils/nlpSearch/index.js': { getJoeStoreSearchEngine: () => ({ search: () => ({ total_hits: 0, results: [] }) }) },
     './orderWrites.js': {},
     './whatsappCrm.js': {},
     './paymentGateway.js': {},

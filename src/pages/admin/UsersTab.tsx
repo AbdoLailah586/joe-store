@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { smartTextMatches } from '../../utils/nlpSearch';
 import {
   RefreshCw,
   X,
@@ -277,8 +278,8 @@ export function UsersTab({ onNavigateSection }: { onNavigateSection?: (section: 
                 : filter === 'has_orders'
                   ? Number(u.orders_count || 0) > 0
                   : accessMode(u) === filter;
-    const hay = [u.name, u.email, u.phone, u.source_label, u.utm_campaign, u.device_type].filter(Boolean).join(' ').toLowerCase();
-    return matchFilter && (!q || hay.includes(q));
+    const hay = [u.name, u.email, u.phone, u.source_label, u.utm_campaign, u.device_type].filter(Boolean).join(' ');
+    return matchFilter && (!q || smartTextMatches(q, hay));
   });
 
   const guestRows = guests.filter(g => {
@@ -309,9 +310,8 @@ export function UsersTab({ onNavigateSection }: { onNavigateSection?: (section: 
       m.governorate
     ]
       .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-    return matchFilter && (!q || hay.includes(q));
+      .join(' ');
+    return matchFilter && (!q || smartTextMatches(q, hay));
   });
 
   const userDetailRow = (u: any, tab: 'views' | 'cart' | 'orders' | 'stats' = 'views') => ({

@@ -139,6 +139,7 @@ function normalizeProductColorsInput(raw: any): { name_ar: string; name_en: stri
   }
   return out;
 }
+import { getJoeStoreSearchEngine, smartTextMatches } from '../../utils/nlpSearch';
 import { useStore } from '../../context/StoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -404,15 +405,11 @@ export const AdminDashboard: React.FC = () => {
   });
 
   const filteredBannerProducts = useMemo(() => {
-    if (!bannerProductSearch.trim()) return products.slice(0, 20);
-    const q = bannerProductSearch.toLowerCase().trim();
-    return products.filter(p =>
-      p.name_ar.toLowerCase().includes(q) ||
-      (p.name_en && p.name_en.toLowerCase().includes(q)) ||
-      (p.brand && p.brand.toLowerCase().includes(q)) ||
-      (p.sku && p.sku.toLowerCase().includes(q)) ||
-      (p.model_name && p.model_name.toLowerCase().includes(q))
-    ).slice(0, 30);
+    const q = bannerProductSearch.trim();
+    if (!q) return products.slice(0, 20);
+    return getJoeStoreSearchEngine(products)
+      .search(q, { adminMode: true, disableIntentFilters: true, topK: 30 })
+      .results.map(h => h.item);
   }, [products, bannerProductSearch]);
 
   const handleAddSlide = (e: React.FormEvent) => {
@@ -867,22 +864,27 @@ export const AdminDashboard: React.FC = () => {
   const fallbackFilteredOrders = orders.filter(o => {
     if (orderStatusFilter !== 'all' && o.order_status !== orderStatusFilter) return false;
     if (orderSearchDebounced) {
-      const q = orderSearchDebounced.toLowerCase();
-      return `${o.order_number} ${o.customer_name} ${o.customer_phone} ${o.customer_email || ''}`.toLowerCase().includes(q);
+      return smartTextMatches(orderSearchDebounced, `${o.order_number} ${o.customer_name} ${o.customer_phone} ${o.customer_email || ''}`);
     }
     return true;
   });
   const filteredOrders = paginatedOrders.length > 0 || ordersLoadingPage || ordersTotal > 0 ? paginatedOrders : fallbackFilteredOrders;
 
-  // Filtered products list
-  const filteredProducts = products.filter(p => {
-    if (productCatFilter !== 'all' && p.category !== productCatFilter) return false;
-    if (productSearch.trim()) {
-      const q = productSearch.toLowerCase();
-      return (p.name_ar + ' ' + p.name_en + ' ' + p.brand).toLowerCase().includes(q);
+  // Filtered products list (powered by Bilingual NLP Search Engine + Keyboard Layout Recovery)
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim();
+    if (!q) {
+      return productCatFilter === 'all' ? products : products.filter(p => p.category === productCatFilter);
     }
-    return true;
-  });
+    return getJoeStoreSearchEngine(products)
+      .search(q, {
+        adminMode: true,
+        disableIntentFilters: true,
+        categoryFilter: productCatFilter,
+        topK: products.length,
+      })
+      .results.map(h => h.item);
+  }, [products, productCatFilter, productSearch]);
 
   // Require a verified session and check the selected section before mounting its UI.
   if (sessionReady === false) return <p role="status" className="p-10 text-center">{language === 'ar' ? 'جارٍ التحقق من جلسة الدخول والصلاحيات…' : 'Verifying session and permissions…'}</p>;

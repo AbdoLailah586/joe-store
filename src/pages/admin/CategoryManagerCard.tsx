@@ -12,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { CustomCategory, Product } from '../../types';
+import { smartTextMatches } from '../../utils/nlpSearch';
 
 const CORE_PROTECTED_KEYS = new Set([
   'iphones',
@@ -75,14 +76,9 @@ export const CategoryManagerCard: React.FC<CategoryManagerCardProps> = ({
   }, [products]);
 
   const filteredCategories = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+    const q = searchTerm.trim();
     if (!q) return categories;
-    return categories.filter(
-      (c) =>
-        c.name_ar.toLowerCase().includes(q) ||
-        c.name_en.toLowerCase().includes(q) ||
-        c.key.toLowerCase().includes(q)
-    );
+    return categories.filter((c) => smartTextMatches(q, `${c.name_ar} ${c.name_en} ${c.key}`));
   }, [categories, searchTerm]);
 
   const persist = async (nextList: CustomCategory[], successMsg: string) => {

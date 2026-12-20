@@ -427,6 +427,7 @@ test('EN mode storefront pages render completely in English without leaked Arabi
   };
   const shared = {
     '../context/LanguageContext': { useLanguage: () => enLang },
+    '../utils/nlpSearch': { getJoeStoreSearchEngine: () => ({ search: () => ({ total_hits: 0, results: [] }) }), smartTextMatches: (q, t) => String(t).toLowerCase().includes(String(q).toLowerCase()) },
     '../context/StoreContext': { useStore: () => mockStore, useOptionalStore: () => mockStore },
     '../context/AuthContext': { useAuth: () => mockAuth },
     '../components/DetailsDialog': {

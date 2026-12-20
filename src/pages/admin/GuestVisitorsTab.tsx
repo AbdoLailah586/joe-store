@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { smartTextMatches } from '../../utils/nlpSearch';
 import {
   RefreshCw,
   Globe,
@@ -166,7 +167,7 @@ export const GuestVisitorsTab: React.FC<{
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
-      if (!hay.includes(q)) return false;
+      if (!smartTextMatches(q, hay)) return false;
     }
     return true;
   });

@@ -13,7 +13,7 @@ function compile(file, mocks = {}, transform = x => x) {
 }
 const address = compile('src/utils/deliveryAddress.ts');
 const { mapRowToOrder } = compile('server/store.ts', {
-  './orderWrites.js': {}, './whatsappCrm.js': {}, './paymentGateway.js': {}, './monitoring.js': { fetchWithTimeout: fetch, logStructured() {}, recordOperationalAlert: async () => {} }, '@neondatabase/serverless': { neon: () => () => {} }, '../src/utils/deliveryAddress.js': address
+  './orderWrites.js': {}, '../src/utils/nlpSearch/index.js': { getJoeStoreSearchEngine: () => ({ search: () => ({ total_hits: 0, results: [] }) }) }, './whatsappCrm.js': {}, './paymentGateway.js': {}, './monitoring.js': { fetchWithTimeout: fetch, logStructured() {}, recordOperationalAlert: async () => {} }, '@neondatabase/serverless': { neon: () => () => {} }, '../src/utils/deliveryAddress.js': address
 }, s => s.replace(/const DB_URL\s*=[\s\S]*?const sql = neon\(DB_URL\);/, 'const sql = neon("mock://delivery");'));
 
 test('delivery details, correct city and separate contact numbers survive database reload', () => {

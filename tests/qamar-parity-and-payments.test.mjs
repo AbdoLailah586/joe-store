@@ -1184,6 +1184,7 @@ test('Home displays top points banner when enabled and hides it when disabled; P
     '../../context/LanguageContext': {
       useLanguage: () => ({ formatPrice: v => `${v} ج.م` })
     },
+    '../../utils/nlpSearch': { smartTextMatches: (q, t) => String(t).toLowerCase().includes(String(q).toLowerCase()) },
     '../../services/neonDb': { neonDb: { getAdminPointsOverview: async () => null, savePointsSettings: async () => ({ success: true }), adminAdjustUserPoints: async () => ({ success: true }) } }
   });
   const panelHtml = renderToString(React.createElement(PointsPanel));
