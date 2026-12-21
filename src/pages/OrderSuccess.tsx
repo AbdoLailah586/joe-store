@@ -175,12 +175,12 @@ export const OrderSuccess: React.FC = () => {
               : <>Thank you for choosing <strong>JOE Store</strong>! Your online payment is verified and we are preparing your shipment.</>
           ) : gatewayStatus === 'pending' ? (
             ar
-              ? <>عملية الدفع للطلب <strong>#{orderNumber}</strong> قيد التأكيد من البنك أو المحفظة الإلكترونية حالياً. لا تقم بالدفع مرتين — سيتم تحديث حالة الطلب تلقائياً فور استلام التأكيد.</>
-              : <>Payment for order <strong>#{orderNumber}</strong> is awaiting confirmation from your bank or wallet. Please do not pay twice — status updates automatically.</>
+              ? <>عملية الدفع للطلب <strong>#{orderNumber}</strong> قيد التأكيد من البنك أو المحفظة الإلكترونية حالياً. لا تقم بالدفع مرتين — سيتم تأكيد الطلب وخصم المخزون تلقائياً فور وصول إشعار الدفع.</>
+              : <>Payment for order <strong>#{orderNumber}</strong> is awaiting confirmation from your bank or wallet. Please do not pay twice — your order will be confirmed automatically once verified.</>
           ) : gatewayStatus === 'failed' || gatewayStatus === 'unverified' ? (
             ar
-              ? <>تم حفظ طلبك برقم <strong>#{orderNumber}</strong>، ولم يكتمل الدفع الإلكتروني بعد. يمكنك إعادة المحاولة مباشرة عبر Paymob بدون إنشاء طلب جديد.</>
-              : <>Your order <strong>#{orderNumber}</strong> was saved, pending online payment completion. Retry securely via Paymob below without creating a duplicate order.</>
+              ? <>لم يكتمل الدفع الإلكتروني للطلب <strong>#{orderNumber}</strong>، ولم يتم تأكيد الطلب أو خصم أي كميات من المخزون بعد. يمكنك إعادة المحاولة مباشرة عبر Paymob.</>
+              : <>Online payment for <strong>#{orderNumber}</strong> did not complete — no order was confirmed and no inventory was deducted. Retry securely via Paymob below.</>
           ) : (
             ar
               ? <>شكراً لاختيارك متجر <strong>JOE Store</strong>! تم تسجيل طلبك بنجاح وجاري تجهيزه وتسليمه لشركة التوصيل.</>

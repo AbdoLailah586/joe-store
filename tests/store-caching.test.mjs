@@ -346,7 +346,10 @@ test('api/payment-callback triggers print push only when payment is verified and
     '../lib/session.js': { database: () => (async () => []) },
     '../server/store.js': { neonDb: { getStoreSettings: async () => ({}) } },
     '../server/paymentGateway.js': { processPaymentGatewayCallback: async () => gatewayOutcome },
-    '../server/rateLimit.js': { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }) }
+    '../server/rateLimit.js': { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
+    '../server/erpSync.js': { notifySahlErp: async () => ({ ok: true }) },
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
+    '../server/sahlDesktop.js': { ensureSahlDesktopTables: async () => {}, enqueueOrderToSahlDesktop: async () => {} }
   });
 
   const deps = {
@@ -358,6 +361,12 @@ test('api/payment-callback triggers print push only when payment is verified and
   const resPaid = createRes();
   await callbackHandler({ method: 'POST', url: '/api/payment-callback?provider=paymob', headers: {}, body: {} }, resPaid, deps);
   assert.equal(resPaid.statusCode, 200);
+
+  gatewayOutcome = { verified: true, paid: true, deferredFromGet: true, orderNumber: 'JOE-77' };
+  const resGetDeferred = createRes();
+  resGetDeferred.end = () => {};
+  await callbackHandler({ method: 'GET', url: '/api/payment-callback?provider=paymob', headers: {}, body: {} }, resGetDeferred, deps);
+  assert.equal(resGetDeferred.statusCode, 302);
 
   gatewayOutcome = { verified: true, paid: true, alreadyPaid: true, orderNumber: 'JOE-77' };
   const resDupPaid = createRes();

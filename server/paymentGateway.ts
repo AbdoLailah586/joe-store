@@ -726,12 +726,17 @@ export async function processPaymentGatewayCallback(params: {
   headers: Record<string, any>;
   settings: any;
   dispatchWhatsApp?: typeof dispatchWhatsAppViaCrm;
+  savePaidOrderFromCheckout?: (sql: any, order: any, paymentStatus: 'paid' | 'deposit_paid', gatewayTxnId: string) => Promise<{ status: 'inserted' | 'duplicate' | 'out_of_stock'; orderRow?: any }>;
 }): Promise<{
   verified: boolean;
   paid: boolean;
   alreadyPaid?: boolean;
   pending: boolean;
   ignored?: boolean;
+  deferredFromGet?: boolean;
+  shouldNotifyPostPayment?: boolean;
+  materializedOrder?: any;
+  pendingSnapshot?: any;
   orderNumber: string;
   gatewayTxnId: string;
   paidAmount?: number;
@@ -977,7 +982,7 @@ export async function processPaymentGatewayCallback(params: {
   const sanitizedCallbackPayload = sanitizeRawGatewayPayload(params.method === 'POST' ? params.body : params.query);
   const txStatus = paid ? 'paid' : pending ? 'pending' : 'failed';
 
-  // For non-paid callbacks, update transaction state WITHOUT ever downgrading an already-'paid' record.
+  // For non-paid callbacks, update transaction & pending checkout state WITHOUT ever downgrading an already-'paid' record.
   if (!paid) {
     await params.sql`
       UPDATE payment_transactions
@@ -997,6 +1002,16 @@ export async function processPaymentGatewayCallback(params: {
         gatewayTxnId
       });
     });
+    if (txStatus === 'failed') {
+      await params.sql`
+        UPDATE pending_checkouts
+        SET status = 'failed',
+            gateway_txn_id = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_txn_id),
+            updated_at = NOW()
+        WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+          AND status <> 'paid';
+      `.catch(() => {});
+    }
     return { verified: true, paid: false, pending, orderNumber, gatewayTxnId };
   }
 
@@ -1009,8 +1024,142 @@ export async function processPaymentGatewayCallback(params: {
   `.catch(() => []);
   const preOrder = Array.isArray(preCheckRows) ? preCheckRows[0] : undefined;
 
+  const dispatchDeferredPostPaymentSideEffects = async (
+    orderRow: any,
+    snapshot: any,
+    expectedTotal: number,
+    isDeposit: boolean
+  ) => {
+    let storeHelpers: any = null;
+    try {
+      storeHelpers = await import('./store.js');
+    } catch {
+      storeHelpers = null;
+    }
+    const ord = storeHelpers?.mapRowToOrder ? storeHelpers.mapRowToOrder(orderRow) : (snapshot || orderRow);
+    const crm = resolveCrmConfig(params.settings);
+    if (params.settings?.meta_capi_enabled !== false) {
+      await Promise.race([
+        sendMetaConversionEvent({
+          pixelId: params.settings?.meta_pixel_id,
+          eventName: 'Purchase',
+          eventId: ord.order_number || orderNumber,
+          value: expectedTotal,
+          orderNumber: ord.order_number || orderNumber,
+          phone: ord.customer_whatsapp || ord.customer_phone,
+          email: ord.customer_email,
+          city: ord.city || ord.governorate,
+          country: 'eg',
+          externalId: ord.user_id || ord.customer_id || undefined,
+          contentIds: Array.isArray(ord.items) ? ord.items.map((i: any) => String(i?.product?.id || '')).filter(Boolean) : []
+        }),
+        new Promise(resolve => setTimeout(resolve, 2000))
+      ]).catch(() => {});
+    }
+    if (crm.configured) {
+      const dispatch = params.dispatchWhatsApp || dispatchWhatsAppViaCrm;
+      const tasks: Promise<any>[] = [];
+      const customerPhone = ord.customer_whatsapp || ord.customer_phone;
+      if (crm.shouldAutoSend('order_confirmed') && customerPhone) {
+        tasks.push(
+          dispatch(params.sql, {
+            recipient: customerPhone,
+            text: buildServerOrderWhatsAppMessage('order_confirmed', ord, params.settings),
+            type: 'order_confirmed',
+            orderId: ord.id,
+            orderNumber: ord.order_number,
+            settings: params.settings
+          }).catch(err => {
+            void recordOperationalAlert(params.sql, {
+              severity: 'warn',
+              source: 'paymentGateway.dispatchOrderConfirmed',
+              message: String(err?.message || err),
+              orderNumber,
+              gatewayTxnId
+            });
+          })
+        );
+      }
+      if (crm.shouldAutoSend('payment_verified') && customerPhone) {
+        tasks.push(
+          dispatch(params.sql, {
+            recipient: customerPhone,
+            text: buildServerOrderWhatsAppMessage('payment_verified', ord, params.settings),
+            type: 'payment_verified',
+            orderId: ord.id,
+            orderNumber: ord.order_number,
+            settings: params.settings
+          }).catch(err => {
+            void recordOperationalAlert(params.sql, {
+              severity: 'error',
+              source: 'paymentGateway.dispatchWhatsApp',
+              message: String(err?.message || err),
+              orderNumber,
+              gatewayTxnId
+            });
+          })
+        );
+      }
+      if (crm.shouldAutoSend('admin_new_order') && crm.adminAlertRecipients.length) {
+        const adminMsg = buildServerOrderWhatsAppMessage('admin_new_order', { ...ord, payment_status: isDeposit ? 'deposit_paid' : 'paid' }, params.settings);
+        for (const adminPhone of crm.adminAlertRecipients) {
+          tasks.push(
+            dispatch(params.sql, {
+              recipient: adminPhone,
+              text: adminMsg,
+              type: 'admin_new_order',
+              orderId: ord.id,
+              orderNumber: ord.order_number,
+              settings: params.settings
+            }).catch(err => {
+              void recordOperationalAlert(params.sql, {
+                severity: 'warn',
+                source: 'paymentGateway.dispatchAdminNewOrder',
+                message: String(err?.message || err),
+                orderNumber,
+                gatewayTxnId
+              });
+            })
+          );
+        }
+      }
+      if (tasks.length) await Promise.allSettled(tasks);
+    }
+  };
+
   if (preOrder) {
     if (['paid', 'deposit_paid', 'verified'].includes(preOrder.payment_status)) {
+      // If GET redirect materialized the order first, let the arriving POST webhook fire deferred notifications once.
+      if (params.method === 'POST') {
+        const claimedRows = await params.sql`
+          UPDATE pending_checkouts
+          SET notifications_sent = true, updated_at = NOW()
+          WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+            AND notifications_sent = false
+          RETURNING *;
+        `.catch(() => []);
+        const claimedPc = Array.isArray(claimedRows) ? claimedRows[0] : undefined;
+        if (claimedPc) {
+          const snap = typeof claimedPc.order_payload === 'string'
+            ? (() => { try { return JSON.parse(claimedPc.order_payload); } catch { return null; } })()
+            : claimedPc.order_payload;
+          const isDep = preOrder.payment_status === 'deposit_paid' || claimedPc.payment_scope === 'deposit';
+          const expTotal = isDep && Number(claimedPc.deposit_amount) > 0 ? Number(claimedPc.deposit_amount) : Number(preOrder.total || claimedPc.total || 0);
+          await dispatchDeferredPostPaymentSideEffects(preOrder, snap, expTotal, isDep);
+          return {
+            verified: true,
+            paid: true,
+            alreadyPaid: false,
+            shouldNotifyPostPayment: true,
+            materializedOrder: preOrder,
+            pendingSnapshot: snap,
+            pending: false,
+            orderNumber: preOrder.order_number || orderNumber,
+            gatewayTxnId,
+            paidAmount: gatewayPaidAmount ?? expTotal
+          };
+        }
+      }
       return {
         verified: true,
         paid: true,
@@ -1086,6 +1235,228 @@ export async function processPaymentGatewayCallback(params: {
         settings: params.settings,
         notifyAdmin: true
       });
+    }
+  }
+
+  // No row in orders yet — check deferred pending_checkouts (new Paymob flow: order + stock happen ONLY after payment!).
+  if (!preOrder) {
+    const pcRows = await params.sql`
+      SELECT id, order_id, order_number, customer_id, customer_phone, customer_email,
+             payment_method, payment_scope, deposit_amount, total, order_payload, status, notifications_sent
+      FROM pending_checkouts
+      WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+      LIMIT 1;
+    `.catch(() => []);
+    const pcRow = Array.isArray(pcRows) ? pcRows[0] : undefined;
+    if (pcRow) {
+      const isDepositPc = pcRow.payment_scope === 'deposit' && Number(pcRow.deposit_amount) > 0 && Number(pcRow.deposit_amount) < Number(pcRow.total || 0);
+      const expectedPcTotal = isDepositPc ? Number(pcRow.deposit_amount) : Number(pcRow.total || 0);
+      if (
+        gatewayPaidAmount !== null &&
+        Number.isFinite(expectedPcTotal) &&
+        expectedPcTotal > 0 &&
+        Math.round(gatewayPaidAmount * 100) + 1 < Math.round(expectedPcTotal * 100)
+      ) {
+        await params.sql`
+          UPDATE payment_transactions
+          SET status = 'failed',
+              gateway_txn_id = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_txn_id),
+              raw_payload = ${JSON.stringify(sanitizedCallbackPayload)}::jsonb,
+              updated_at = NOW()
+          WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+            AND status <> 'paid';
+        `.catch(() => {});
+        await params.sql`
+          UPDATE pending_checkouts
+          SET status = 'failed', gateway_txn_id = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_txn_id), updated_at = NOW()
+          WHERE id = ${pcRow.id} AND status <> 'paid';
+        `.catch(() => {});
+        await recordOperationalAlert(params.sql, {
+          severity: 'critical',
+          source: 'paymentGateway.amountMismatch',
+          message: `تعارض مبلغ الدفع! المدفوع في ${provider}: ${gatewayPaidAmount} ج.م بينما قيمة الطلب ${expectedPcTotal} ج.م.`,
+          orderNumber,
+          gatewayTxnId,
+          metadata: { gatewayPaidAmount, expectedTotal: expectedPcTotal, provider },
+          settings: params.settings,
+          notifyAdmin: true
+        });
+        return { verified: true, paid: false, pending: false, orderNumber, gatewayTxnId, error: 'Paid amount mismatch' };
+      }
+      if (
+        gatewayPaidAmount !== null &&
+        Number.isFinite(expectedPcTotal) &&
+        expectedPcTotal > 0 &&
+        gatewayPaidAmount > expectedPcTotal + 1
+      ) {
+        void recordOperationalAlert(params.sql, {
+          severity: 'warn',
+          source: 'paymentGateway.overpayment',
+          message: `زيادة في مبلغ الدفع عبر ${provider}: المدفوع ${gatewayPaidAmount} ج.م مقابل ${expectedPcTotal} ج.م للطلب #${orderNumber}.`,
+          orderNumber,
+          gatewayTxnId,
+          metadata: { gatewayPaidAmount, expectedTotal: expectedPcTotal, provider },
+          settings: params.settings,
+          notifyAdmin: true
+        });
+      }
+
+      const snapshotOrder = typeof pcRow.order_payload === 'string'
+        ? (() => { try { return JSON.parse(pcRow.order_payload); } catch { return null; } })()
+        : pcRow.order_payload;
+      if (!snapshotOrder || !Array.isArray(snapshotOrder.items)) {
+        await recordOperationalAlert(params.sql, {
+          severity: 'critical',
+          source: 'paymentGateway.invalidPendingSnapshot',
+          message: `دفعة ناجحة للطلب #${orderNumber} لكن بيانات السلة في pending_checkouts غير صالحة!`,
+          orderNumber,
+          gatewayTxnId,
+          settings: params.settings,
+          notifyAdmin: true
+        });
+        return { verified: true, paid: false, pending: false, orderNumber, gatewayTxnId, error: 'Invalid pending checkout payload' };
+      }
+
+      let savePaidFn = params.savePaidOrderFromCheckout;
+      if (!savePaidFn) {
+        const orderWrites = await import('./orderWrites.js');
+        savePaidFn = orderWrites.savePaidOrderFromCheckout;
+      }
+      const targetPaidStatus: 'paid' | 'deposit_paid' = isDepositPc ? 'deposit_paid' : 'paid';
+      const mat = await savePaidFn(params.sql, snapshotOrder, targetPaidStatus, gatewayTxnId);
+
+      await params.sql`
+        UPDATE pending_checkouts
+        SET status = 'paid',
+            gateway_txn_id = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_txn_id),
+            completed_at = COALESCE(completed_at, NOW()),
+            updated_at = NOW()
+        WHERE id = ${pcRow.id};
+      `.catch(() => {});
+
+      await params.sql`
+        UPDATE payment_transactions
+        SET status = 'paid',
+            gateway_txn_id = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_txn_id),
+            gateway_reference = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_reference),
+            checkout_url = NULL,
+            raw_payload = ${JSON.stringify(sanitizedCallbackPayload)}::jsonb,
+            updated_at = NOW()
+        WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+          AND status <> 'paid';
+      `.catch(err => {
+        void recordOperationalAlert(params.sql, {
+          severity: 'error',
+          source: 'paymentGateway.updateTransaction',
+          message: String(err?.message || err),
+          orderNumber,
+          gatewayTxnId
+        });
+      });
+
+      const orderRow = mat.orderRow || snapshotOrder;
+      if (mat.status === 'out_of_stock') {
+        await recordOperationalAlert(params.sql, {
+          severity: 'critical',
+          source: 'paymentGateway.paidOutOfStock',
+          message: `تنبيه عاجل: دفعة ناجحة عبر ${provider} بقيمة ${gatewayPaidAmount ?? expectedPcTotal} ج.م للطلب #${orderNumber} ولكن المخزون نفد أو تم إخفاء المنتج أثناء الدفع! تم حفظ الطلب للمراجعة.`,
+          orderNumber,
+          gatewayTxnId,
+          settings: params.settings,
+          notifyAdmin: true
+        });
+      }
+
+      if (mat.status === 'inserted' || mat.status === 'out_of_stock') {
+        // Coupon & loyalty points finalize atomically once the paid order is created.
+        if (snapshotOrder.coupon_code && typeof params.sql?.query === 'function') {
+          const couponKey = String(snapshotOrder.coupon_code).trim().toUpperCase();
+          const redeemer = String(pcRow.customer_id || pcRow.customer_email || pcRow.customer_phone || 'customer').trim();
+          await params.sql.query(
+            `INSERT INTO coupon_redemptions (coupon_code, redeemer_key, order_id, order_number)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (coupon_code, redeemer_key) DO NOTHING`,
+            [couponKey, redeemer, String(orderRow.id || pcRow.order_id), String(orderRow.order_number || orderNumber)]
+          ).catch(() => {});
+          if (Array.isArray(params.settings?.coupons)) {
+            try {
+              const storeMod = await import('./store.js');
+              if (storeMod?.neonDb?.updateStoreSettings) {
+                const nextCoupons = params.settings.coupons.map((cp: any) =>
+                  String(cp?.code || '').trim().toUpperCase() === couponKey
+                    ? { ...cp, used_by: Array.from(new Set([...(Array.isArray(cp.used_by) ? cp.used_by : []), redeemer])) }
+                    : cp
+                );
+                await storeMod.neonDb.updateStoreSettings({ ...params.settings, coupons: nextCoupons }).catch(() => {});
+              }
+            } catch {}
+          }
+        }
+        try {
+          const ptsMod = await import('../lib/points.js');
+          const pCfg = ptsMod.resolvePointsSettings(params.settings);
+          const customerUserId = String(pcRow.customer_id || '').trim();
+          if (customerUserId && Number(snapshotOrder.points_redeemed || 0) > 0) {
+            await ptsMod.redeemPointsFifo(params.sql, {
+              userId: customerUserId,
+              pointsToRedeem: Number(snapshotOrder.points_redeemed),
+              orderNumber: String(orderRow.order_number || orderNumber)
+            }).catch(() => {});
+          }
+          if (customerUserId && pCfg.enabled && pCfg.award_order_on === 'order_placed' && Number(snapshotOrder.points_earned || 0) > 0) {
+            await ptsMod.grantPoints(params.sql, {
+              userId: customerUserId,
+              points: Number(snapshotOrder.points_earned),
+              source: 'order_reward',
+              referenceId: String(orderRow.order_number || orderNumber),
+              note: `نقاط مكافأة على الطلب #${orderRow.order_number || orderNumber} (+${snapshotOrder.points_earned} نقطة)`,
+              expiryMonths: pCfg.expiry_months
+            }).catch(() => {});
+          }
+        } catch {}
+        try {
+          const storeMod = await import('./store.js');
+          if (storeMod?.logAudit) {
+            await storeMod.logAudit({
+              actorName: `Gateway (${provider})`,
+              action: 'PAYMENT_VERIFIED_GATEWAY',
+              entity: 'order',
+              entityId: String(orderRow.order_number || orderNumber),
+              after: { payment_status: targetPaidStatus, gatewayTxnId, provider, amount: gatewayPaidAmount ?? expectedPcTotal, deferred: true }
+            }).catch(() => {});
+          }
+        } catch {}
+      }
+
+      // Only POST webhook runs external HTTP notifications (WhatsApp, Meta CAPI, Print Push, ERP, Sahl Desktop),
+      // so the customer's GET redirect returns instantly!
+      let claimedNotify = false;
+      if (params.method === 'POST') {
+        const claimed = await params.sql`
+          UPDATE pending_checkouts
+          SET notifications_sent = true, updated_at = NOW()
+          WHERE id = ${pcRow.id} AND notifications_sent = false
+          RETURNING id;
+        `.catch(() => []);
+        claimedNotify = Array.isArray(claimed) && claimed.length > 0;
+        if (claimedNotify) {
+          await dispatchDeferredPostPaymentSideEffects(orderRow, snapshotOrder, expectedPcTotal, isDepositPc);
+        }
+      }
+
+      return {
+        verified: true,
+        paid: true,
+        alreadyPaid: mat.status === 'duplicate' && !claimedNotify,
+        deferredFromGet: params.method === 'GET',
+        shouldNotifyPostPayment: claimedNotify,
+        materializedOrder: orderRow,
+        pendingSnapshot: snapshotOrder,
+        pending: false,
+        orderNumber: String(orderRow.order_number || orderNumber),
+        gatewayTxnId,
+        paidAmount: gatewayPaidAmount ?? expectedPcTotal
+      };
     }
   }
 

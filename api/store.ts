@@ -1488,18 +1488,30 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
 
     const rows = await sql`SELECT * FROM orders WHERE upper(order_number) = ${orderNumber} LIMIT 1;`;
     const ordRow = rows?.[0];
-    if (!ordRow) throw fail(404, 'الطلب غير موجود.');
+    let pcRow: any = null;
+    if (!ordRow) {
+      const pcRows = await sql`SELECT * FROM pending_checkouts WHERE upper(order_number) = ${orderNumber} LIMIT 1;`.catch(() => []);
+      pcRow = pcRows?.[0] || null;
+      if (!pcRow) throw fail(404, 'الطلب غير موجود.');
+    }
 
-    const ownsBySession = Boolean(user?.email && ordRow.customer_email && String(ordRow.customer_email).toLowerCase() === user.email.toLowerCase());
-    const ownsByPhone = Boolean(rawPhone && rawPhone.length === 11 && ordRow.customer_phone === rawPhone);
+    const refRow = ordRow || pcRow;
+    const ownsBySession = Boolean(user?.email && refRow.customer_email && String(refRow.customer_email).toLowerCase() === user.email.toLowerCase());
+    const ownsByPhone = Boolean(rawPhone && rawPhone.length === 11 && refRow.customer_phone === rawPhone);
     if (!ownsBySession && !ownsByPhone) throw forbidden();
-    if (ordRow.status === 'cancelled') throw fail(400, 'هذا الطلب ملغى ولا يمكن سداد قيمته.');
-    if (['paid', 'deposit_paid', 'verified'].includes(ordRow.payment_status)) {
-      return { success: true, already_paid: true, order_number: ordRow.order_number, payment_status: ordRow.payment_status };
+    if (ordRow) {
+      if (ordRow.status === 'cancelled') throw fail(400, 'هذا الطلب ملغى ولا يمكن سداد قيمته.');
+      if (['paid', 'deposit_paid', 'verified'].includes(ordRow.payment_status)) {
+        return { success: true, already_paid: true, order_number: ordRow.order_number, payment_status: ordRow.payment_status };
+      }
+    } else if (pcRow.status === 'paid') {
+      return { success: true, already_paid: true, order_number: pcRow.order_number, payment_status: 'paid' };
     }
 
     const orderSettings = store.getStoreSettings ? (await store.getStoreSettings().catch(() => null)) || {} : {};
-    const mapped = mapRowToOrder(ordRow);
+    const mapped = ordRow
+      ? mapRowToOrder(ordRow)
+      : (typeof pcRow.order_payload === 'string' ? JSON.parse(pcRow.order_payload) : pcRow.order_payload);
     const nextMethod = requestedMethodRaw === 'wallet' || requestedMethodRaw === 'vodafone_cash'
       ? 'vodafone_cash'
       : requestedMethodRaw === 'card' || requestedMethodRaw === 'credit_card'
@@ -1512,18 +1524,47 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       throw fail(400, 'طريقة الدفع المختارة غير متاحة حالياً عبر بوابة الدفع.');
     }
 
+    // For pending_checkouts retries, verify items are still active & in stock before opening a new payment page.
+    if (pcRow && Array.isArray(mapped?.items) && mapped.items.length > 0) {
+      const pIds = Array.from(new Set(mapped.items.map((i: any) => String(i?.product?.id || '')).filter(Boolean)));
+      if (pIds.length) {
+        const dbProds = await sql`SELECT id, stock_quantity, is_active FROM products WHERE id = ANY(${pIds});`.catch(() => []);
+        if (Array.isArray(dbProds) && dbProds.length > 0) {
+          const mapP = new Map(dbProds.map((r: any) => [r.id, r]));
+          for (const it of mapped.items) {
+            const p: any = mapP.get(it?.product?.id);
+            if (!p || p.is_active === false || Number(p.stock_quantity || 0) < Number(it?.quantity || 1)) {
+              throw fail(400, 'أحد المنتجات في هذا الطلب لم يعد متوفراً بالكمية المطلوبة. حدّث السلة.');
+            }
+          }
+        }
+      }
+    }
+
+    const targetOrderNumber = String(refRow.order_number);
     const gatewaySession = await createGatewayCheckoutSession(sql, {
       order: { ...mapped, payment_method: nextMethod },
       baseUrl: resolveRequestOrigin(req),
       settings: orderSettings,
-      retryKey: `retry-${ordRow.order_number}-${Date.now()}-${randomBytes(3).toString('hex')}`
+      retryKey: `retry-${targetOrderNumber}-${Date.now()}-${randomBytes(3).toString('hex')}`
     });
-    if (nextMethod !== ordRow.payment_method) {
+    if (ordRow && nextMethod !== ordRow.payment_method) {
       await sql`UPDATE orders SET payment_method = ${nextMethod}, updated_at = NOW() WHERE id = ${ordRow.id} AND payment_status = 'unpaid';`.catch(() => {});
+    }
+    if (pcRow) {
+      await sql`
+        UPDATE pending_checkouts
+        SET payment_method = ${nextMethod},
+            order_payload = ${JSON.stringify({ ...mapped, payment_method: nextMethod })}::jsonb,
+            status = 'pending',
+            expires_at = NOW() + INTERVAL '2 hours',
+            updated_at = NOW()
+        WHERE id = ${pcRow.id} AND status <> 'paid';
+      `.catch(() => {});
     }
     return {
       success: true,
-      order_number: ordRow.order_number,
+      order_number: targetOrderNumber,
       checkout_url: gatewaySession.checkoutUrl,
       payment: {
         provider: gatewaySession.provider,
@@ -1536,8 +1577,6 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const order=args[0];
     if(!order||!Array.isArray(order.items)||!order.items.length||order.items.length>100) throw fail(400,'الطلب غير صالح.');
     const ip = extractClientIp(req);
-    const ipGate = await checkRateLimit(sql, { key: `create-order-ip:${ip}`, maxHits: 12, windowSeconds: 600, blockSeconds: 600 });
-    if(!ipGate.allowed) throw fail(429,'طلبات كثيرة متتالية. انتظر قليلاً ثم أعد المحاولة.');
     const rawIdempotencyKey = String(order.idempotency_key || req.headers?.['x-idempotency-key'] || '').trim().slice(0, 160);
     const idempotencyKey = /^[A-Za-z0-9_.:-]{8,160}$/.test(rawIdempotencyKey) ? rawIdempotencyKey : undefined;
 
@@ -1549,11 +1588,16 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     }
     const normalizedPaymentMethod = requestedPaymentMethod === 'wallet' ? 'vodafone_cash' : requestedPaymentMethod;
     if(phone.length!==11||!order.customer_name?.trim()||!order.address_details?.trim()||!['cod','vodafone_cash','credit_card','card'].includes(normalizedPaymentMethod)) throw fail(400,'راجع اسم العميل والهاتف والعنوان وطريقة الدفع.');
-    const phoneGate = await checkRateLimit(sql, { key: `create-order-phone:${phone}`, maxHits: 6, windowSeconds: 600, blockSeconds: 300 });
-    if(!phoneGate.allowed) throw fail(429,'تم تسجيل عدة طلبات من نفس الرقم خلال فترة قصيرة. انتظر قليلاً.');
 
-    let orderSettings: any = null;
-    try { orderSettings = store.getStoreSettings ? await store.getStoreSettings() : null; } catch {}
+    // Run IP rate limit, phone rate limit, and settings load in parallel to keep checkout fast.
+    const [ipGate, phoneGate, orderSettingsLoaded] = await Promise.all([
+      checkRateLimit(sql, { key: `create-order-ip:${ip}`, maxHits: 12, windowSeconds: 600, blockSeconds: 600 }),
+      checkRateLimit(sql, { key: `create-order-phone:${phone}`, maxHits: 6, windowSeconds: 600, blockSeconds: 300 }),
+      store.getStoreSettings ? Promise.resolve(store.getStoreSettings()).catch(() => null) : Promise.resolve(null)
+    ]);
+    if(!ipGate.allowed) throw fail(429,'طلبات كثيرة متتالية. انتظر قليلاً ثم أعد المحاولة.');
+    if(!phoneGate.allowed) throw fail(429,'تم تسجيل عدة طلبات من نفس الرقم خلال فترة قصيرة. انتظر قليلاً.');
+    const orderSettings: any = orderSettingsLoaded;
 
     const depositCfg = typeof resolveDepositSettings === 'function'
       ? resolveDepositSettings(orderSettings)
@@ -1562,6 +1606,55 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     if (normalizedPaymentMethod === 'cod' && !depositCfg.allowCod) {
       throw fail(400, 'الدفع عند الاستلام بدون عربون غير متاح. يرجى الدفع بالبطاقة البنكية أو المحفظة الإلكترونية عبر Paymob.');
     }
+
+    const resolvePendingReplayResult = async (pc: any) => {
+      const sameCaller =
+        pc.customer_phone === phone ||
+        (user?.email && pc.customer_email && String(pc.customer_email).toLowerCase() === user.email.toLowerCase());
+      if (!sameCaller) throw fail(409, 'مفتاح الطلب مكرر لحساب آخر.');
+      if (pc.status === 'paid') {
+        return {
+          success: true,
+          duplicate: true,
+          already_paid: true,
+          id: pc.order_id,
+          order_number: pc.order_number,
+          invoice_number: `INV-${pc.order_number}`,
+          payment_status: pc.payment_scope === 'deposit' ? 'deposit_paid' : 'paid'
+        };
+      }
+      const snap = typeof pc.order_payload === 'string' ? JSON.parse(pc.order_payload) : pc.order_payload;
+      const gatewaySession = await createGatewayCheckoutSession(sql, {
+        order: { ...snap, payment_method: normalizedPaymentMethod },
+        baseUrl: resolveRequestOrigin(req),
+        settings: orderSettings,
+        retryKey: pc.payment_method === normalizedPaymentMethod ? idempotencyKey : `retry-${pc.order_number}-${Date.now()}-${randomBytes(2).toString('hex')}`
+      });
+      return {
+        success: true,
+        duplicate: true,
+        deferred: true,
+        id: pc.order_id,
+        order_number: pc.order_number,
+        invoice_number: `INV-${pc.order_number}`,
+        subtotal: Number(snap?.subtotal || 0),
+        discount: Number(snap?.discount || 0),
+        points_redeemed: Number(snap?.points_redeemed || 0),
+        points_discount: Number(snap?.points_discount || 0),
+        points_earned: Number(snap?.points_earned || 0),
+        shipping_fee: Number(snap?.shipping_fee || 0),
+        total: Number(pc.total || snap?.total || 0),
+        payment_scope: pc.payment_scope,
+        deposit_amount: Number(pc.deposit_amount || 0),
+        remaining_amount: Math.max(0, Number(pc.total || 0) - Number(pc.deposit_amount || 0)),
+        checkout_url: gatewaySession.checkoutUrl,
+        payment: {
+          provider: gatewaySession.provider,
+          mode: gatewaySession.mode,
+          transactionId: gatewaySession.transactionId
+        }
+      };
+    };
 
     const resolveReplayResult = async (existing: any) => {
       const sameCaller =
@@ -1607,36 +1700,48 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       };
     };
 
-    // Idempotent replay check: never create duplicate orders or double-charge on retries
+    // Idempotent replay check across materialized orders AND pending_checkouts.
     if (idempotencyKey && typeof sql === 'function') {
       try {
-        const existingRows = await sql`
-          SELECT id, order_number, invoice_number, customer_phone, customer_email, total, payment_method, payment_status, status
-          FROM orders
-          WHERE idempotency_key = ${idempotencyKey}
-          LIMIT 1;
-        `;
-        const existing = existingRows?.[0];
-        if (existing) {
-          return await resolveReplayResult(existing);
+        const [existingRows, existingPcRows] = await Promise.all([
+          sql`
+            SELECT id, order_number, invoice_number, customer_phone, customer_email, total, payment_method, payment_status, status
+            FROM orders
+            WHERE idempotency_key = ${idempotencyKey}
+            LIMIT 1;
+          `,
+          sql`
+            SELECT * FROM pending_checkouts
+            WHERE idempotency_key = ${idempotencyKey}
+            LIMIT 1;
+          `.catch(() => [])
+        ]);
+        if (existingRows?.[0]) {
+          return await resolveReplayResult(existingRows[0]);
+        }
+        if (existingPcRows?.[0]) {
+          return await resolvePendingReplayResult(existingPcRows[0]);
         }
       } catch (idempErr: any) {
         if (idempErr?.status) throw idempErr;
       }
     }
 
-    // Fetch authoritative DB prices when products table exists; fallback to validated items otherwise (saveOrder also enforces DB price lock)
+    // Fetch authoritative DB prices & available stock (read-only for gateway orders; saveOrder locks for non-gateway).
     let authoritativeItems = order.items;
     if (typeof sql === 'function') {
       try {
         const productIds = Array.from(new Set(order.items.map((i: any) => String(i.product.id))));
-        const dbProducts = await sql`SELECT id, price, is_active FROM products WHERE id = ANY(${productIds});`;
+        const dbProducts = await sql`SELECT id, price, stock_quantity, is_active FROM products WHERE id = ANY(${productIds});`;
         if (Array.isArray(dbProducts) && dbProducts.length > 0) {
           const priceMap = new Map(dbProducts.map((r: any) => [r.id, r]));
           authoritativeItems = order.items.map((i: any) => {
             const dbRow: any = priceMap.get(i.product.id);
             if (!dbRow || dbRow.is_active === false || Number(dbRow.price) <= 0) {
               throw fail(400, 'أحد المنتجات غير متاح حالياً.');
+            }
+            if (dbRow.stock_quantity !== undefined && Number(dbRow.stock_quantity) < Number(i.quantity)) {
+              throw fail(400, 'الكمية المطلوبة من أحد المنتجات غير متوفرة حالياً في المخزون.');
             }
             const dbPrice = Number(dbRow.price);
             if (Math.abs(dbPrice - Number(i.product.price)) > 0.011) {
@@ -1781,6 +1886,105 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       payment_status: 'unpaid',
       order_status: 'pending'
     };
+    // FAST DEFERRED GATEWAY PATH:
+    // For online payments (Paymob card/wallet, deposit or full), DO NOT create the order,
+    // DO NOT deduct stock, DO NOT burn coupons/points, and DO NOT wait for WhatsApp/ERP/Sahl!
+    // Store a snapshot in `pending_checkouts` and redirect immediately to Paymob (~0.5-0.8s).
+    // The order, stock deduction, and all background notifications happen ONLY after Paymob confirms payment.
+    if (gatewayActiveForOrder) {
+      if (couponResult.couponCode && typeof sql?.query === 'function') {
+        const couponCodeKey = String(couponResult.couponCode).trim().toUpperCase();
+        const redeemerCandidates = Array.from(
+          new Set(
+            [user?.id, user?.email ? String(user.email).toLowerCase() : '', phone]
+              .map(v => String(v || '').trim())
+              .filter(Boolean)
+          )
+        );
+        const alreadyRows = await sql.query(
+          `SELECT 1 AS hit FROM coupon_redemptions WHERE coupon_code = $1 AND redeemer_key = ANY($2::text[]) LIMIT 1`,
+          [couponCodeKey, redeemerCandidates.length ? redeemerCandidates : [phone]]
+        ).catch(() => []);
+        if (Array.isArray(alreadyRows) && alreadyRows[0]) {
+          throw fail(400, 'لقد استخدمت كود الخصم هذا مسبقاً.');
+        }
+      }
+
+      const pendingId = `pchk-${Date.now()}-${randomBytes(4).toString('hex')}`;
+      if (typeof sql === 'function') {
+        const insertedPc = await sql`
+          INSERT INTO pending_checkouts (
+            id, order_id, order_number, idempotency_key, customer_id, customer_phone, customer_email,
+            payment_method, payment_scope, deposit_amount, total, order_payload, status
+          )
+          VALUES (
+            ${pendingId}, ${safeOrderId}, ${safeOrderNumber}, ${idempotencyKey || null}, ${user?.id || null},
+            ${phone}, ${user?.email || null}, ${normalizedPaymentMethod}, ${effectiveScope},
+            ${depositAmount}, ${serverTotal}, ${JSON.stringify(fullOrder)}::jsonb, 'pending'
+          )
+          ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+          RETURNING id;
+        `.catch(() => null);
+        if (idempotencyKey && Array.isArray(insertedPc) && insertedPc.length === 0) {
+          const existingPc = await sql`SELECT * FROM pending_checkouts WHERE idempotency_key = ${idempotencyKey} LIMIT 1;`.catch(() => []);
+          if (existingPc?.[0]) {
+            return await resolvePendingReplayResult(existingPc[0]);
+          }
+          const existingOrd = await sql`
+            SELECT id, order_number, invoice_number, customer_phone, customer_email, total, payment_method, payment_status, status
+            FROM orders WHERE idempotency_key = ${idempotencyKey} LIMIT 1;
+          `.catch(() => []);
+          if (existingOrd?.[0]) {
+            return await resolveReplayResult(existingOrd[0]);
+          }
+        }
+      }
+
+      let gatewaySession: any;
+      try {
+        gatewaySession = await createGatewayCheckoutSession(sql, {
+          order: fullOrder,
+          baseUrl: resolveRequestOrigin(req),
+          settings: orderSettings
+        });
+      } catch (gwErr: any) {
+        await sql`UPDATE pending_checkouts SET status = 'failed', updated_at = NOW() WHERE id = ${pendingId};`.catch(() => {});
+        await recordOperationalAlert(sql, {
+          severity: 'error',
+          source: 'createOrder.gatewayInit',
+          message: String(gwErr?.message || gwErr),
+          orderNumber: safeOrderNumber,
+          settings: orderSettings,
+          notifyAdmin: true
+        });
+        throw fail(502, gwErr?.message || 'تعذر الاتصال ببوابة الدفع الإلكتروني حالياً.');
+      }
+
+      return {
+        success: true,
+        deferred: true,
+        id: safeOrderId,
+        order_number: safeOrderNumber,
+        invoice_number: invoiceNumber,
+        subtotal,
+        discount: serverDiscount,
+        points_redeemed: serverPointsRedeemed,
+        points_discount: serverPointsDiscount,
+        points_earned: expectedEarnedPoints,
+        shipping_fee: serverShipping,
+        total: serverTotal,
+        payment_scope: effectiveScope,
+        deposit_amount: depositAmount,
+        remaining_amount: remainingAmount,
+        payment: {
+          provider: gatewaySession.provider,
+          mode: gatewaySession.mode,
+          transactionId: gatewaySession.transactionId
+        },
+        checkout_url: gatewaySession.checkoutUrl
+      };
+    }
+
     let claimedCouponCode = '';
     if (couponResult.couponCode && typeof sql?.query === 'function') {
       const couponCodeKey = String(couponResult.couponCode).trim().toUpperCase();
@@ -2469,6 +2673,7 @@ export default async function handler(req:any,res:any,deps?:any) {
     const jobStats = await processPendingBackgroundJobs(sql, settings, 30);
     await sql`DELETE FROM password_reset_tokens WHERE expires_at < NOW() - INTERVAL '7 days';`.catch(() => {});
     await sql`DELETE FROM security_rate_limits WHERE window_start < NOW() - INTERVAL '7 days' AND (blocked_until IS NULL OR blocked_until < NOW());`.catch(() => {});
+    await sql`DELETE FROM pending_checkouts WHERE status IN ('pending', 'failed', 'expired') AND created_at < NOW() - INTERVAL '7 days';`.catch(() => {});
     return res.status(200).json({ ok: true, timestamp: new Date().toISOString(), jobs: jobStats });
   }
   const parsedPostBody = req.method === 'POST'

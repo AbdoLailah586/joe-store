@@ -2,8 +2,10 @@ import { database } from '../lib/session.js';
 import { neonDb } from '../server/store.js';
 import { processPaymentGatewayCallback } from '../server/paymentGateway.js';
 import { notifyPrintQueueChanged } from '../server/printPush.js';
-import { ensureSahlDesktopTables } from '../server/sahlDesktop.js';
+import { ensureSahlDesktopTables, enqueueOrderToSahlDesktop } from '../server/sahlDesktop.js';
 import { checkRateLimit, extractClientIp } from '../server/rateLimit.js';
+import { notifySahlErp } from '../server/erpSync.js';
+import { enqueueBackgroundJob } from '../server/jobs.js';
 
 export default async function handler(req: any, res: any, deps?: any) {
   res.setHeader('Cache-Control', 'no-store');
@@ -68,18 +70,59 @@ export default async function handler(req: any, res: any, deps?: any) {
     return res.status(200).json({ received: true, ignored: true });
   }
 
-  const isFreshPayment = Boolean(result.verified && result.paid && !result.alreadyPaid);
+  // On deferred GET redirects, skip slow external notifications so the customer sees Order Success immediately;
+  // Paymob's POST S2S webhook claims `notifications_sent = true` and runs them all cleanly off the browser path.
+  const shouldTriggerSideEffects =
+    Boolean(result.shouldNotifyPostPayment) ||
+    Boolean(result.verified && result.paid && !result.alreadyPaid && !result.deferredFromGet);
+
   const pushNotify = deps?.notifyPrintQueueChanged || (!deps ? notifyPrintQueueChanged : null);
-  if (pushNotify && isFreshPayment) {
+  if (pushNotify && shouldTriggerSideEffects) {
     await pushNotify({
       event: 'payment_paid',
       orderNumber: result.orderNumber
     }).catch(() => {});
   }
-  if (!deps && isFreshPayment && result.orderNumber) {
+  if (!deps && shouldTriggerSideEffects && result.orderNumber) {
+    const snap = result.pendingSnapshot || result.materializedOrder;
+    const paidAmt = Number(result.paidAmount || 0);
+    if (result.shouldNotifyPostPayment && snap) {
+      const items = Array.isArray(snap.items) ? snap.items : [];
+      const itemsSum = items.reduce((s: number, it: any) => s + Number(it?.quantity || 0) * Number(it?.product?.price || 0), 0);
+      await notifySahlErp(
+        sql,
+        {
+          event: 'order_created',
+          orderId: String(snap.id || result.materializedOrder?.id || ''),
+          orderNumber: String(result.orderNumber),
+          createdAt: new Date().toISOString(),
+          customerName: String(snap.customer_name || ''),
+          customerPhone: String(snap.customer_phone || ''),
+          items: items.map((it: any) => ({
+            productId: it?.product?.id || it?.product_id || '',
+            quantity: Number(it?.quantity || 0),
+            price: Number(it?.product?.price || 0)
+          }))
+        },
+        { enqueueJob: enqueueBackgroundJob }
+      ).catch(() => {});
+      await enqueueOrderToSahlDesktop(sql, {
+        orderId: String(snap.id || result.materializedOrder?.id || ''),
+        orderNumber: String(result.orderNumber),
+        source: 'joe_store_gateway',
+        customerName: String(snap.customer_name || ''),
+        customerPhone: String(snap.customer_phone || ''),
+        customerAddress: [snap.governorate, snap.city, snap.address_details].filter(Boolean).join(' - '),
+        paymentMethod: effectiveProvider || 'paymob',
+        totalAmount: itemsSum,
+        paidAmount: Number.isFinite(paidAmt) && paidAmt > 0 ? Math.min(itemsSum || paidAmt, paidAmt) : itemsSum,
+        remainingAmount: Number.isFinite(paidAmt) && paidAmt > 0 ? Math.max(0, (itemsSum || paidAmt) - paidAmt) : 0,
+        notes: 'تم تأكيد الدفع الإلكتروني Paymob',
+        items
+      }).catch(() => {});
+    }
     try {
       await ensureSahlDesktopTables(sql);
-      const paidAmt = Number(result.paidAmount || 0);
       await sql.query(
         `UPDATE sahl_desktop_orders
          SET paid_amount = CASE WHEN $2::numeric > 0 THEN LEAST(total_amount, $2::numeric) ELSE total_amount END,

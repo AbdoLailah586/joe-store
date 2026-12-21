@@ -1433,7 +1433,7 @@ export const Checkout: React.FC = () => {
               {isSubmitting ? (
                 <>
                   <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                  <span>{language === 'ar' ? 'جاري تسجيل الطلب...' : 'Placing order...'}</span>
+                  <span>{language === 'ar' ? 'جاري تحويلك لبوابة الدفع...' : 'Redirecting to payment...'}</span>
                 </>
               ) : (
                 <>

@@ -486,3 +486,264 @@ test('PaymentGatewaySettingsCard & server savePaymentGatewayConfig agree on fiel
   assert.match(checkoutSrc, /submittingRef\.current/);
   assert.match(checkoutSrc, /joe_checkout_attempt_map/);
 });
+
+test('Deferred Paymob flow: createOrder skips saveOrder/WhatsApp/ERP, GET materializes fast without WhatsApp, and POST sends notifications once', async () => {
+  const mon = makeMon();
+  const waSent = [];
+  const fakeCrm = {
+    ...compile('server/whatsappCrm.ts', { '../src/utils/deliveryAddress.js': address, './monitoring.js': mon.mod }),
+    dispatchWhatsAppViaCrm: async (_sql, payload) => {
+      waSent.push(payload.type);
+      return { success: true };
+    }
+  };
+  const gw = compile('server/paymentGateway.ts', {
+    './whatsappCrm.js': fakeCrm,
+    './monitoring.js': mon.mod,
+    './metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) }
+  });
+
+  let saveOrderCalls = 0;
+  let erpCalls = 0;
+  const pendingRows = [];
+  const orderRows = [];
+  const txRows = [];
+
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    id: 'pi_def_1',
+    intention_order_id: 777888,
+    client_secret: 'cs_def_secret'
+  }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+
+  try {
+    const { execute } = compile('api/store.ts', {
+      '../server/store.js': { neonDb: {}, mapRowToOrder: r => r, logAudit: async () => {} },
+      '../server/whatsappCrm.js': fakeCrm,
+      '../server/paymentGateway.js': gw,
+      '../server/monitoring.js': mon.mod,
+      '../server/pricing.js': pricing,
+      '../server/rateLimit.js': { extractClientIp: () => '1.2.3.4', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
+      '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
+      '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+      '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+      '../lib/access.js': access,
+      '../lib/points.js': pointsLib,
+      '../src/utils/deliveryAddress.js': address,
+      '../server/orderWrites.js': { saveOrder: async () => { saveOrderCalls++; return true; }, cancelOrder: async () => true },
+      '../lib/totp.js': totp,
+      '../lib/session.js': { database: () => ({}), currentUser: () => null, passwordMatches, passwordHash, pendingSecondFactor: async () => null, issueSession: async () => {} }
+    });
+
+    const sql = Object.assign(async (strings, ...params) => {
+      const q = strings.join('?');
+      if (/FROM products WHERE id = ANY/i.test(q)) {
+        return [{ id: 'p-def', price: 350, stock_quantity: 5, is_active: true }];
+      }
+      if (/INSERT INTO pending_checkouts/i.test(q)) {
+        const row = {
+          id: params[0],
+          order_id: params[1],
+          order_number: params[2],
+          idempotency_key: params[3],
+          customer_id: params[4],
+          customer_phone: params[5],
+          customer_email: params[6],
+          payment_method: params[7],
+          payment_scope: params[8],
+          deposit_amount: Number(params[9]),
+          total: Number(params[10]),
+          order_payload: JSON.parse(params[11]),
+          status: 'pending',
+          notifications_sent: false
+        };
+        pendingRows.push(row);
+        return [{ id: row.id }];
+      }
+      if (/SELECT \* FROM pending_checkouts[\s\S]*idempotency_key/i.test(q)) {
+        return pendingRows.filter(r => r.idempotency_key === params[0]);
+      }
+      if (/FROM pending_checkouts[\s\S]*upper\(order_number\)/i.test(q) && !/UPDATE/i.test(q)) {
+        return pendingRows.filter(r => r.order_number.toUpperCase() === String(params[0]).toUpperCase());
+      }
+      if (/UPDATE pending_checkouts[\s\S]*SET notifications_sent = true/i.test(q)) {
+        const hit = pendingRows.find(r => (r.id === params[0] || r.order_number.toUpperCase() === String(params[0]).toUpperCase()) && !r.notifications_sent);
+        if (!hit) return [];
+        hit.notifications_sent = true;
+        return [{ ...hit }];
+      }
+      if (/UPDATE pending_checkouts[\s\S]*SET status = 'paid'/i.test(q)) {
+        const hit = pendingRows.find(r => r.id === params[1]);
+        if (hit) hit.status = 'paid';
+        return [];
+      }
+      if (/UPDATE pending_checkouts[\s\S]*SET status = 'failed'/i.test(q)) {
+        const hit = pendingRows.find(r => r.id === params[1] || r.order_number.toUpperCase() === String(params[1]).toUpperCase());
+        if (hit && hit.status !== 'paid') hit.status = 'failed';
+        return [];
+      }
+      if (/SELECT id, order_number, status, payment_status, total, notes[\s\S]*FROM orders/i.test(q)) {
+        return orderRows.filter(o => o.order_number.toUpperCase() === String(params[0]).toUpperCase());
+      }
+      if (/FROM payment_transactions[\s\S]*intention_order_id/i.test(q)) {
+        return txRows.filter(t => t.intention_order_id === String(params[0]));
+      }
+      if (/INSERT INTO payment_transactions[\s\S]*'creating'/i.test(q)) {
+        const row = { id: params[0], order_number: params[2], provider: params[3], payment_method: params[4], status: 'creating', intention_order_id: null };
+        txRows.push(row);
+        return [{ id: row.id }];
+      }
+      if (/UPDATE payment_transactions[\s\S]*SET status = 'pending'/i.test(q)) {
+        const hit = txRows.find(t => t.id === params[4]);
+        if (hit) { hit.status = 'pending'; hit.intention_order_id = params[1]; hit.checkout_url = params[2]; }
+        return [];
+      }
+      return [];
+    }, { query: async () => [] });
+
+    const deferredSettings = {
+      ...PAYMOB_LIVE_SETTINGS,
+      deposit_settings: { mode: 'fixed', fixed_amount: 5, allow_cod: false },
+      whatsapp_automation_url: 'https://crm.example.com',
+      whatsapp_automation_email: 'crm@example.com',
+      whatsapp_automation_pass: 'secret',
+      admin_alert_whatsapp_number: '01554826209',
+      whatsapp_auto_triggers: { admin_new_order: true, payment_verified: true, order_confirmed: true }
+    };
+
+    const res = await execute(
+      { headers: { host: 'www.joestore-eg.com' } },
+      { setHeader() {} },
+      {
+        method: 'createOrder',
+        args: [{
+          idempotency_key: 'idem-deferred-01',
+          customer_name: 'عميل تجربة',
+          customer_phone: '01012345678',
+          governorate: 'الدقهلية',
+          city: 'المنصورة',
+          address_details: 'شارع الجيش',
+          items: [{ product: { id: 'p-def', name_ar: 'شاحن', price: 350 }, quantity: 1 }],
+          subtotal: 350,
+          shipping_fee: 35,
+          discount: 0,
+          total: 385,
+          payment_method: 'vodafone_cash',
+          payment_scope: 'deposit',
+          deposit_amount: 5
+        }]
+      },
+      { user: null, sql, store: { getStoreSettings: async () => deferredSettings }, notifySahlErp: async () => { erpCalls++; } }
+    );
+
+    assert.equal(res.success, true);
+    assert.equal(res.deferred, true);
+    assert.match(res.checkout_url, /^https:\/\/accept\.paymob\.com\/unifiedcheckout\//);
+    assert.equal(saveOrderCalls, 0, 'createOrder must NOT create order row before Paymob confirms payment');
+    assert.equal(waSent.length, 0, 'createOrder must NOT wait for WhatsApp before redirecting to Paymob');
+    assert.equal(erpCalls, 0, 'createOrder must NOT notify ERP before Paymob confirms payment');
+    assert.equal(pendingRows.length, 1);
+
+    const ordNum = pendingRows[0].order_number;
+    const paidObj = {
+      amount_cents: 500,
+      created_at: '2026-12-21T23:00:00Z',
+      currency: 'EGP',
+      error_occured: false,
+      has_parent_transaction: false,
+      id: 991122,
+      integration_id: 6117820,
+      is_3d_secure: false,
+      is_auth: false,
+      is_capture: false,
+      is_refunded: false,
+      is_standalone_payment: true,
+      is_voided: false,
+      order: { id: 777888, merchant_order_id: ordNum },
+      owner: 1,
+      pending: false,
+      source_data: { pan: '9252', sub_type: 'wallet', type: 'wallet' },
+      success: true
+    };
+    const hmac = signPaymob(paidObj, PAYMOB_LIVE_SETTINGS.payment_gateway_hmac_secret);
+
+    let materializedCount = 0;
+    const savePaidMock = async (_sql, snap, pStatus, txnId) => {
+      materializedCount++;
+      const row = { ...snap, payment_status: pStatus, status: 'confirmed', payment_reference: txnId };
+      orderRows.push(row);
+      return { status: 'inserted', orderRow: row };
+    };
+
+    // 1. Failed callback does NOT materialize order or deduct stock or send WhatsApp
+    const failObj = { ...paidObj, success: false, id: 991120 };
+    const failRes = await gw.processPaymentGatewayCallback({
+      sql, provider: 'paymob', method: 'POST',
+      query: { hmac: signPaymob(failObj, PAYMOB_LIVE_SETTINGS.payment_gateway_hmac_secret) },
+      body: { type: 'TRANSACTION', obj: failObj },
+      headers: {}, settings: deferredSettings,
+      savePaidOrderFromCheckout: savePaidMock
+    });
+    assert.equal(failRes.paid, false);
+    assert.equal(materializedCount, 0);
+    assert.equal(waSent.length, 0);
+    assert.equal(pendingRows[0].status, 'failed');
+
+    // 2. Underpaid callback does NOT materialize order
+    const underObj = { ...paidObj, amount_cents: 100, id: 991121 };
+    const underRes = await gw.processPaymentGatewayCallback({
+      sql, provider: 'paymob', method: 'POST',
+      query: { hmac: signPaymob(underObj, PAYMOB_LIVE_SETTINGS.payment_gateway_hmac_secret) },
+      body: { type: 'TRANSACTION', obj: underObj },
+      headers: {}, settings: deferredSettings,
+      savePaidOrderFromCheckout: savePaidMock
+    });
+    assert.equal(underRes.paid, false);
+    assert.equal(materializedCount, 0);
+
+    // 3. GET redirect arrives FIRST -> materializes order immediately, skips slow WhatsApp so browser redirects fast!
+    const getRes = await gw.processPaymentGatewayCallback({
+      sql, provider: 'paymob', method: 'GET',
+      query: {
+        hmac,
+        amount_cents: '500', created_at: paidObj.created_at, currency: 'EGP', error_occured: 'false',
+        has_parent_transaction: 'false', id: '991122', integration_id: '6117820', is_3d_secure: 'false',
+        is_auth: 'false', is_capture: 'false', is_refunded: 'false', is_standalone_payment: 'true',
+        is_voided: 'false', order: '777888', merchant_order_id: ordNum, owner: '1', pending: 'false',
+        'source_data.pan': '9252', 'source_data.sub_type': 'wallet', 'source_data.type': 'wallet', success: 'true'
+      },
+      body: {}, headers: {}, settings: deferredSettings,
+      savePaidOrderFromCheckout: savePaidMock
+    });
+    assert.equal(getRes.paid, true);
+    assert.equal(getRes.deferredFromGet, true);
+    assert.equal(materializedCount, 1);
+    assert.equal(orderRows[0].payment_status, 'deposit_paid');
+    assert.equal(waSent.length, 0, 'GET redirect must NOT block waiting for WhatsApp');
+
+    // 4. POST webhook arrives SECOND -> does NOT duplicate order, claims notifications_sent, fires WhatsApp ONCE!
+    const postRes = await gw.processPaymentGatewayCallback({
+      sql, provider: 'paymob', method: 'POST',
+      query: { hmac }, body: { type: 'TRANSACTION', obj: paidObj },
+      headers: {}, settings: deferredSettings,
+      savePaidOrderFromCheckout: savePaidMock
+    });
+    assert.equal(postRes.paid, true);
+    assert.equal(postRes.shouldNotifyPostPayment, true);
+    assert.equal(materializedCount, 1);
+    assert.deepEqual(waSent.sort(), ['admin_new_order', 'order_confirmed', 'payment_verified']);
+
+    // 5. Duplicate POST webhook -> does NOT re-send WhatsApp
+    waSent.length = 0;
+    const dupPostRes = await gw.processPaymentGatewayCallback({
+      sql, provider: 'paymob', method: 'POST',
+      query: { hmac }, body: { type: 'TRANSACTION', obj: paidObj },
+      headers: {}, settings: deferredSettings,
+      savePaidOrderFromCheckout: savePaidMock
+    });
+    assert.equal(dupPostRes.alreadyPaid, true);
+    assert.equal(waSent.length, 0);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});

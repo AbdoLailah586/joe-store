@@ -1000,10 +1000,19 @@ test('deposit calculator supports fixed, percentage, and governorate shipping mo
   assert.equal(okRes.deposit_amount, 55);
   assert.equal(okRes.remaining_amount, 2945);
   assert.equal(okRes.payment_scope, 'deposit');
+  assert.equal(okRes.deferred, true);
+  assert.equal(savedOrders.length, 0, 'gateway deposit order must NOT insert into orders before payment confirmation');
   assert.match(okRes.checkout_url, /amount=55\.00/);
 
   // 5. Webhook callback verifying deposit amount (55) on 3000 EGP deposit order passes instead of false amountMismatch!
-  const encodedDepositNotes = address.encodeDeliveryNotes(savedOrders[0]);
+  const encodedDepositNotes = address.encodeDeliveryNotes({
+    governorate: 'القاهرة',
+    city: 'القاهرة',
+    address_details: 'شارع التسعين التجمع',
+    payment_scope: okRes.payment_scope,
+    deposit_amount: okRes.deposit_amount,
+    remaining_amount: okRes.remaining_amount
+  });
   const cbSql = Object.assign(async (strings) => {
     const q = strings.join('?');
     if (/UPDATE orders[\s\S]*RETURNING \*/i.test(q)) {
