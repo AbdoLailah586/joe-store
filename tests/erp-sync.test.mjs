@@ -138,7 +138,7 @@ test('api/store emits order_created and order_cancelled webhooks to notifySahlEr
         governorate: 'القاهرة',
         city: 'مدينة نصر',
         address_details: 'شارع عباس العقاد',
-        payment_method: 'instapay',
+        payment_method: 'cod',
         subtotal: 3000,
         shipping_fee: 0,
         total: 3000,
@@ -147,7 +147,7 @@ test('api/store emits order_created and order_cancelled webhooks to notifySahlEr
     },
     {
       sql: fakeSql,
-      store: { getStoreSettings: async () => ({ shipping_fee_default: 35, free_shipping_threshold: 2500 }) },
+      store: { getStoreSettings: async () => ({ shipping_fee_default: 35, free_shipping_threshold: 2500, deposit_settings: { allow_cod: true } }) },
       notifySahlErp: async (p) => { erpEvents.push(p); },
     }
   );
