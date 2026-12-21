@@ -344,6 +344,7 @@ test('api/store protects CRON_SECRET via timing-safe check, prevents coupon race
   const couponSettings = {
     free_shipping_threshold: 2500,
     shipping_fee_default: 35,
+    deposit_settings: { allow_cod: true },
     coupons: [{ id: 'c1', code: 'SAVE100', discount_type: 'fixed', discount_value: 100, is_active: true, used_by: [] }]
   };
   const orderBody = {
@@ -352,7 +353,7 @@ test('api/store protects CRON_SECRET via timing-safe check, prevents coupon race
     governorate: 'القاهرة',
     city: 'القاهرة',
     address_details: 'القاهرة - مدينة نصر',
-    payment_method: 'instapay',
+    payment_method: 'cod',
     coupon_code: 'SAVE100',
     subtotal: 3000,
     shipping_fee: 0,

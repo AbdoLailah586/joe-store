@@ -2630,46 +2630,89 @@ async getWishlistGap(limit = 5): Promise<{ product_id: string; name_ar: string; 
       const current = (await this.getStoreSettings()) || {};
       const next: any = { ...current };
       const cleanStr = (v: any, max = 300) => String(v ?? '').trim().slice(0, max);
+      const pick = (...keys: string[]) => {
+        for (const k of keys) {
+          if (config && config[k] !== undefined) return config[k];
+        }
+        return undefined;
+      };
 
-      if (config.provider !== undefined) {
-        const p = cleanStr(config.provider, 40).toLowerCase();
+      const rawProvider = pick('provider', 'payment_gateway_provider');
+      if (rawProvider !== undefined) {
+        const p = cleanStr(rawProvider, 40).toLowerCase();
         next.payment_gateway_provider = p === 'kashier' || p === 'paymob' ? p : 'none';
       }
-      if (config.mode !== undefined) {
-        next.payment_gateway_mode = cleanStr(config.mode, 20).toLowerCase() === 'live' ? 'live' : 'test';
+      const rawMode = pick('mode', 'payment_gateway_mode');
+      if (rawMode !== undefined) {
+        next.payment_gateway_mode = cleanStr(rawMode, 20).toLowerCase() === 'live' ? 'live' : 'test';
       }
-      if (config.merchant_id !== undefined) {
-        next.payment_gateway_merchant_id = cleanStr(config.merchant_id, 160);
+      const rawMerchantId = pick('merchant_id', 'payment_gateway_merchant_id');
+      if (rawMerchantId !== undefined) {
+        next.payment_gateway_merchant_id = cleanStr(rawMerchantId, 160);
       }
-      if (config.public_key !== undefined) {
-        next.payment_gateway_public_key = cleanStr(config.public_key, 400);
+      const rawPublicKey = pick('public_key', 'payment_gateway_public_key');
+      if (rawPublicKey !== undefined) {
+        next.payment_gateway_public_key = cleanStr(rawPublicKey, 400);
       }
-      if (typeof config.api_key === 'string' && config.api_key.trim()) {
-        next.payment_gateway_api_key = config.api_key.trim();
+      const rawApiKey = pick('api_key', 'payment_gateway_api_key');
+      if (typeof rawApiKey === 'string' && rawApiKey.trim()) {
+        next.payment_gateway_api_key = rawApiKey.trim();
       }
-      if (typeof config.secret_key === 'string' && config.secret_key.trim()) {
-        next.payment_gateway_secret_key = config.secret_key.trim();
+      const rawSecretKey = pick('secret_key', 'payment_gateway_secret_key');
+      if (typeof rawSecretKey === 'string' && rawSecretKey.trim()) {
+        next.payment_gateway_secret_key = rawSecretKey.trim();
       }
-      if (typeof config.hmac_secret === 'string' && config.hmac_secret.trim()) {
-        next.payment_gateway_hmac_secret = config.hmac_secret.trim();
+      const rawHmacSecret = pick('hmac_secret', 'payment_gateway_hmac_secret');
+      if (typeof rawHmacSecret === 'string' && rawHmacSecret.trim()) {
+        next.payment_gateway_hmac_secret = rawHmacSecret.trim();
       }
-      if (config.card_integration_id !== undefined) {
-        next.payment_gateway_card_integration_id = cleanStr(config.card_integration_id, 120);
+      const rawCardId = pick('card_integration_id', 'payment_gateway_card_integration_id');
+      if (rawCardId !== undefined) {
+        const v = cleanStr(rawCardId, 120);
+        if (v && !/^\d+$/.test(v)) return { success: false, error: 'Card Integration ID يجب أن يحتوي على أرقام فقط.' };
+        next.payment_gateway_card_integration_id = v;
       }
-      if (config.wallet_integration_id !== undefined) {
-        next.payment_gateway_wallet_integration_id = cleanStr(config.wallet_integration_id, 120);
+      const rawWalletId = pick('wallet_integration_id', 'payment_gateway_wallet_integration_id');
+      if (rawWalletId !== undefined) {
+        const v = cleanStr(rawWalletId, 120);
+        if (v && !/^\d+$/.test(v)) return { success: false, error: 'Wallet Integration ID يجب أن يحتوي على أرقام فقط.' };
+        next.payment_gateway_wallet_integration_id = v;
       }
-      if (config.instapay_integration_id !== undefined) {
-        next.payment_gateway_instapay_integration_id = cleanStr(config.instapay_integration_id, 120);
+      const rawInstapayId = pick('instapay_integration_id', 'payment_gateway_instapay_integration_id');
+      if (rawInstapayId !== undefined) {
+        next.payment_gateway_instapay_integration_id = next.payment_gateway_provider === 'paymob' ? '' : cleanStr(rawInstapayId, 120);
       }
-      if (config.enable_card !== undefined) {
-        next.payment_gateway_enable_card = Boolean(config.enable_card);
+      const rawEnableCard = pick('enable_card', 'payment_gateway_enable_card');
+      if (rawEnableCard !== undefined) {
+        next.payment_gateway_enable_card = Boolean(rawEnableCard);
       }
-      if (config.enable_wallet !== undefined) {
-        next.payment_gateway_enable_wallet = Boolean(config.enable_wallet);
+      const rawEnableWallet = pick('enable_wallet', 'payment_gateway_enable_wallet');
+      if (rawEnableWallet !== undefined) {
+        next.payment_gateway_enable_wallet = Boolean(rawEnableWallet);
       }
-      if (config.enable_instapay !== undefined) {
-        next.payment_gateway_enable_instapay = Boolean(config.enable_instapay);
+      const rawEnableInstapay = pick('enable_instapay', 'payment_gateway_enable_instapay');
+      if (next.payment_gateway_provider === 'paymob') {
+        next.payment_gateway_enable_instapay = false;
+        next.payment_gateway_instapay_integration_id = '';
+      } else if (rawEnableInstapay !== undefined) {
+        next.payment_gateway_enable_instapay = Boolean(rawEnableInstapay);
+      }
+
+      if (next.payment_gateway_provider === 'paymob') {
+        const effMode = next.payment_gateway_mode || 'test';
+        const effPk = String(next.payment_gateway_public_key || '');
+        const effSk = String(next.payment_gateway_secret_key || '');
+        if (
+          (effMode === 'live' && (effPk.startsWith('egy_pk_test_') || effSk.startsWith('egy_sk_test_'))) ||
+          (effMode === 'test' && (effPk.startsWith('egy_pk_live_') || effSk.startsWith('egy_sk_live_')))
+        ) {
+          return {
+            success: false,
+            error: effMode === 'live'
+              ? 'مفاتيح Paymob المدخلة هي مفاتيح اختبار (Test) بينما بيئة التشغيل Live. يرجى إدخال مفاتيح Live.'
+              : 'مفاتيح Paymob المدخلة هي مفاتيح فعلية (Live) بينما بيئة التشغيل Test.'
+          };
+        }
       }
 
       const saved = await this.updateStoreSettings(next);
@@ -2685,6 +2728,8 @@ async getWishlistGap(limit = 5): Promise<{ product_id: string; name_ar: string; 
             provider: next.payment_gateway_provider,
             mode: next.payment_gateway_mode,
             merchant_id: next.payment_gateway_merchant_id,
+            card_integration_id: next.payment_gateway_card_integration_id,
+            wallet_integration_id: next.payment_gateway_wallet_integration_id,
             enable_card: next.payment_gateway_enable_card,
             enable_wallet: next.payment_gateway_enable_wallet,
             enable_instapay: next.payment_gateway_enable_instapay
@@ -2704,33 +2749,55 @@ async getWishlistGap(limit = 5): Promise<{ product_id: string; name_ar: string; 
     if (cfg.provider === 'none') {
       return { success: false, error: 'اختر مزود الدفع (Kashier أو Paymob) أولاً.', state };
     }
-    if (!cfg.configured) {
+    if (cfg.provider === 'paymob') {
+      const missing: string[] = [];
+      if (!cfg.publicKey) missing.push('Public Key (egy_pk_...)');
+      if (!cfg.secretKey) missing.push('Secret Key (egy_sk_...)');
+      if (!cfg.hmacSecret) missing.push('HMAC Secret');
+      if (!/^\d+$/.test(cfg.cardIntegrationId) && !/^\d+$/.test(cfg.walletIntegrationId)) {
+        missing.push('Card أو Wallet Integration ID');
+      }
+      if (missing.length > 0) {
+        return {
+          success: false,
+          error: `بيانات Paymob غير مكتملة: ينقص (${missing.join('، ')}).`,
+          state
+        };
+      }
+      if (
+        (cfg.mode === 'live' && (cfg.publicKey.startsWith('egy_pk_test_') || cfg.secretKey.startsWith('egy_sk_test_'))) ||
+        (cfg.mode === 'test' && (cfg.publicKey.startsWith('egy_pk_live_') || cfg.secretKey.startsWith('egy_sk_live_')))
+      ) {
+        return {
+          success: false,
+          error: `عدم تطابق بين بيئة التشغيل (${cfg.mode.toUpperCase()}) ونوع مفاتيح Paymob.`,
+          state
+        };
+      }
+      if (cfg.apiKey) {
+        try {
+          const probeRes = await fetchWithTimeout('https://accept.paymob.com/api/auth/tokens', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ api_key: cfg.apiKey })
+          }, 8000);
+          if (!probeRes.ok) {
+            return { success: false, error: `تعذر التحقق من API Key لدى Paymob (HTTP ${probeRes.status}).`, state };
+          }
+        } catch {
+          return { success: false, error: 'تعذر الوصول إلى خادم Paymob أثناء الاختبار. تأكد من الاتصال ثم أعد المحاولة.', state };
+        }
+      }
+    } else if (!cfg.configured) {
       return {
         success: false,
-        error:
-          cfg.provider === 'kashier'
-            ? 'أكمل إدخال Merchant ID و API Key الخاصين بـ Kashier.'
-            : 'أكمل إدخال Secret Key و Public Key ومعرف تكامل واحد على الأقل لـ Paymob.',
+        error: 'أكمل إدخال Merchant ID و API Key الخاصين بـ Kashier.',
         state
       };
     }
-    if (cfg.provider === 'paymob') {
-      try {
-        const probeRes = await fetchWithTimeout('https://accept.paymob.com/api/auth/tokens', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ api_key: cfg.apiKey || cfg.secretKey })
-        }, 8000);
-        if (!probeRes.ok && !cfg.publicKey.startsWith('egy_pk_')) {
-          return { success: false, error: `تعذر التحقق من Paymob (HTTP ${probeRes.status}). تأكد من المفاتيح.`, state };
-        }
-      } catch {
-        // Fallback to configuration validation when network/API Key-only Intention mode is used
-      }
-    }
     return {
       success: true,
-      message: `تم التحقق من جاهزية ربط ${cfg.provider === 'kashier' ? 'Kashier' : 'Paymob'} (${cfg.mode === 'live' ? 'تشغيل فعلي Live' : 'وضع تجريبي Test'}).`,
+      message: `تم التحقق من جاهزية ربط ${cfg.provider === 'kashier' ? 'Kashier' : 'Paymob'} (${cfg.mode === 'live' ? 'تشغيل فعلي Live' : 'وضع تجريبي Test'}) — البطاقات: ${cfg.methods.card ? 'مفعّلة' : 'موقوفة'} | المحافظ: ${cfg.methods.wallet ? 'مفعّلة' : 'موقوفة'}.`,
       state
     };
   },

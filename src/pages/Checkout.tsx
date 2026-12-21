@@ -6,8 +6,6 @@ import {
   CheckCircle,
   AlertCircle,
   Lock,
-  Smartphone,
-  Upload,
   Receipt,
   MapPin,
   ExternalLink,
@@ -30,7 +28,7 @@ import { useAuth } from '../context/AuthContext';
 import confetti from 'canvas-confetti';
 import { InfoButton, useDetails } from '../components/DetailsDialog';
 import { productDetail } from '../utils/detailModels';
-import { normalizeProductImage, compressImageFile } from '../utils/imageUrl';
+import { normalizeProductImage } from '../utils/imageUrl';
 import { normalizePhone, isEgyptianPhone, isGoogleMapsUrl, coordsToGoogleMapsUrl, isSyntheticPhoneEmail } from '../utils/deliveryAddress';
 import { calculateDepositAmount, resolveClientDepositSettings } from '../utils/deposit';
 import { reverseGeocodeCoords } from '../utils/egyptLocation';
@@ -109,23 +107,27 @@ export const Checkout: React.FC = () => {
   const [locationSuccess, setLocationSuccess] = useState('');
   const [locationError, setLocationError] = useState('');
 
-  // Payment States (Deposit vs Full Payment + Card / InstaPay / Wallet)
+  // Payment States (Deposit vs Full Payment + Paymob Card / E-Wallet only)
   const [paymentScope, setPaymentScope] = useState<PaymentScope>('deposit');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() =>
-    gateway?.methods?.card ? 'credit_card' : 'instapay'
+    gateway?.methods?.card ? 'credit_card' : gateway?.methods?.wallet ? 'vodafone_cash' : 'credit_card'
   );
-  const [paymentReference, setPaymentReference] = useState('');
-  const [receiptImage, setReceiptImage] = useState<string>('');
-
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const checkoutAttemptKeyRef = useRef<string>('');
+  const submittingRef = useRef(false);
+
+  const hasAnyGatewayMethod = Boolean(gateway?.methods?.card || gateway?.methods?.wallet);
 
   useEffect(() => {
-    if (!gateway?.methods?.card && paymentMethod === 'credit_card') {
-      setPaymentMethod('instapay');
+    if (paymentMethod === 'credit_card' && !gateway?.methods?.card && gateway?.methods?.wallet) {
+      setPaymentMethod('vodafone_cash');
+    } else if (paymentMethod === 'vodafone_cash' && !gateway?.methods?.wallet && gateway?.methods?.card) {
+      setPaymentMethod('credit_card');
+    } else if (paymentMethod !== 'credit_card' && paymentMethod !== 'vodafone_cash') {
+      setPaymentMethod(gateway?.methods?.card ? 'credit_card' : gateway?.methods?.wallet ? 'vodafone_cash' : 'credit_card');
     }
-  }, [gateway?.methods?.card, paymentMethod]);
+  }, [gateway?.methods?.card, gateway?.methods?.wallet, paymentMethod]);
 
   const cartSignature = useMemo(
     () =>
@@ -135,9 +137,25 @@ export const Checkout: React.FC = () => {
     [cart]
   );
 
+  const attemptStorageKey = useMemo(
+    () => `joe_idem_${cartSignature}|${paymentScope}|${paymentMethod}|${appliedCoupon?.code || ''}|${selectedGovId}|${selectedCity}`,
+    [cartSignature, paymentScope, paymentMethod, appliedCoupon?.code, selectedGovId, selectedCity]
+  );
+
   useEffect(() => {
     checkoutAttemptKeyRef.current = '';
-  }, [cartSignature, paymentScope, paymentMethod, appliedCoupon?.code, selectedGovId, selectedCity]);
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = window.sessionStorage.getItem('joe_checkout_attempt_map');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed?.sig === attemptStorageKey && typeof parsed?.key === 'string') {
+            checkoutAttemptKeyRef.current = parsed.key;
+          }
+        }
+      } catch {}
+    }
+  }, [attemptStorageKey]);
 
   // Pre-fill user data when user changes
   useEffect(() => {
@@ -469,29 +487,9 @@ export const Checkout: React.FC = () => {
     );
   };
 
-  const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setErrorMsg(language === 'ar' ? 'يُسمح برفع صور بصيغة JPG أو PNG أو WebP فقط لإيصال الدفع.' : 'Only JPG, PNG, or WebP images are allowed for receipts.');
-      e.target.value = '';
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMsg(language === 'ar' ? 'حجم صورة الإيصال يجب ألا يتجاوز 5 ميجابايت.' : 'Receipt image must be under 5 MB.');
-      e.target.value = '';
-      return;
-    }
-    try {
-      const compressed = await compressImageFile(file, 1200, 0.8);
-      setReceiptImage(compressed);
-    } catch {
-      setErrorMsg(language === 'ar' ? 'تعذر معالجة صورة الإيصال. حاول بصورة أخرى.' : 'Could not process receipt image.');
-    }
-  };
-
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setErrorMsg('');
 
     if (isOfflineCatalog || navigator.onLine === false) {
@@ -517,11 +515,26 @@ export const Checkout: React.FC = () => {
     if (!isGoogleMapsUrl(googleMapsUrl)) {
       setErrorMsg(language === 'ar' ? 'يرجى إدخال رابط صحيح من Google Maps.' : 'Please enter a valid Google Maps link.'); return;
     }
+    if (!hasAnyGatewayMethod) {
+      setErrorMsg(language === 'ar' ? 'بوابة الدفع الإلكتروني Paymob غير جاهزة حالياً. يرجى المحاولة لاحقاً.' : 'Paymob online payment gateway is currently unavailable. Please try again later.');
+      return;
+    }
     if (paymentMethod === 'credit_card' && !gateway?.methods?.card) {
       setErrorMsg(language === 'ar' ? 'الدفع بالبطاقة البنكية أونلاين غير مفعل حالياً.' : 'Online card payment is currently unavailable.');
       return;
     }
+    if (paymentMethod === 'vodafone_cash' && !gateway?.methods?.wallet) {
+      setErrorMsg(language === 'ar' ? 'الدفع بالمحفظة الإلكترونية عبر Paymob غير مفعل حالياً.' : 'Online wallet payment via Paymob is currently unavailable.');
+      return;
+    }
+    if (paymentMethod !== 'credit_card' && paymentMethod !== 'vodafone_cash') {
+      setErrorMsg(language === 'ar' ? 'الدفع متاح فقط عبر البطاقة البنكية أو المحفظة الإلكترونية من خلال Paymob.' : 'Payment is available via Card or E-Wallet through Paymob only.');
+      return;
+    }
+
+    submittingRef.current = true;
     setIsSubmitting(true);
+    let redirectingToGateway = false;
 
     try {
       const cleanAddressDetails = addressDetails.trim();
@@ -546,6 +559,14 @@ export const Checkout: React.FC = () => {
           typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
             ? `idem-${crypto.randomUUID()}`
             : `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        if (typeof window !== 'undefined') {
+          try {
+            window.sessionStorage.setItem(
+              'joe_checkout_attempt_map',
+              JSON.stringify({ sig: attemptStorageKey, key: checkoutAttemptKeyRef.current })
+            );
+          } catch {}
+        }
       }
 
       const normalizedPrimaryPhone = normalizePhone(customerPhone);
@@ -579,16 +600,18 @@ export const Checkout: React.FC = () => {
         deposit_amount: amountDueNow,
         remaining_amount: remainingDueOnDelivery,
         payment_status: 'unpaid',
-        payment_receipt_url: receiptImage || undefined,
-        payment_reference: paymentReference || undefined,
         order_status: 'pending',
       });
 
-      checkoutAttemptKeyRef.current = '';
-
       if (order.checkout_url && typeof window !== 'undefined') {
+        redirectingToGateway = true;
         window.location.assign(order.checkout_url);
         return;
+      }
+
+      checkoutAttemptKeyRef.current = '';
+      if (typeof window !== 'undefined') {
+        try { window.sessionStorage.removeItem('joe_checkout_attempt_map'); } catch {}
       }
 
       // Confetti celebration
@@ -607,7 +630,10 @@ export const Checkout: React.FC = () => {
         : (language === 'ar' ? 'تعذر إتمام الطلب الآن. سلتك محفوظة، حاول مرة أخرى.' : 'Could not complete order right now. Your cart is saved.');
       setErrorMsg(safeMsg);
     } finally {
-      setIsSubmitting(false);
+      if (!redirectingToGateway) {
+        submittingRef.current = false;
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -1130,103 +1156,23 @@ export const Checkout: React.FC = () => {
                 </div>
               </label>
 
-              {/* 2. InstaPay */}
+              {/* 2. Electronic Wallets via Paymob ONLY (Vodafone Cash / Orange / Etisalat / WE) */}
               <label
-                className={`flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition-all ${
-                  paymentMethod === 'instapay'
-                    ? 'border-purple-400 bg-purple-500/10 shadow-md'
-                    : 'border-slate-200 bg-slate-100/60 hover:bg-slate-100'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="payment"
-                  value="instapay"
-                  checked={paymentMethod === 'instapay'}
-                  onChange={() => setPaymentMethod('instapay')}
-                  className="mt-1 accent-purple-500"
-                />
-                <div className="flex-1 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <strong className="text-slate-900 font-bold text-sm flex items-center gap-1.5">
-                      <Smartphone className="w-4 h-4 text-purple-700" />
-                      <span>
-                        {language === 'ar'
-                          ? (effectivePaymentScope === 'deposit' ? 'دفع العربون عبر InstaPay' : 'الدفع الكلي عبر InstaPay')
-                          : (effectivePaymentScope === 'deposit' ? 'Pay Deposit via InstaPay' : 'Pay Full Amount via InstaPay')}
-                      </span>
-                    </strong>
-                    {gateway?.methods?.instapay && (
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 font-bold">
-                        {language === 'ar' ? 'متصل ببوابة الدفع' : 'Connected to Gateway'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-slate-600 text-[11px] mt-1">
-                    {gateway?.methods?.instapay
-                      ? (language === 'ar' ? `تحويل مباشر عبر بوابة الدفع بقيمة ${formatPrice(amountDueNow)}.` : `Direct gateway transfer of ${formatPrice(amountDueNow)}.`)
-                      : (language === 'ar' ? `تحويل فوري لحساب JOE Store بمبلغ ${formatPrice(amountDueNow)} بدون أي رسوم إضافية.` : `Instant fee-free transfer of ${formatPrice(amountDueNow)} to JOE Store.`)}
-                  </p>
-
-                  {paymentMethod === 'instapay' && !gateway?.methods?.instapay && (
-                    <div className="mt-3 p-3.5 rounded-xl bg-slate-100 border border-purple-500/30 space-y-2.5">
-                      <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-purple-200/70">
-                        <span className="text-slate-700 font-bold">{language === 'ar' ? 'المبلغ المطلوب تحويله الآن:' : 'Amount to transfer now:'}</span>
-                        <strong className="text-purple-800 font-outfit text-sm">{formatPrice(amountDueNow)}</strong>
-                      </div>
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-600">{language === 'ar' ? 'عنوان InstaPay (IPA):' : 'InstaPay Address (IPA):'}</span>
-                        <strong className="text-purple-700 font-outfit text-xs bg-purple-100 px-2 py-0.5 rounded border border-purple-300">
-                          {settings.instapay_address}
-                        </strong>
-                      </div>
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-600">{language === 'ar' ? 'رقم الهاتف للتحويل:' : 'Transfer Phone Number:'}</span>
-                        <strong className="text-slate-900 font-outfit text-xs">
-                          {settings.store_phone}
-                        </strong>
-                      </div>
-
-                      <div className="pt-2 border-t border-slate-200 space-y-2">
-                        <label className="block text-[11px] text-slate-600 font-semibold">
-                          {language === 'ar' ? 'رقم العملية أو اسم الحساب المحوّل منه:' : 'Reference number or sender account name:'}
-                        </label>
-                        <input
-                          type="text"
-                          value={paymentReference}
-                          onChange={(e) => setPaymentReference(e.target.value)}
-                          placeholder={language === 'ar' ? 'مثال: تحويل من أحمد محمد / كود العملية 83719' : 'e.g. Transfer from Ahmed / Ref 83719'}
-                          className="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs text-slate-900 placeholder-slate-500"
-                        />
-                        <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-purple-700 cursor-pointer pt-1">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>
-                            {receiptImage
-                              ? (language === 'ar' ? 'تم إرفاق صورة الإيصال ✓ (اضغط للتغيير)' : 'Receipt attached ✓ (Click to change)')
-                              : (language === 'ar' ? 'إرفاق صورة إيصال التحويل (اختياري)' : 'Attach transfer receipt (Optional)')}
-                          </span>
-                          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleReceiptUpload} className="hidden" />
-                        </label>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </label>
-
-              {/* 3. Electronic Wallets (Vodafone Cash / Orange / Etisalat / WE) */}
-              <label
-                className={`flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition-all ${
-                  paymentMethod === 'vodafone_cash'
-                    ? 'border-red-400 bg-red-500/10 shadow-md'
-                    : 'border-slate-200 bg-slate-100/60 hover:bg-slate-100'
+                className={`flex items-start gap-3 p-4 rounded-2xl border transition-all ${
+                  !gateway?.methods?.wallet
+                    ? 'border-slate-200 bg-slate-50 opacity-75 cursor-not-allowed'
+                    : paymentMethod === 'vodafone_cash'
+                      ? 'border-red-400 bg-red-500/10 shadow-md cursor-pointer'
+                      : 'border-slate-200 bg-slate-100/60 hover:bg-slate-100 cursor-pointer'
                 }`}
               >
                 <input
                   type="radio"
                   name="payment"
                   value="vodafone_cash"
+                  disabled={!gateway?.methods?.wallet}
                   checked={paymentMethod === 'vodafone_cash'}
-                  onChange={() => setPaymentMethod('vodafone_cash')}
+                  onChange={() => gateway?.methods?.wallet && setPaymentMethod('vodafone_cash')}
                   className="mt-1 accent-red-500"
                 />
                 <div className="flex-1 text-xs">
@@ -1243,56 +1189,36 @@ export const Checkout: React.FC = () => {
                               : 'Pay Full via E-Wallets (Vodafone Cash / Orange / WE / Etisalat)')}
                       </span>
                     </strong>
-                    {gateway?.methods?.wallet && (
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-700 font-bold">
-                        {language === 'ar' ? 'متصل ببوابة الدفع' : 'Connected to Gateway'}
-                      </span>
-                    )}
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                        gateway?.methods?.wallet
+                          ? 'bg-emerald-500/20 text-emerald-700'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {gateway?.methods?.wallet
+                        ? (language === 'ar' ? 'متاح أونلاين (Paymob)' : 'Available online (Paymob)')
+                        : (language === 'ar' ? 'غير متاح حالياً' : 'Currently unavailable')}
+                    </span>
                   </div>
                   <p className="text-slate-600 text-[11px] mt-1">
                     {gateway?.methods?.wallet
-                      ? (language === 'ar' ? `سيتم فتح بوابة المحفظة الإلكترونية لسداد ${formatPrice(amountDueNow)} تلقائياً.` : `Opening e-wallet gateway automatically for ${formatPrice(amountDueNow)}.`)
-                      : (language === 'ar' ? `تحويل مباشر بقيمة ${formatPrice(amountDueNow)} على محفظة JOE Store الرسمية.` : `Direct transfer of ${formatPrice(amountDueNow)} to JOE Store official wallet.`)}
+                      ? (language === 'ar' ? `سيتم تحويلك لبوابة Paymob المشفرة للدفع بالمحفظة الإلكترونية (${formatPrice(amountDueNow)}).` : `Redirecting to encrypted Paymob wallet checkout for ${formatPrice(amountDueNow)}.`)
+                      : (language === 'ar' ? 'الدفع بالمحافظ الإلكترونية يتم حصرياً عبر بوابة Paymob بمجرد اكتمال تفعيل المفاتيح.' : 'E-wallet payments are processed exclusively through Paymob once keys are active.')}
                   </p>
-
-                  {paymentMethod === 'vodafone_cash' && !gateway?.methods?.wallet && (
-                    <div className="mt-3 p-3.5 rounded-xl bg-slate-100 border border-red-500/30 space-y-2.5">
-                      <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-red-200/70">
-                        <span className="text-slate-700 font-bold">{language === 'ar' ? 'المبلغ المطلوب تحويله الآن:' : 'Amount to transfer now:'}</span>
-                        <strong className="text-red-700 font-outfit text-sm">{formatPrice(amountDueNow)}</strong>
-                      </div>
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-600">{language === 'ar' ? 'رقم محفظة Vodafone Cash:' : 'Vodafone Cash Wallet Number:'}</span>
-                        <strong className="text-red-700 font-outfit text-sm bg-red-100 px-2 py-0.5 rounded border border-red-300">
-                          {settings.vodafone_cash_number}
-                        </strong>
-                      </div>
-
-                      <div className="pt-2 border-t border-slate-200 space-y-2">
-                        <label className="block text-[11px] text-slate-600 font-semibold">
-                          {language === 'ar' ? 'رقم المحفظة الذي قمت بالتحويل منه:' : 'Wallet number you transferred from:'}
-                        </label>
-                        <input
-                          type="text"
-                          value={paymentReference}
-                          onChange={(e) => setPaymentReference(e.target.value)}
-                          placeholder={language === 'ar' ? 'مثال: تم التحويل من رقم 010XXXXXXXX' : 'e.g. Transferred from 010XXXXXXXX'}
-                          className="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs text-slate-900 placeholder-slate-500"
-                        />
-                        <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-red-700 cursor-pointer pt-1">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>
-                            {receiptImage
-                              ? (language === 'ar' ? 'تم إرفاق صورة الإيصال ✓ (اضغط للتغيير)' : 'Receipt attached ✓ (Click to change)')
-                              : (language === 'ar' ? 'إرفاق صورة إيصال التحويل (اختياري)' : 'Attach transfer receipt (Optional)')}
-                          </span>
-                          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleReceiptUpload} className="hidden" />
-                        </label>
-                      </div>
-                    </div>
-                  )}
                 </div>
               </label>
+
+              {!hasAnyGatewayMethod && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-cairo flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                  <span>
+                    {language === 'ar'
+                      ? 'بوابة الدفع الإلكتروني Paymob قيد استكمال التفعيل حالياً. الدفع متاح فقط عبر البطاقات البنكية والمحافظ الإلكترونية عبر Paymob.'
+                      : 'Paymob online payment gateway is currently being activated. Only Paymob Card and E-Wallet payments are accepted.'}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1500,7 +1426,7 @@ export const Checkout: React.FC = () => {
             {/* Confirm & Submit Button */}
             <button
               type="submit"
-              disabled={isSubmitting || isOfflineCatalog}
+              disabled={isSubmitting || isOfflineCatalog || !hasAnyGatewayMethod}
               data-testid="checkout-submit-button"
               className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-black text-sm flex items-center justify-center gap-2 shadow-glow-gold transition-all active:scale-95 disabled:opacity-50 cursor-pointer font-cairo"
             >

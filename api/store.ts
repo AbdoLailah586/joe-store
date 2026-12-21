@@ -1086,12 +1086,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         'whatsapp_automation_pass',
         'payment_gateway_api_key',
         'payment_gateway_secret_key',
-        'payment_gateway_hmac_secret'
-      ]) {
-        if (current[secretKey] !== undefined) incoming[secretKey] = current[secretKey];
-        else delete incoming[secretKey];
-      }
-      for (const cfgKey of [
+        'payment_gateway_hmac_secret',
         'payment_gateway_provider',
         'payment_gateway_mode',
         'payment_gateway_merchant_id',
@@ -1101,7 +1096,12 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         'payment_gateway_instapay_integration_id',
         'payment_gateway_enable_card',
         'payment_gateway_enable_wallet',
-        'payment_gateway_enable_instapay',
+        'payment_gateway_enable_instapay'
+      ]) {
+        if (current[secretKey] !== undefined) incoming[secretKey] = current[secretKey];
+        else delete incoming[secretKey];
+      }
+      for (const cfgKey of [
         'admin_alert_whatsapp_number',
         'auto_alert_admin_on_order',
         'whatsapp_templates',
@@ -1475,15 +1475,82 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const rows=await sql`SELECT * FROM orders WHERE upper(order_number)=${number} AND customer_phone=${phone} LIMIT 1`;
     return rows[0]?mapRowToOrder(rows[0]):null;
   }
+  if(method==='retryOrderPayment') {
+    const ip = extractClientIp(req);
+    const ipGate = await checkRateLimit(sql, { key: `pay-retry-ip:${ip}`, maxHits: 12, windowSeconds: 600, blockSeconds: 600 });
+    if (!ipGate.allowed) throw fail(429, 'محاولات دفع متكررة كثيرة. انتظر قليلاً ثم أعد المحاولة.');
+    const orderNumber = String(args[0] || '').trim().replace(/^#/, '').toUpperCase();
+    const rawPhone = args[1] ? normalizePhone(String(args[1])) : '';
+    const requestedMethodRaw = String(args[2] || '').trim().toLowerCase();
+    if (!/^JOE-[A-Z0-9-]{4,80}$/.test(orderNumber)) throw fail(400, 'رقم الطلب غير صالح.');
+    const ordGate = await checkRateLimit(sql, { key: `pay-retry-ord:${orderNumber}`, maxHits: 6, windowSeconds: 600, blockSeconds: 300 });
+    if (!ordGate.allowed) throw fail(429, 'محاولات متكررة لهذا الطلب. انتظر قليلاً ثم أعد المحاولة.');
+
+    const rows = await sql`SELECT * FROM orders WHERE upper(order_number) = ${orderNumber} LIMIT 1;`;
+    const ordRow = rows?.[0];
+    if (!ordRow) throw fail(404, 'الطلب غير موجود.');
+
+    const ownsBySession = Boolean(user?.email && ordRow.customer_email && String(ordRow.customer_email).toLowerCase() === user.email.toLowerCase());
+    const ownsByPhone = Boolean(rawPhone && rawPhone.length === 11 && ordRow.customer_phone === rawPhone);
+    if (!ownsBySession && !ownsByPhone) throw forbidden();
+    if (ordRow.status === 'cancelled') throw fail(400, 'هذا الطلب ملغى ولا يمكن سداد قيمته.');
+    if (['paid', 'deposit_paid', 'verified'].includes(ordRow.payment_status)) {
+      return { success: true, already_paid: true, order_number: ordRow.order_number, payment_status: ordRow.payment_status };
+    }
+
+    const orderSettings = store.getStoreSettings ? (await store.getStoreSettings().catch(() => null)) || {} : {};
+    const mapped = mapRowToOrder(ordRow);
+    const nextMethod = requestedMethodRaw === 'wallet' || requestedMethodRaw === 'vodafone_cash'
+      ? 'vodafone_cash'
+      : requestedMethodRaw === 'card' || requestedMethodRaw === 'credit_card'
+        ? 'credit_card'
+        : mapped.payment_method;
+    if (!['credit_card', 'card', 'vodafone_cash', 'wallet'].includes(nextMethod)) {
+      throw fail(400, 'الدفع الإلكتروني متاح فقط عبر البطاقة البنكية أو المحفظة الإلكترونية (Paymob).');
+    }
+    if (!shouldRouteOrderToGateway(nextMethod, orderSettings)) {
+      throw fail(400, 'طريقة الدفع المختارة غير متاحة حالياً عبر بوابة الدفع.');
+    }
+
+    const gatewaySession = await createGatewayCheckoutSession(sql, {
+      order: { ...mapped, payment_method: nextMethod },
+      baseUrl: resolveRequestOrigin(req),
+      settings: orderSettings,
+      retryKey: `retry-${ordRow.order_number}-${Date.now()}-${randomBytes(3).toString('hex')}`
+    });
+    if (nextMethod !== ordRow.payment_method) {
+      await sql`UPDATE orders SET payment_method = ${nextMethod}, updated_at = NOW() WHERE id = ${ordRow.id} AND payment_status = 'unpaid';`.catch(() => {});
+    }
+    return {
+      success: true,
+      order_number: ordRow.order_number,
+      checkout_url: gatewaySession.checkoutUrl,
+      payment: {
+        provider: gatewaySession.provider,
+        mode: gatewaySession.mode,
+        transactionId: gatewaySession.transactionId
+      }
+    };
+  }
   if(method==='createOrder') {
     const order=args[0];
     if(!order||!Array.isArray(order.items)||!order.items.length||order.items.length>100) throw fail(400,'الطلب غير صالح.');
+    const ip = extractClientIp(req);
+    const ipGate = await checkRateLimit(sql, { key: `create-order-ip:${ip}`, maxHits: 12, windowSeconds: 600, blockSeconds: 600 });
+    if(!ipGate.allowed) throw fail(429,'طلبات كثيرة متتالية. انتظر قليلاً ثم أعد المحاولة.');
     const rawIdempotencyKey = String(order.idempotency_key || req.headers?.['x-idempotency-key'] || '').trim().slice(0, 160);
     const idempotencyKey = /^[A-Za-z0-9_.:-]{8,160}$/.test(rawIdempotencyKey) ? rawIdempotencyKey : undefined;
 
     if(order.items.some((i:any)=>!i.product?.id||!Number.isInteger(i.quantity)||i.quantity<=0||i.quantity>1000||!Number.isFinite(i.product.price)||i.product.price<=0)) throw fail(400,'كميات أو أسعار الطلب غير صالحة.');
     const phone=normalizePhone(String(order.customer_phone||''));
-    if(phone.length!==11||!order.customer_name?.trim()||!order.address_details?.trim()||!['cod','instapay','vodafone_cash','credit_card','card'].includes(order.payment_method)) throw fail(400,'راجع اسم العميل والهاتف والعنوان وطريقة الدفع.');
+    const requestedPaymentMethod = String(order.payment_method || '').trim().toLowerCase();
+    if (requestedPaymentMethod === 'instapay') {
+      throw fail(400, 'الدفع عبر InstaPay غير متاح. يرجى الدفع بالبطاقة البنكية أو المحفظة الإلكترونية عبر Paymob.');
+    }
+    const normalizedPaymentMethod = requestedPaymentMethod === 'wallet' ? 'vodafone_cash' : requestedPaymentMethod;
+    if(phone.length!==11||!order.customer_name?.trim()||!order.address_details?.trim()||!['cod','vodafone_cash','credit_card','card'].includes(normalizedPaymentMethod)) throw fail(400,'راجع اسم العميل والهاتف والعنوان وطريقة الدفع.');
+    const phoneGate = await checkRateLimit(sql, { key: `create-order-phone:${phone}`, maxHits: 6, windowSeconds: 600, blockSeconds: 300 });
+    if(!phoneGate.allowed) throw fail(429,'تم تسجيل عدة طلبات من نفس الرقم خلال فترة قصيرة. انتظر قليلاً.');
 
     let orderSettings: any = null;
     try { orderSettings = store.getStoreSettings ? await store.getStoreSettings() : null; } catch {}
@@ -1492,43 +1559,66 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       ? resolveDepositSettings(orderSettings)
       : { mode: 'fixed', fixedAmount: 50, percentage: 10, minAmount: 50, allowCod: false };
 
-    if (order.payment_method === 'cod' && !depositCfg.allowCod) {
-      throw fail(400, 'الدفع عند الاستلام بدون عربون غير متاح. يرجى اختيار دفع العربون المبدئي أو الدفع الكامل لتأكيد الطلب.');
+    if (normalizedPaymentMethod === 'cod' && !depositCfg.allowCod) {
+      throw fail(400, 'الدفع عند الاستلام بدون عربون غير متاح. يرجى الدفع بالبطاقة البنكية أو المحفظة الإلكترونية عبر Paymob.');
     }
+
+    const resolveReplayResult = async (existing: any) => {
+      const sameCaller =
+        existing.customer_phone === phone ||
+        (user?.email && existing.customer_email && existing.customer_email.toLowerCase() === user.email.toLowerCase());
+      if (!sameCaller) throw fail(409, 'مفتاح الطلب مكرر لحساب آخر.');
+      const alreadySettled = ['paid', 'deposit_paid', 'verified'].includes(existing.payment_status);
+      const isCancelled = existing.status === 'cancelled';
+      const gwActive = shouldRouteOrderToGateway(existing.payment_method, orderSettings);
+      let checkoutUrl: string | undefined;
+      if (gwActive && !alreadySettled && !isCancelled) {
+        const txRows = await sql`
+          SELECT checkout_url FROM payment_transactions
+          WHERE upper(order_number) = ${String(existing.order_number).toUpperCase()}
+            AND status = 'pending'
+            AND checkout_url IS NOT NULL
+            AND created_at > NOW() - INTERVAL '30 minutes'
+          ORDER BY created_at DESC LIMIT 1;
+        `.catch(() => []);
+        checkoutUrl = txRows?.[0]?.checkout_url || undefined;
+        if (!checkoutUrl) {
+          const fullExistingRows = await sql`SELECT * FROM orders WHERE id = ${existing.id} LIMIT 1;`.catch(() => []);
+          const existingOrderObj = fullExistingRows?.[0] ? mapRowToOrder(fullExistingRows[0]) : null;
+          if (existingOrderObj) {
+            const recovered = await createGatewayCheckoutSession(sql, {
+              order: existingOrderObj,
+              baseUrl: resolveRequestOrigin(req),
+              settings: orderSettings,
+              retryKey: `retry-${existing.order_number}-${Date.now()}-${randomBytes(2).toString('hex')}`
+            }).catch(() => null);
+            checkoutUrl = recovered?.checkoutUrl;
+          }
+        }
+      }
+      return {
+        success: true,
+        duplicate: true,
+        id: existing.id,
+        order_number: existing.order_number,
+        invoice_number: existing.invoice_number || `INV-${existing.order_number}`,
+        payment_status: existing.payment_status,
+        ...(checkoutUrl ? { checkout_url: checkoutUrl } : {})
+      };
+    };
 
     // Idempotent replay check: never create duplicate orders or double-charge on retries
     if (idempotencyKey && typeof sql === 'function') {
       try {
         const existingRows = await sql`
-          SELECT id, order_number, invoice_number, customer_phone, customer_email, total, payment_method, payment_status
+          SELECT id, order_number, invoice_number, customer_phone, customer_email, total, payment_method, payment_status, status
           FROM orders
           WHERE idempotency_key = ${idempotencyKey}
           LIMIT 1;
         `;
         const existing = existingRows?.[0];
         if (existing) {
-          const sameCaller =
-            existing.customer_phone === phone ||
-            (user?.email && existing.customer_email && existing.customer_email.toLowerCase() === user.email.toLowerCase());
-          if (!sameCaller) throw fail(409, 'مفتاح الطلب مكرر لحساب آخر.');
-          const gwActive = shouldRouteOrderToGateway(existing.payment_method, orderSettings);
-          let checkoutUrl: string | undefined;
-          if (gwActive && existing.payment_status !== 'paid') {
-            const txRows = await sql`
-              SELECT checkout_url FROM payment_transactions
-              WHERE upper(order_number) = ${String(existing.order_number).toUpperCase()} AND checkout_url IS NOT NULL
-              ORDER BY created_at DESC LIMIT 1;
-            `.catch(() => []);
-            checkoutUrl = txRows?.[0]?.checkout_url || undefined;
-          }
-          return {
-            success: true,
-            duplicate: true,
-            id: existing.id,
-            order_number: existing.order_number,
-            invoice_number: existing.invoice_number || `INV-${existing.order_number}`,
-            ...(checkoutUrl ? { checkout_url: checkoutUrl } : {})
-          };
+          return await resolveReplayResult(existing);
         }
       } catch (idempErr: any) {
         if (idempErr?.status) throw idempErr;
@@ -1652,16 +1742,22 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       throw fail(400, 'صيغة أو حجم إيصال الدفع غير صالح (المسموح PNG/JPEG/WebP حتى 1.5 ميجابايت).');
     }
 
-    const isCardMethod = order.payment_method === 'credit_card' || order.payment_method === 'card';
-    const gatewayActiveForOrder = shouldRouteOrderToGateway(order.payment_method, orderSettings);
+    const isCardMethod = normalizedPaymentMethod === 'credit_card' || normalizedPaymentMethod === 'card';
+    const isWalletMethod = normalizedPaymentMethod === 'vodafone_cash';
+    const gatewayActiveForOrder = shouldRouteOrderToGateway(normalizedPaymentMethod, orderSettings);
     if (isCardMethod && !gatewayActiveForOrder) {
       throw fail(400, 'الدفع بالبطاقة البنكية أونلاين غير مفعل حالياً في إعدادات بوابة الدفع.');
     }
-    const safeOrderId = String(order.id || `ord-${Date.now()}-${randomBytes(2).toString('hex')}`);
-    const safeOrderNumber = String(order.order_number || `JOE-${Math.floor(10000 + Math.random() * 90000)}`);
+    if (isWalletMethod && !gatewayActiveForOrder) {
+      throw fail(400, 'الدفع بالمحفظة الإلكترونية عبر Paymob غير مفعل حالياً في إعدادات بوابة الدفع.');
+    }
+    // Always generate order IDs server-side so callers cannot spoof or collide with existing orders.
+    const safeOrderId = `ord-${Date.now()}-${randomBytes(4).toString('hex')}`;
+    const safeOrderNumber = `JOE-${Date.now().toString(36).toUpperCase().slice(-5)}${randomBytes(2).toString('hex').toUpperCase()}`;
     const invoiceNumber = `INV-${safeOrderNumber}`;
     const fullOrder = {
       ...order,
+      payment_method: normalizedPaymentMethod,
       items: authoritativeItems,
       subtotal,
       discount: serverDiscount,
@@ -1771,6 +1867,18 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     }
     if (!saved) {
       await releaseClaimedCoupon();
+      // If a concurrent request with the same idempotency_key won the INSERT race, return that order cleanly.
+      if (idempotencyKey && typeof sql === 'function') {
+        const winnerRows = await sql`
+          SELECT id, order_number, invoice_number, customer_phone, customer_email, total, payment_method, payment_status, status
+          FROM orders
+          WHERE idempotency_key = ${idempotencyKey}
+          LIMIT 1;
+        `.catch(() => []);
+        if (winnerRows?.[0]) {
+          return await resolveReplayResult(winnerRows[0]);
+        }
+      }
       return saved;
     }
 

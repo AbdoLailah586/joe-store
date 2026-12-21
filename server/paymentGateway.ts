@@ -49,6 +49,8 @@ export function hasGatewaySettingsMetadata(settings?: any): boolean {
       s.payment_gateway_api_key ||
       s.payment_gateway_secret_key ||
       s.payment_gateway_public_key ||
+      s.payment_gateway_card_integration_id ||
+      s.payment_gateway_wallet_integration_id ||
       process.env.PAYMENT_GATEWAY_PROVIDER ||
       process.env.KASHIER_MERCHANT_ID ||
       process.env.PAYMOB_SECRET_KEY
@@ -82,26 +84,38 @@ export function resolvePaymentGatewayConfig(settings?: any): ResolvedGatewayConf
 
   const cardIntegrationId = String(s.payment_gateway_card_integration_id || process.env.PAYMOB_CARD_INTEGRATION_ID || '').trim();
   const walletIntegrationId = String(s.payment_gateway_wallet_integration_id || process.env.PAYMOB_WALLET_INTEGRATION_ID || '').trim();
-  const instapayIntegrationId = String(s.payment_gateway_instapay_integration_id || process.env.PAYMOB_INSTAPAY_INTEGRATION_ID || '').trim();
+  const instapayIntegrationId = provider === 'paymob'
+    ? ''
+    : String(s.payment_gateway_instapay_integration_id || process.env.PAYMOB_INSTAPAY_INTEGRATION_ID || '').trim();
 
   const enableCard = s.payment_gateway_enable_card !== false;
-  const enableWallet = Boolean(s.payment_gateway_enable_wallet);
-  const enableInstapay = Boolean(s.payment_gateway_enable_instapay);
+  const enableWallet = s.payment_gateway_enable_wallet === true;
+  // InstaPay is permanently disabled on Paymob checkout per store policy.
+  const enableInstapay = provider === 'paymob' ? false : Boolean(s.payment_gateway_enable_instapay);
 
   const envConfigured = Boolean(
     (provider === 'kashier' && process.env.KASHIER_MERCHANT_ID && process.env.KASHIER_API_KEY) ||
-      (provider === 'paymob' && process.env.PAYMOB_SECRET_KEY && process.env.PAYMOB_PUBLIC_KEY)
+      (provider === 'paymob' && process.env.PAYMOB_SECRET_KEY && process.env.PAYMOB_PUBLIC_KEY && process.env.PAYMOB_HMAC_SECRET)
   );
 
   const kashierReady = provider === 'kashier' && Boolean(merchantId && apiKey);
-  const paymobHasAnyIntegration = Boolean(cardIntegrationId || walletIntegrationId || instapayIntegrationId);
-  const paymobReady = provider === 'paymob' && Boolean(secretKey && publicKey && paymobHasAnyIntegration);
+  const paymobHasValidCard = /^\d+$/.test(cardIntegrationId) && Number(cardIntegrationId) > 0;
+  const paymobHasValidWallet = /^\d+$/.test(walletIntegrationId) && Number(walletIntegrationId) > 0;
+  const paymobHasAnyIntegration = paymobHasValidCard || paymobHasValidWallet;
+  const paymobKeyModeMismatch =
+    (mode === 'live' && (secretKey.startsWith('egy_sk_test_') || publicKey.startsWith('egy_pk_test_'))) ||
+    (mode === 'test' && (secretKey.startsWith('egy_sk_live_') || publicKey.startsWith('egy_pk_live_')));
+  // Paymob MUST have HMAC secret configured before accepting online payments so forged callbacks are impossible.
+  const paymobReady =
+    provider === 'paymob' &&
+    Boolean(secretKey && publicKey && hmacSecret && paymobHasAnyIntegration) &&
+    !paymobKeyModeMismatch;
   const configured = kashierReady || paymobReady;
 
   const methods = {
-    card: configured && enableCard && (provider === 'kashier' || Boolean(cardIntegrationId)),
-    wallet: configured && enableWallet && (provider === 'kashier' || Boolean(walletIntegrationId)),
-    instapay: configured && enableInstapay && (provider === 'kashier' || Boolean(instapayIntegrationId))
+    card: configured && enableCard && (provider === 'kashier' || paymobHasValidCard),
+    wallet: configured && enableWallet && (provider === 'kashier' || paymobHasValidWallet),
+    instapay: configured && enableInstapay && provider !== 'paymob' && Boolean(instapayIntegrationId)
   };
 
   return {
@@ -199,6 +213,46 @@ function safeHexEqual(a: string, b: string): boolean {
   return timingSafeEqual(Buffer.from(left, 'hex'), Buffer.from(right, 'hex'));
 }
 
+function parsePaymobBool(val: unknown): boolean {
+  if (val === true) return true;
+  if (val === false || val === null || val === undefined) return false;
+  return String(val).trim().toLowerCase() === 'true';
+}
+
+function normalizePaymobPhone(raw: unknown): string {
+  const digits = String(raw || '').replace(/[^\d+]/g, '');
+  if (/^\+201[0125]\d{8}$/.test(digits)) return digits;
+  const plain = digits.replace(/\D/g, '');
+  if (/^201[0125]\d{8}$/.test(plain)) return `+${plain}`;
+  if (/^01[0125]\d{8}$/.test(plain)) return `+2${plain}`;
+  if (/^1[0125]\d{8}$/.test(plain)) return `+20${plain}`;
+  if (/^\+\d{10,15}$/.test(digits)) return digits;
+  return '+201000000000';
+}
+
+const REDACTED_PAYLOAD_KEYS = new Set([
+  'client_secret',
+  'payment_keys',
+  'secret_key',
+  'api_key',
+  'hmac_secret',
+  'token',
+  'authorization'
+]);
+
+function sanitizeRawGatewayPayload(value: any, depth = 0): any {
+  if (depth > 6 || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    return value.slice(0, 50).map(item => sanitizeRawGatewayPayload(item, depth + 1));
+  }
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (REDACTED_PAYLOAD_KEYS.has(k.toLowerCase())) continue;
+    out[k] = sanitizeRawGatewayPayload(v, depth + 1);
+  }
+  return out;
+}
+
 export function verifyKashierRedirectSignature(query: Record<string, any>, apiKey: string): boolean {
   const signature = String(query?.signature || '').trim();
   if (!signature || !apiKey) return false;
@@ -272,6 +326,8 @@ export async function ensurePaymentTransactionsTable(sql: any) {
       currency VARCHAR(12) NOT NULL DEFAULT 'EGP',
       status VARCHAR(30) NOT NULL DEFAULT 'pending',
       gateway_reference VARCHAR(200),
+      intention_order_id VARCHAR(120),
+      gateway_txn_id VARCHAR(120),
       idempotency_key VARCHAR(160),
       checkout_url TEXT,
       raw_payload JSONB,
@@ -281,10 +337,50 @@ export async function ensurePaymentTransactionsTable(sql: any) {
   `);
   await sql.query(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(160);`).catch(() => {});
   await sql.query(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS checkout_url TEXT;`).catch(() => {});
+  await sql.query(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS intention_order_id VARCHAR(120);`).catch(() => {});
+  await sql.query(`ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS gateway_txn_id VARCHAR(120);`).catch(() => {});
+  await sql.query(`
+    CREATE INDEX IF NOT EXISTS idx_payment_txn_intention_order
+    ON payment_transactions(provider, intention_order_id)
+    WHERE intention_order_id IS NOT NULL;
+  `).catch(() => {});
+  await sql.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_txn_paid_gateway_txn
+    ON payment_transactions(provider, gateway_txn_id)
+    WHERE status = 'paid' AND gateway_txn_id IS NOT NULL;
+  `).catch(() => {});
 }
 
 export function resolveRequestOrigin(req: any, fallbackOrigin = 'https://www.joestore-eg.com'): string {
   return resolveSafeOrigin(req, fallbackOrigin);
+}
+
+function getExpectedOrderAmount(orderRow: any): number {
+  let depositExpected: number | null = null;
+  if (
+    orderRow?.payment_scope === 'deposit' &&
+    Number.isFinite(Number(orderRow?.deposit_amount)) &&
+    Number(orderRow?.deposit_amount) > 0
+  ) {
+    depositExpected = Math.min(
+      Number(orderRow?.total || 0) || Number(orderRow?.deposit_amount),
+      Number(orderRow?.deposit_amount)
+    );
+  }
+  if (depositExpected === null && typeof orderRow?.notes === 'string') {
+    try {
+      const parsedNotes = JSON.parse(orderRow.notes);
+      if (
+        parsedNotes?.__joeDelivery === 1 &&
+        parsedNotes?.delivery?.payment_scope === 'deposit' &&
+        Number.isFinite(Number(parsedNotes?.delivery?.deposit_amount)) &&
+        Number(parsedNotes?.delivery?.deposit_amount) > 0
+      ) {
+        depositExpected = Number(parsedNotes.delivery.deposit_amount);
+      }
+    } catch {}
+  }
+  return depositExpected !== null ? depositExpected : Number(orderRow?.total || 0);
 }
 
 export async function createGatewayCheckoutSession(
@@ -294,6 +390,7 @@ export async function createGatewayCheckoutSession(
     baseUrl: string;
     settings?: any;
     fetchFn?: typeof fetch;
+    retryKey?: string;
   }
 ): Promise<{
   provider: PaymentGatewayProvider;
@@ -307,21 +404,24 @@ export async function createGatewayCheckoutSession(
   }
 
   const normalizedMethod = normalizeGatewayMethod(params.order?.payment_method);
-  const isDepositOrder =
-    params.order?.payment_scope === 'deposit' &&
-    Number.isFinite(Number(params.order?.deposit_amount)) &&
-    Number(params.order?.deposit_amount) > 0;
-  const amountNum = isDepositOrder
-    ? Math.min(Number(params.order?.total || 0) || Number(params.order?.deposit_amount), Number(params.order?.deposit_amount))
-    : Number(params.order?.total || 0);
-  if (!Number.isFinite(amountNum) || amountNum <= 0) {
+  if (normalizedMethod === 'cod') {
+    throw new Error('طريقة الدفع المختارة غير مدعومة عبر بوابة الدفع الإلكتروني.');
+  }
+  if (normalizedMethod === 'instapay' && cfg.provider === 'paymob') {
+    throw new Error('الدفع عبر InstaPay غير متاح. يرجى اختيار البطاقة البنكية أو المحفظة الإلكترونية.');
+  }
+
+  const amountNum = getExpectedOrderAmount(params.order);
+  const amountCents = Math.round(amountNum * 100);
+  if (!Number.isFinite(amountNum) || amountNum < 1 || amountCents < 100) {
     throw new Error('قيمة الطلب غير صالحة لبدء الدفع الإلكتروني.');
   }
 
   const txnId = `txn-${Date.now()}-${randomBytes(4).toString('hex')}`;
   const orderNumber = String(params.order.order_number || params.order.id);
   const orderId = String(params.order.id || orderNumber);
-  const idempotencyKey = params.order.idempotency_key ? String(params.order.idempotency_key).slice(0, 160) : null;
+  const rawIdemp = params.retryKey || params.order.idempotency_key || '';
+  const idempotencyKey = rawIdemp ? String(rawIdemp).slice(0, 160) : null;
   const amountFixed = amountNum.toFixed(2);
   const cleanBase = params.baseUrl.replace(/\/+$/, '');
   const callbackBase = `${cleanBase}/api/payment-callback`;
@@ -336,10 +436,27 @@ export async function createGatewayCheckoutSession(
     });
   });
 
+  // Never allow creating a second checkout session for an already-paid order.
+  try {
+    const alreadyPaidTx = await sql`
+      SELECT id, status
+      FROM payment_transactions
+      WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+        AND status = 'paid'
+      LIMIT 1;
+    `;
+    if (alreadyPaidTx?.[0]?.id) {
+      throw Object.assign(new Error('تم سداد هذا الطلب مسبقاً بالفعل.'), { status: 409 });
+    }
+  } catch (err: any) {
+    if (err?.status === 409) throw err;
+  }
+
+  // Reuse an unexpired pending checkout URL for the same order / idempotency key and method/amount.
   if (idempotencyKey || orderNumber) {
     try {
       const existingTxn = await sql`
-        SELECT id, checkout_url, status, provider
+        SELECT id, checkout_url, status, provider, payment_method, amount
         FROM payment_transactions
         WHERE ((${idempotencyKey}::text IS NOT NULL AND idempotency_key = ${idempotencyKey}) OR upper(order_number) = ${orderNumber.toUpperCase()})
           AND status = 'pending'
@@ -348,15 +465,62 @@ export async function createGatewayCheckoutSession(
         ORDER BY created_at DESC
         LIMIT 1;
       `;
-      if (existingTxn?.[0]?.checkout_url) {
-        return {
-          provider: (existingTxn[0].provider || cfg.provider) as PaymentGatewayProvider,
-          mode: cfg.mode,
-          checkoutUrl: existingTxn[0].checkout_url,
-          transactionId: existingTxn[0].id
-        };
+      const row = existingTxn?.[0];
+      if (row?.checkout_url) {
+        const sameMethod = normalizeGatewayMethod(row.payment_method) === normalizedMethod;
+        const sameAmount = Math.abs(Number(row.amount || 0) - amountNum) < 0.01;
+        if (sameMethod && sameAmount && (!row.provider || row.provider === cfg.provider)) {
+          return {
+            provider: (row.provider || cfg.provider) as PaymentGatewayProvider,
+            mode: cfg.mode,
+            checkoutUrl: row.checkout_url,
+            transactionId: row.id
+          };
+        }
       }
     } catch {}
+  }
+
+  // Atomic in-flight reservation by idempotency_key to stop concurrent double-calls to Paymob /v1/intention/.
+  let reservedRow = false;
+  if (idempotencyKey) {
+    try {
+      const inserted = await sql`
+        INSERT INTO payment_transactions (id, order_id, order_number, provider, payment_method, amount, currency, status, idempotency_key)
+        VALUES (${txnId}, ${orderId}, ${orderNumber}, ${cfg.provider}, ${String(params.order.payment_method)}, ${amountNum}, 'EGP', 'creating', ${idempotencyKey})
+        ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+        RETURNING id;
+      `;
+      if (Array.isArray(inserted) && inserted.length > 0) {
+        reservedRow = true;
+      } else {
+        const existingByKey = await sql`
+          SELECT id, checkout_url, status, provider, created_at
+          FROM payment_transactions
+          WHERE idempotency_key = ${idempotencyKey}
+          LIMIT 1;
+        `;
+        const hit = existingByKey?.[0];
+        if (hit) {
+          if (hit.status === 'paid') {
+            throw Object.assign(new Error('تم سداد هذا الطلب مسبقاً.'), { status: 409 });
+          }
+          if (hit.status === 'pending' && hit.checkout_url) {
+            return {
+              provider: (hit.provider || cfg.provider) as PaymentGatewayProvider,
+              mode: cfg.mode,
+              checkoutUrl: hit.checkout_url,
+              transactionId: hit.id
+            };
+          }
+          if (hit.status === 'creating') {
+            throw Object.assign(new Error('جاري تجهيز رابط الدفع الآن، يرجى الانتظار لحظات.'), { status: 409 });
+          }
+        }
+      }
+    } catch (err: any) {
+      if (err?.status === 409) throw err;
+    }
   }
 
   if (cfg.provider === 'kashier') {
@@ -388,91 +552,167 @@ export async function createGatewayCheckoutSession(
       type: 'external'
     });
     const checkoutUrl = `https://checkout.kashier.io/?${sp.toString()}`;
+    if (reservedRow) {
+      await sql`
+        UPDATE payment_transactions
+        SET status = 'pending', gateway_reference = ${hash}, checkout_url = ${checkoutUrl}, updated_at = NOW()
+        WHERE id = ${txnId};
+      `.catch(err => {
+        void recordOperationalAlert(sql, {
+          severity: 'error',
+          source: 'paymentGateway.updateKashierTxn',
+          message: String(err?.message || err),
+          orderNumber,
+          settings: params.settings,
+          notifyAdmin: true
+        });
+      });
+    } else {
+      await sql`
+        INSERT INTO payment_transactions (id, order_id, order_number, provider, payment_method, amount, currency, status, gateway_reference, idempotency_key, checkout_url)
+        VALUES (${txnId}, ${orderId}, ${orderNumber}, 'kashier', ${String(params.order.payment_method)}, ${amountNum}, 'EGP', 'pending', ${hash}, ${idempotencyKey}, ${checkoutUrl})
+        ON CONFLICT (id) DO NOTHING;
+      `.catch(err => {
+        void recordOperationalAlert(sql, {
+          severity: 'error',
+          source: 'paymentGateway.insertKashierTxn',
+          message: String(err?.message || err),
+          orderNumber,
+          settings: params.settings,
+          notifyAdmin: true
+        });
+      });
+    }
+    return { provider: 'kashier', mode: cfg.mode, checkoutUrl, transactionId: txnId };
+  }
+
+  // Strictly match each payment method to its OWN Paymob integration ID — never silently cross-fallback!
+  const integrationIdRaw =
+    normalizedMethod === 'wallet'
+      ? cfg.walletIntegrationId
+      : normalizedMethod === 'card'
+        ? cfg.cardIntegrationId
+        : '';
+  const integrationId = Number(integrationIdRaw);
+  if (!/^\d+$/.test(integrationIdRaw) || !Number.isFinite(integrationId) || integrationId <= 0) {
+    if (reservedRow) {
+      await sql`UPDATE payment_transactions SET status = 'failed', updated_at = NOW() WHERE id = ${txnId};`.catch(() => {});
+    }
+    throw new Error('معرّف التكامل (Paymob Integration ID) غير مضبوط لطريقة الدفع المختارة.');
+  }
+
+  const fullName = String(params.order.customer_name || 'Customer').trim().slice(0, 120) || 'Customer';
+  const [firstNameRaw, ...restName] = fullName.split(/\s+/);
+  const firstName = (firstNameRaw || 'Customer').slice(0, 60);
+  const lastName = (restName.join(' ') || firstName || 'Customer').slice(0, 60);
+  const emailRaw = String(params.order.customer_email || '').trim();
+  const safeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw) ? emailRaw.slice(0, 120) : 'customer@joestore-eg.com';
+
+  let res: Response;
+  let data: any = {};
+  try {
+    res = await fetchWithTimeout(
+      'https://accept.paymob.com/v1/intention/',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Token ${cfg.secretKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          amount: amountCents,
+          currency: 'EGP',
+          payment_methods: [integrationId],
+          billing_data: {
+            first_name: firstName,
+            last_name: lastName,
+            phone_number: normalizePaymobPhone(params.order.customer_phone),
+            email: safeEmail,
+            street: String(params.order.address_details || 'NA').trim().slice(0, 150) || 'NA',
+            city: String(params.order.city || params.order.governorate || 'Mansoura').trim().slice(0, 60) || 'Mansoura',
+            state: String(params.order.governorate || 'Dakahlia').trim().slice(0, 60) || 'Dakahlia',
+            country: 'EG',
+            apartment: 'NA',
+            floor: 'NA',
+            building: 'NA'
+          },
+          special_reference: orderNumber,
+          notification_url: `${callbackBase}?provider=paymob`,
+          redirection_url: `${callbackBase}?provider=paymob`
+        })
+      },
+      12000,
+      fetchImpl
+    );
+    data = await res.json().catch(() => ({}));
+  } catch (networkErr: any) {
+    if (reservedRow) {
+      await sql`
+        UPDATE payment_transactions
+        SET status = 'failed', raw_payload = ${JSON.stringify({ error: String(networkErr?.message || 'network_error').slice(0, 300) })}::jsonb, updated_at = NOW()
+        WHERE id = ${txnId};
+      `.catch(() => {});
+    }
+    throw networkErr;
+  }
+
+  if (!res.ok || !data?.client_secret) {
+    if (reservedRow) {
+      await sql`
+        UPDATE payment_transactions
+        SET status = 'failed', raw_payload = ${JSON.stringify(sanitizeRawGatewayPayload(data))}::jsonb, updated_at = NOW()
+        WHERE id = ${txnId};
+      `.catch(() => {});
+    }
+    throw new Error(data?.detail || data?.message || 'تعذر إنشاء جلسة الدفع عبر Paymob.');
+  }
+
+  const intentionId = String(data.id || '').trim();
+  const intentionOrderId = data.intention_order_id !== undefined && data.intention_order_id !== null
+    ? String(data.intention_order_id).trim()
+    : '';
+  const sanitizedData = sanitizeRawGatewayPayload({
+    ...data,
+    ...(intentionOrderId ? { intention_order_id: intentionOrderId } : {})
+  });
+  const checkoutUrl = `https://accept.paymob.com/unifiedcheckout/?publicKey=${encodeURIComponent(cfg.publicKey)}&clientSecret=${encodeURIComponent(data.client_secret)}`;
+
+  if (reservedRow) {
     await sql`
-      INSERT INTO payment_transactions (id, order_id, order_number, provider, payment_method, amount, currency, status, gateway_reference, idempotency_key, checkout_url)
-      VALUES (${txnId}, ${orderId}, ${orderNumber}, 'kashier', ${String(params.order.payment_method)}, ${amountNum}, 'EGP', 'pending', ${hash}, ${idempotencyKey}, ${checkoutUrl})
-      ON CONFLICT (id) DO NOTHING;
+      UPDATE payment_transactions
+      SET status = 'pending',
+          gateway_reference = ${intentionId || intentionOrderId || null},
+          intention_order_id = ${intentionOrderId || null},
+          checkout_url = ${checkoutUrl},
+          raw_payload = ${JSON.stringify(sanitizedData)}::jsonb,
+          updated_at = NOW()
+      WHERE id = ${txnId};
     `.catch(err => {
       void recordOperationalAlert(sql, {
         severity: 'error',
-        source: 'paymentGateway.insertKashierTxn',
+        source: 'paymentGateway.updatePaymobTxn',
         message: String(err?.message || err),
         orderNumber,
         settings: params.settings,
         notifyAdmin: true
       });
     });
-    return { provider: 'kashier', mode: cfg.mode, checkoutUrl, transactionId: txnId };
-  }
-
-  const integrationIdRaw =
-    normalizedMethod === 'wallet'
-      ? cfg.walletIntegrationId || cfg.cardIntegrationId
-      : normalizedMethod === 'instapay'
-        ? cfg.instapayIntegrationId || cfg.cardIntegrationId
-        : cfg.cardIntegrationId;
-  const integrationId = Number(integrationIdRaw);
-  if (!Number.isFinite(integrationId) || integrationId <= 0) {
-    throw new Error('معرّف التكامل (Paymob Integration ID) غير مضبوط لطريقة الدفع المختارة.');
-  }
-
-  const fullName = String(params.order.customer_name || 'Customer').trim();
-  const [firstName, ...restName] = fullName.split(/\s+/);
-  const lastName = restName.join(' ') || firstName || 'Customer';
-
-  const res = await fetchWithTimeout(
-    'https://accept.paymob.com/v1/intention/',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Token ${cfg.secretKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        amount: Math.round(amountNum * 100),
-        currency: 'EGP',
-        payment_methods: [integrationId],
-        billing_data: {
-          first_name: firstName,
-          last_name: lastName,
-          phone_number: String(params.order.customer_phone || '01000000000'),
-          email: String(params.order.customer_email || 'customer@joestore.eg'),
-          street: String(params.order.address_details || 'NA'),
-          city: String(params.order.city || params.order.governorate || 'Mansoura'),
-          state: String(params.order.governorate || 'Dakahlia'),
-          country: 'EG',
-          apartment: 'NA',
-          floor: 'NA',
-          building: 'NA'
-        },
-        special_reference: orderNumber,
-        notification_url: `${callbackBase}?provider=paymob`,
-        redirection_url: `${callbackBase}?provider=paymob`
-      })
-    },
-    12000,
-    fetchImpl
-  );
-  const data: any = await res.json().catch(() => ({}));
-  if (!res.ok || !data?.client_secret) {
-    throw new Error(data?.detail || data?.message || 'تعذر إنشاء جلسة الدفع عبر Paymob.');
-  }
-
-  const checkoutUrl = `https://accept.paymob.com/unifiedcheckout/?publicKey=${encodeURIComponent(cfg.publicKey)}&clientSecret=${encodeURIComponent(data.client_secret)}`;
-  await sql`
-    INSERT INTO payment_transactions (id, order_id, order_number, provider, payment_method, amount, currency, status, gateway_reference, idempotency_key, checkout_url, raw_payload)
-    VALUES (${txnId}, ${orderId}, ${orderNumber}, 'paymob', ${String(params.order.payment_method)}, ${amountNum}, 'EGP', 'pending', ${String(data.id || '')}, ${idempotencyKey}, ${checkoutUrl}, ${JSON.stringify(data)}::jsonb)
-    ON CONFLICT (id) DO NOTHING;
-  `.catch(err => {
-    void recordOperationalAlert(sql, {
-      severity: 'error',
-      source: 'paymentGateway.insertPaymobTxn',
-      message: String(err?.message || err),
-      orderNumber,
-      settings: params.settings,
-      notifyAdmin: true
+  } else {
+    await sql`
+      INSERT INTO payment_transactions (id, order_id, order_number, provider, payment_method, amount, currency, status, gateway_reference, intention_order_id, idempotency_key, checkout_url, raw_payload)
+      VALUES (${txnId}, ${orderId}, ${orderNumber}, 'paymob', ${String(params.order.payment_method)}, ${amountNum}, 'EGP', 'pending', ${intentionId || intentionOrderId || null}, ${intentionOrderId || null}, ${idempotencyKey}, ${checkoutUrl}, ${JSON.stringify(sanitizedData)}::jsonb)
+      ON CONFLICT (id) DO NOTHING;
+    `.catch(err => {
+      void recordOperationalAlert(sql, {
+        severity: 'error',
+        source: 'paymentGateway.insertPaymobTxn',
+        message: String(err?.message || err),
+        orderNumber,
+        settings: params.settings,
+        notifyAdmin: true
+      });
     });
-  });
+  }
 
   return { provider: 'paymob', mode: cfg.mode, checkoutUrl, transactionId: txnId };
 }
@@ -489,19 +729,34 @@ export async function processPaymentGatewayCallback(params: {
 }): Promise<{
   verified: boolean;
   paid: boolean;
+  alreadyPaid?: boolean;
   pending: boolean;
+  ignored?: boolean;
   orderNumber: string;
   gatewayTxnId: string;
+  paidAmount?: number;
   error?: string;
 }> {
   const cfg = resolvePaymentGatewayConfig(params.settings);
-  const provider = String(params.provider || cfg.provider || '').toLowerCase();
+  const requestedProvider = String(params.provider || '').trim().toLowerCase();
+  if (cfg.provider !== 'none' && requestedProvider && requestedProvider !== cfg.provider) {
+    await recordOperationalAlert(params.sql, {
+      severity: 'warn',
+      source: 'paymentGateway.providerMismatch',
+      message: `رفض إشعار لمزود دفع غير مطابق للإعداد النشط (${requestedProvider} != ${cfg.provider}).`
+    });
+    return { verified: false, paid: false, pending: false, orderNumber: '', gatewayTxnId: '', error: 'Provider mismatch' };
+  }
+  const provider = requestedProvider || (cfg.provider !== 'none' ? cfg.provider : '');
 
   let verified = false;
   let paid = false;
   let pending = false;
   let orderNumber = '';
   let gatewayTxnId = '';
+  let paymobOrderId = '';
+  let callbackIntegrationId = '';
+  let callbackCurrency = 'EGP';
   let gatewayPaidAmount: number | null = null;
 
   if (provider === 'kashier') {
@@ -509,26 +764,38 @@ export async function processPaymentGatewayCallback(params: {
       const headerSig = String(params.headers?.['x-kashier-signature'] || '');
       verified = verifyKashierWebhookSignature(params.body, headerSig, cfg.apiKey);
       const d = params.body.data;
-      orderNumber = String(d.merchantOrderId || '');
-      gatewayTxnId = String(d.transactionId || d.kashierOrderId || '');
+      orderNumber = String(d.merchantOrderId || '').trim();
+      gatewayTxnId = String(d.transactionId || d.kashierOrderId || '').trim();
+      callbackCurrency = String(d.currency || 'EGP').trim().toUpperCase();
       const rawAmt = Number(d.amount);
       if (Number.isFinite(rawAmt) && rawAmt > 0) gatewayPaidAmount = rawAmt;
       const status = String(d.status || '').toUpperCase();
-      paid = verified && status === 'SUCCESS';
+      paid = verified && status === 'SUCCESS' && callbackCurrency === 'EGP';
       pending = verified && status === 'PENDING';
     } else {
       verified = verifyKashierRedirectSignature(params.query, cfg.apiKey);
-      orderNumber = String(params.query?.merchantOrderId || '');
-      gatewayTxnId = String(params.query?.transactionId || params.query?.orderReference || '');
+      orderNumber = String(params.query?.merchantOrderId || '').trim();
+      gatewayTxnId = String(params.query?.transactionId || params.query?.orderReference || '').trim();
+      callbackCurrency = String(params.query?.currency || 'EGP').trim().toUpperCase();
       const rawAmt = Number(params.query?.amount);
       if (Number.isFinite(rawAmt) && rawAmt > 0) gatewayPaidAmount = rawAmt;
       const status = String(params.query?.paymentStatus || '').toUpperCase();
-      paid = verified && status === 'SUCCESS';
+      paid = verified && status === 'SUCCESS' && callbackCurrency === 'EGP';
       pending = verified && status === 'PENDING';
     }
   } else if (provider === 'paymob') {
-    const obj = params.method === 'POST' ? params.body?.obj || params.body : params.query;
-    const hmacVal = String(params.query?.hmac || params.body?.hmac || '');
+    if (params.method === 'POST' && params.body?.type && String(params.body.type).trim().toUpperCase() !== 'TRANSACTION') {
+      return {
+        verified: false,
+        paid: false,
+        pending: false,
+        ignored: true,
+        orderNumber: '',
+        gatewayTxnId: '',
+        error: 'Ignored non-transaction event'
+      };
+    }
+    const hmacVal = String(params.query?.hmac || params.body?.hmac || '').trim();
     if (params.method === 'GET' && params.query?.hmac) {
       const normalizedObj = {
         amount_cents: params.query.amount_cents,
@@ -555,20 +822,49 @@ export async function processPaymentGatewayCallback(params: {
         success: params.query.success
       };
       verified = verifyPaymobHmac(normalizedObj, hmacVal, cfg.hmacSecret);
-      orderNumber = String(params.query.merchant_order_id || params.query.special_reference || '');
-      gatewayTxnId = String(params.query.id || '');
+      orderNumber = String(params.query.merchant_order_id || params.query.special_reference || '').trim();
+      gatewayTxnId = String(params.query.id || '').trim();
+      paymobOrderId = String(normalizedObj.order.id || '').trim();
+      callbackIntegrationId = String(params.query.integration_id || '').trim();
+      callbackCurrency = String(params.query.currency || '').trim().toUpperCase();
       const rawCents = Number(params.query.amount_cents);
       if (Number.isFinite(rawCents) && rawCents > 0) gatewayPaidAmount = rawCents / 100;
-      paid = verified && String(params.query.success) === 'true' && String(params.query.pending) !== 'true';
-      pending = verified && String(params.query.pending) === 'true';
-    } else if (obj) {
-      verified = verifyPaymobHmac(obj, hmacVal, cfg.hmacSecret);
-      orderNumber = String(obj?.order?.merchant_order_id || obj?.special_reference || '');
-      gatewayTxnId = String(obj?.id || '');
-      const rawCents = Number(obj?.amount_cents);
-      if (Number.isFinite(rawCents) && rawCents > 0) gatewayPaidAmount = rawCents / 100;
-      paid = verified && Boolean(obj?.success) && !obj?.pending;
-      pending = verified && Boolean(obj?.pending);
+
+      const isSuccess = parsePaymobBool(params.query.success);
+      const isPending = parsePaymobBool(params.query.pending);
+      const isError = parsePaymobBool(params.query.error_occured);
+      const isVoided = parsePaymobBool(params.query.is_voided);
+      const isRefunded = parsePaymobBool(params.query.is_refunded);
+      const isAuth = parsePaymobBool(params.query.is_auth);
+      const isCapture = parsePaymobBool(params.query.is_capture);
+      const currencyOk = callbackCurrency === 'EGP';
+
+      paid = verified && isSuccess && !isPending && !isError && !isVoided && !isRefunded && (!isAuth || isCapture) && currencyOk;
+      pending = verified && isPending && !isError && !isVoided && !isRefunded;
+    } else {
+      const obj = params.method === 'POST' ? (params.body?.obj || params.body) : params.query;
+      if (obj && typeof obj === 'object') {
+        verified = verifyPaymobHmac(obj, hmacVal, cfg.hmacSecret);
+        orderNumber = String(obj?.order?.merchant_order_id || obj?.special_reference || '').trim();
+        gatewayTxnId = String(obj?.id || '').trim();
+        paymobOrderId = String(obj?.order?.id || '').trim();
+        callbackIntegrationId = String(obj?.integration_id || '').trim();
+        callbackCurrency = String(obj?.currency || '').trim().toUpperCase();
+        const rawCents = Number(obj?.amount_cents);
+        if (Number.isFinite(rawCents) && rawCents > 0) gatewayPaidAmount = rawCents / 100;
+
+        const isSuccess = parsePaymobBool(obj?.success);
+        const isPending = parsePaymobBool(obj?.pending);
+        const isError = parsePaymobBool(obj?.error_occured);
+        const isVoided = parsePaymobBool(obj?.is_voided);
+        const isRefunded = parsePaymobBool(obj?.is_refunded);
+        const isAuth = parsePaymobBool(obj?.is_auth);
+        const isCapture = parsePaymobBool(obj?.is_capture);
+        const currencyOk = callbackCurrency === 'EGP';
+
+        paid = verified && isSuccess && !isPending && !isError && !isVoided && !isRefunded && (!isAuth || isCapture) && currencyOk;
+        pending = verified && isPending && !isError && !isVoided && !isRefunded;
+      }
     }
   } else {
     return { verified: false, paid: false, pending: false, orderNumber: '', gatewayTxnId: '', error: 'Unsupported provider' };
@@ -586,176 +882,398 @@ export async function processPaymentGatewayCallback(params: {
   }
 
   await ensurePaymentTransactionsTable(params.sql).catch(() => {});
-  const txStatus = paid ? 'paid' : pending ? 'pending' : 'failed';
-  await params.sql`
-    UPDATE payment_transactions
-    SET status = ${txStatus}, gateway_reference = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_reference),
-        raw_payload = ${JSON.stringify(params.method === 'POST' ? params.body : params.query)}::jsonb,
-        updated_at = NOW()
-    WHERE order_number = ${orderNumber};
-  `.catch(err => {
-    void recordOperationalAlert(params.sql, {
-      severity: 'error',
-      source: 'paymentGateway.updateTransaction',
-      message: String(err?.message || err),
-      orderNumber,
-      gatewayTxnId
-    });
-  });
 
-  if (paid) {
-    const rows = await params.sql`
-      UPDATE orders
-      SET payment_status = CASE
-            WHEN notes LIKE '%"payment_scope":"deposit"%' THEN 'deposit_paid'
-            ELSE 'paid'
-          END,
-          payment_reference = COALESCE(NULLIF(${gatewayTxnId}, ''), payment_reference),
-          status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE status END,
-          updated_at = NOW()
-      WHERE upper(order_number) = ${orderNumber.toUpperCase()} AND payment_status NOT IN ('paid', 'deposit_paid')
-      RETURNING *;
-    `;
-    const updatedOrder = rows[0];
-    if (updatedOrder) {
-      let depositExpected: number | null = null;
-      try {
-        const parsedNotes = typeof updatedOrder.notes === 'string' ? JSON.parse(updatedOrder.notes) : null;
-        if (
-          parsedNotes?.__joeDelivery === 1 &&
-          parsedNotes?.delivery?.payment_scope === 'deposit' &&
-          Number.isFinite(Number(parsedNotes?.delivery?.deposit_amount)) &&
-          Number(parsedNotes?.delivery?.deposit_amount) > 0
-        ) {
-          depositExpected = Number(parsedNotes.delivery.deposit_amount);
-        }
-      } catch {}
-      const expectedTotal = depositExpected !== null ? depositExpected : Number(updatedOrder.total || 0);
-      if (
-        gatewayPaidAmount !== null &&
-        Number.isFinite(expectedTotal) &&
-        expectedTotal > 0 &&
-        gatewayPaidAmount + 0.5 < expectedTotal
-      ) {
-        await params.sql`
-          UPDATE orders
-          SET payment_status = 'unpaid',
-              status = CASE WHEN status = 'confirmed' THEN 'pending' ELSE status END,
-              updated_at = NOW()
-          WHERE id = ${updatedOrder.id};
-        `.catch(() => {});
-        await params.sql`
-          UPDATE payment_transactions
-          SET status = 'failed', updated_at = NOW()
-          WHERE order_number = ${orderNumber};
-        `.catch(() => {});
-        await recordOperationalAlert(params.sql, {
-          severity: 'critical',
-          source: 'paymentGateway.amountMismatch',
-          message: `تعارض مبلغ الدفع! المدفوع في ${provider}: ${gatewayPaidAmount} ج.م بينما قيمة الطلب ${expectedTotal} ج.م.`,
-          orderNumber,
-          gatewayTxnId,
-          metadata: { gatewayPaidAmount, expectedTotal, provider },
-          settings: params.settings,
-          notifyAdmin: true
-        });
-        return {
-          verified: true,
-          paid: false,
-          pending: false,
-          orderNumber,
-          gatewayTxnId,
-          error: 'Paid amount mismatch'
-        };
-      }
+  // For Paymob: bind HMAC-signed `order.id` (`intention_order_id`) to our stored transaction row
+  // to defeat unsigned `merchant_order_id` Order-Swap attacks!
+  if (provider === 'paymob') {
+    const allowedIds = new Set(
+      [cfg.cardIntegrationId, cfg.walletIntegrationId].map(v => String(v || '').trim()).filter(Boolean)
+    );
+    if (allowedIds.size > 0 && callbackIntegrationId && !allowedIds.has(callbackIntegrationId)) {
+      await recordOperationalAlert(params.sql, {
+        severity: 'critical',
+        source: 'paymentGateway.integrationIdMismatch',
+        message: `محاولة تأكيد دفع بـ Integration ID غير معتمد (${callbackIntegrationId}) للطلب #${orderNumber}.`,
+        orderNumber,
+        gatewayTxnId,
+        settings: params.settings,
+        notifyAdmin: true
+      });
+      return { verified: false, paid: false, pending: false, orderNumber, gatewayTxnId, error: 'Integration ID mismatch' };
+    }
 
-      let storeHelpers: any = null;
-      try {
-        storeHelpers = await import('./store.js');
-      } catch {
-        storeHelpers = null;
-      }
-      if (storeHelpers?.logAudit) {
-        await storeHelpers.logAudit({
-          actorName: `Gateway (${provider})`,
-          action: 'PAYMENT_VERIFIED_GATEWAY',
-          entity: 'order',
-          entityId: orderNumber,
-          after: { payment_status: 'paid', gatewayTxnId, provider, amount: gatewayPaidAmount }
-        }).catch(err => {
-          void recordOperationalAlert(params.sql, {
-            severity: 'warn',
-            source: 'paymentGateway.logAudit',
-            message: String(err?.message || err),
-            orderNumber,
-            gatewayTxnId
-          });
-        });
-      }
-
-      const crm = resolveCrmConfig(params.settings);
-      const ord = storeHelpers?.mapRowToOrder ? storeHelpers.mapRowToOrder(updatedOrder) : updatedOrder;
-      if (params.settings?.meta_capi_enabled !== false) {
-        await Promise.race([
-          sendMetaConversionEvent({
-            pixelId: params.settings?.meta_pixel_id,
-            eventName: 'Purchase',
-            eventId: ord.order_number || orderNumber,
-            value: expectedTotal,
-            orderNumber: ord.order_number || orderNumber,
-            phone: ord.customer_whatsapp || ord.customer_phone,
-            email: ord.customer_email,
-            city: ord.city || ord.governorate,
-            country: 'eg',
-            externalId: ord.user_id || ord.customer_id || undefined,
-            contentIds: Array.isArray(ord.items) ? ord.items.map((i: any) => String(i?.product?.id || '')).filter(Boolean) : []
-          }),
-          new Promise(resolve => setTimeout(resolve, 2000))
-        ]).catch(() => {});
-      }
-      if (crm.configured && crm.shouldAutoSend('payment_verified') && (ord.customer_whatsapp || ord.customer_phone)) {
-        const dispatch = params.dispatchWhatsApp || dispatchWhatsAppViaCrm;
-        await dispatch(params.sql, {
-          recipient: ord.customer_whatsapp || ord.customer_phone,
-          text: buildServerOrderWhatsAppMessage('payment_verified', ord, params.settings),
-          type: 'payment_verified',
-          orderId: ord.id,
-          orderNumber: ord.order_number,
-          settings: params.settings
-        }).catch(err => {
-          void recordOperationalAlert(params.sql, {
-            severity: 'error',
-            source: 'paymentGateway.dispatchWhatsApp',
-            message: String(err?.message || err),
-            orderNumber,
-            gatewayTxnId
-          });
-        });
-      }
-    } else {
-      const existingCheck = await params.sql`
-        SELECT id, status, payment_status, total
-        FROM orders
-        WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+    if (paymobOrderId) {
+      const boundRows = await params.sql`
+        SELECT order_number, payment_method, status
+        FROM payment_transactions
+        WHERE provider = 'paymob' AND intention_order_id = ${paymobOrderId}
+        ORDER BY created_at DESC
         LIMIT 1;
       `.catch(() => []);
-      const found = existingCheck?.[0];
-      if (!found || found.status === 'cancelled') {
-        await recordOperationalAlert(params.sql, {
-          severity: 'critical',
-          source: 'paymentGateway.paidWithoutActiveOrder',
-          message: !found
-            ? `دفعة ناجحة عبر ${provider} بقيمة ${gatewayPaidAmount ?? '؟'} ج.م للطلب #${orderNumber} ولكن الطلب غير مسجل في قاعدة البيانات!`
-            : `دفعة ناجحة عبر ${provider} بقيمة ${gatewayPaidAmount ?? '؟'} ج.م للطلب الملغي #${orderNumber} (${found.status})! يرجى المراجعة والرد.`,
-          orderNumber,
-          gatewayTxnId,
-          metadata: { provider, gatewayPaidAmount, existingStatus: found?.status || 'missing' },
-          settings: params.settings,
-          notifyAdmin: true
-        });
+      const bound = boundRows?.[0];
+      if (bound?.order_number) {
+        if (bound.order_number.toUpperCase() !== orderNumber.toUpperCase()) {
+          await recordOperationalAlert(params.sql, {
+            severity: 'critical',
+            source: 'paymentGateway.orderSwapAttempt',
+            message: `رصد محاولة تزوير/استبدال رقم الطلب! Paymob order.id=${paymobOrderId} يخص الطلب #${bound.order_number} ولكن الإشعار أشار إلى #${orderNumber}.`,
+            orderNumber: bound.order_number,
+            gatewayTxnId,
+            metadata: { paymobOrderId, claimedOrderNumber: orderNumber },
+            settings: params.settings,
+            notifyAdmin: true
+          });
+          return { verified: false, paid: false, pending: false, orderNumber, gatewayTxnId, error: 'Order binding mismatch' };
+        }
+        orderNumber = String(bound.order_number);
+        const boundMethod = normalizeGatewayMethod(bound.payment_method);
+        if (
+          paid &&
+          callbackIntegrationId &&
+          ((boundMethod === 'card' && cfg.cardIntegrationId && callbackIntegrationId !== cfg.cardIntegrationId) ||
+            (boundMethod === 'wallet' && cfg.walletIntegrationId && callbackIntegrationId !== cfg.walletIntegrationId))
+        ) {
+          await recordOperationalAlert(params.sql, {
+            severity: 'critical',
+            source: 'paymentGateway.methodIntegrationMismatch',
+            message: `تعارض وسيلة الدفع في إشعار Paymob للطلب #${orderNumber}: ${boundMethod} vs integration_id=${callbackIntegrationId}.`,
+            orderNumber,
+            gatewayTxnId,
+            settings: params.settings,
+            notifyAdmin: true
+          });
+          return { verified: false, paid: false, pending: false, orderNumber, gatewayTxnId, error: 'Payment method integration mismatch' };
+        }
       }
     }
   }
 
-  return { verified: true, paid, pending, orderNumber, gatewayTxnId };
+  // Prevent replaying the SAME gateway transaction ID to mark a DIFFERENT order as paid.
+  if (paid && gatewayTxnId) {
+    const replayRows = await params.sql`
+      SELECT order_number
+      FROM payment_transactions
+      WHERE provider = ${provider}
+        AND gateway_txn_id = ${gatewayTxnId}
+        AND status = 'paid'
+        AND upper(order_number) <> ${orderNumber.toUpperCase()}
+      LIMIT 1;
+    `.catch(() => []);
+    if (replayRows?.[0]?.order_number) {
+      await recordOperationalAlert(params.sql, {
+        severity: 'critical',
+        source: 'paymentGateway.txnReplayAttempt',
+        message: `رصد محاولة إعادة استخدام رقم معاملة مدفوعة (${gatewayTxnId}) من الطلب #${replayRows[0].order_number} للطلب #${orderNumber}!`,
+        orderNumber,
+        gatewayTxnId,
+        metadata: { originalOrderNumber: replayRows[0].order_number, provider },
+        settings: params.settings,
+        notifyAdmin: true
+      });
+      return { verified: false, paid: false, pending: false, orderNumber, gatewayTxnId, error: 'Transaction replay blocked' };
+    }
+  }
+
+  const sanitizedCallbackPayload = sanitizeRawGatewayPayload(params.method === 'POST' ? params.body : params.query);
+  const txStatus = paid ? 'paid' : pending ? 'pending' : 'failed';
+
+  // For non-paid callbacks, update transaction state WITHOUT ever downgrading an already-'paid' record.
+  if (!paid) {
+    await params.sql`
+      UPDATE payment_transactions
+      SET status = ${txStatus},
+          gateway_txn_id = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_txn_id),
+          gateway_reference = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_reference),
+          raw_payload = ${JSON.stringify(sanitizedCallbackPayload)}::jsonb,
+          updated_at = NOW()
+      WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+        AND status <> 'paid';
+    `.catch(err => {
+      void recordOperationalAlert(params.sql, {
+        severity: 'error',
+        source: 'paymentGateway.updateTransaction',
+        message: String(err?.message || err),
+        orderNumber,
+        gatewayTxnId
+      });
+    });
+    return { verified: true, paid: false, pending, orderNumber, gatewayTxnId };
+  }
+
+  // Validate expected order amount & state BEFORE flipping orders.payment_status to 'paid' (eliminates TOCTOU window!).
+  const preCheckRows = await params.sql`
+    SELECT id, order_number, status, payment_status, total, notes
+    FROM orders
+    WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+    LIMIT 1;
+  `.catch(() => []);
+  const preOrder = Array.isArray(preCheckRows) ? preCheckRows[0] : undefined;
+
+  if (preOrder) {
+    if (['paid', 'deposit_paid', 'verified'].includes(preOrder.payment_status)) {
+      return {
+        verified: true,
+        paid: true,
+        alreadyPaid: true,
+        pending: false,
+        orderNumber: preOrder.order_number || orderNumber,
+        gatewayTxnId,
+        paidAmount: gatewayPaidAmount ?? undefined
+      };
+    }
+    if (preOrder.status === 'cancelled') {
+      await recordOperationalAlert(params.sql, {
+        severity: 'critical',
+        source: 'paymentGateway.paidWithoutActiveOrder',
+        message: `دفعة ناجحة عبر ${provider} بقيمة ${gatewayPaidAmount ?? '؟'} ج.م للطلب الملغي #${orderNumber} (${preOrder.status})! يرجى المراجعة والرد.`,
+        orderNumber,
+        gatewayTxnId,
+        metadata: { provider, gatewayPaidAmount, existingStatus: preOrder.status },
+        settings: params.settings,
+        notifyAdmin: true
+      });
+      return { verified: true, paid: false, pending: false, orderNumber, gatewayTxnId, error: 'Order is cancelled' };
+    }
+
+    const preExpectedTotal = getExpectedOrderAmount(preOrder);
+    if (
+      gatewayPaidAmount !== null &&
+      Number.isFinite(preExpectedTotal) &&
+      preExpectedTotal > 0 &&
+      Math.round(gatewayPaidAmount * 100) + 1 < Math.round(preExpectedTotal * 100)
+    ) {
+      await params.sql`
+        UPDATE payment_transactions
+        SET status = 'failed',
+            gateway_txn_id = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_txn_id),
+            raw_payload = ${JSON.stringify(sanitizedCallbackPayload)}::jsonb,
+            updated_at = NOW()
+        WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+          AND status <> 'paid';
+      `.catch(() => {});
+      await recordOperationalAlert(params.sql, {
+        severity: 'critical',
+        source: 'paymentGateway.amountMismatch',
+        message: `تعارض مبلغ الدفع! المدفوع في ${provider}: ${gatewayPaidAmount} ج.م بينما قيمة الطلب ${preExpectedTotal} ج.م.`,
+        orderNumber,
+        gatewayTxnId,
+        metadata: { gatewayPaidAmount, expectedTotal: preExpectedTotal, provider },
+        settings: params.settings,
+        notifyAdmin: true
+      });
+      return {
+        verified: true,
+        paid: false,
+        pending: false,
+        orderNumber,
+        gatewayTxnId,
+        error: 'Paid amount mismatch'
+      };
+    }
+    if (
+      gatewayPaidAmount !== null &&
+      Number.isFinite(preExpectedTotal) &&
+      preExpectedTotal > 0 &&
+      gatewayPaidAmount > preExpectedTotal + 1
+    ) {
+      void recordOperationalAlert(params.sql, {
+        severity: 'warn',
+        source: 'paymentGateway.overpayment',
+        message: `زيادة في مبلغ الدفع عبر ${provider}: المدفوع ${gatewayPaidAmount} ج.م مقابل ${preExpectedTotal} ج.م للطلب #${orderNumber}.`,
+        orderNumber,
+        gatewayTxnId,
+        metadata: { gatewayPaidAmount, expectedTotal: preExpectedTotal, provider },
+        settings: params.settings,
+        notifyAdmin: true
+      });
+    }
+  }
+
+  // Atomically mark order paid only if not already paid/deposit_paid/verified and not cancelled.
+  const rows = await params.sql`
+    UPDATE orders
+    SET payment_status = CASE
+          WHEN notes LIKE '%"payment_scope":"deposit"%' THEN 'deposit_paid'
+          ELSE 'paid'
+        END,
+        payment_reference = COALESCE(NULLIF(${gatewayTxnId}, ''), payment_reference),
+        status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE status END,
+        updated_at = NOW()
+    WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+      AND payment_status NOT IN ('paid', 'deposit_paid', 'verified')
+      AND status <> 'cancelled'
+    RETURNING *;
+  `;
+  const updatedOrder = rows[0];
+  if (updatedOrder) {
+    const expectedTotal = getExpectedOrderAmount(updatedOrder);
+    if (
+      gatewayPaidAmount !== null &&
+      Number.isFinite(expectedTotal) &&
+      expectedTotal > 0 &&
+      Math.round(gatewayPaidAmount * 100) + 1 < Math.round(expectedTotal * 100)
+    ) {
+      await params.sql`
+        UPDATE orders
+        SET payment_status = 'unpaid',
+            status = CASE WHEN status = 'confirmed' THEN 'pending' ELSE status END,
+            updated_at = NOW()
+        WHERE id = ${updatedOrder.id};
+      `.catch(() => {});
+      await params.sql`
+        UPDATE payment_transactions
+        SET status = 'failed', updated_at = NOW()
+        WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+          AND status <> 'paid';
+      `.catch(() => {});
+      await recordOperationalAlert(params.sql, {
+        severity: 'critical',
+        source: 'paymentGateway.amountMismatch',
+        message: `تعارض مبلغ الدفع! المدفوع في ${provider}: ${gatewayPaidAmount} ج.م بينما قيمة الطلب ${expectedTotal} ج.م.`,
+        orderNumber,
+        gatewayTxnId,
+        metadata: { gatewayPaidAmount, expectedTotal, provider },
+        settings: params.settings,
+        notifyAdmin: true
+      });
+      return {
+        verified: true,
+        paid: false,
+        pending: false,
+        orderNumber,
+        gatewayTxnId,
+        error: 'Paid amount mismatch'
+      };
+    }
+
+    await params.sql`
+      UPDATE payment_transactions
+      SET status = 'paid',
+          gateway_txn_id = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_txn_id),
+          gateway_reference = COALESCE(NULLIF(${gatewayTxnId}, ''), gateway_reference),
+          checkout_url = NULL,
+          raw_payload = ${JSON.stringify(sanitizedCallbackPayload)}::jsonb,
+          updated_at = NOW()
+      WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+        AND status <> 'paid';
+    `.catch(err => {
+      void recordOperationalAlert(params.sql, {
+        severity: 'error',
+        source: 'paymentGateway.updateTransaction',
+        message: String(err?.message || err),
+        orderNumber,
+        gatewayTxnId
+      });
+    });
+
+    let storeHelpers: any = null;
+    try {
+      storeHelpers = await import('./store.js');
+    } catch {
+      storeHelpers = null;
+    }
+    if (storeHelpers?.logAudit) {
+      await storeHelpers.logAudit({
+        actorName: `Gateway (${provider})`,
+        action: 'PAYMENT_VERIFIED_GATEWAY',
+        entity: 'order',
+        entityId: orderNumber,
+        after: { payment_status: updatedOrder.payment_status || 'paid', gatewayTxnId, provider, amount: gatewayPaidAmount }
+      }).catch(err => {
+        void recordOperationalAlert(params.sql, {
+          severity: 'warn',
+          source: 'paymentGateway.logAudit',
+          message: String(err?.message || err),
+          orderNumber,
+          gatewayTxnId
+        });
+      });
+    }
+
+    const crm = resolveCrmConfig(params.settings);
+    const ord = storeHelpers?.mapRowToOrder ? storeHelpers.mapRowToOrder(updatedOrder) : updatedOrder;
+    if (params.settings?.meta_capi_enabled !== false) {
+      await Promise.race([
+        sendMetaConversionEvent({
+          pixelId: params.settings?.meta_pixel_id,
+          eventName: 'Purchase',
+          eventId: ord.order_number || orderNumber,
+          value: expectedTotal,
+          orderNumber: ord.order_number || orderNumber,
+          phone: ord.customer_whatsapp || ord.customer_phone,
+          email: ord.customer_email,
+          city: ord.city || ord.governorate,
+          country: 'eg',
+          externalId: ord.user_id || ord.customer_id || undefined,
+          contentIds: Array.isArray(ord.items) ? ord.items.map((i: any) => String(i?.product?.id || '')).filter(Boolean) : []
+        }),
+        new Promise(resolve => setTimeout(resolve, 2000))
+      ]).catch(() => {});
+    }
+    if (crm.configured && crm.shouldAutoSend('payment_verified') && (ord.customer_whatsapp || ord.customer_phone)) {
+      const dispatch = params.dispatchWhatsApp || dispatchWhatsAppViaCrm;
+      await dispatch(params.sql, {
+        recipient: ord.customer_whatsapp || ord.customer_phone,
+        text: buildServerOrderWhatsAppMessage('payment_verified', ord, params.settings),
+        type: 'payment_verified',
+        orderId: ord.id,
+        orderNumber: ord.order_number,
+        settings: params.settings
+      }).catch(err => {
+        void recordOperationalAlert(params.sql, {
+          severity: 'error',
+          source: 'paymentGateway.dispatchWhatsApp',
+          message: String(err?.message || err),
+          orderNumber,
+          gatewayTxnId
+        });
+      });
+    }
+
+    return {
+      verified: true,
+      paid: true,
+      alreadyPaid: false,
+      pending: false,
+      orderNumber: updatedOrder.order_number || orderNumber,
+      gatewayTxnId,
+      paidAmount: gatewayPaidAmount ?? expectedTotal
+    };
+  }
+
+  // No row updated — check whether it was already paid (duplicate callback) or missing/cancelled.
+  const existingCheck = await params.sql`
+    SELECT id, status, payment_status, total
+    FROM orders
+    WHERE upper(order_number) = ${orderNumber.toUpperCase()}
+    LIMIT 1;
+  `.catch(() => []);
+  const found = existingCheck?.[0];
+  if (found && ['paid', 'deposit_paid', 'verified'].includes(found.payment_status)) {
+    return {
+      verified: true,
+      paid: true,
+      alreadyPaid: true,
+      pending: false,
+      orderNumber,
+      gatewayTxnId,
+      paidAmount: gatewayPaidAmount ?? undefined
+    };
+  }
+  if (!found || found.status === 'cancelled') {
+    await recordOperationalAlert(params.sql, {
+      severity: 'critical',
+      source: 'paymentGateway.paidWithoutActiveOrder',
+      message: !found
+        ? `دفعة ناجحة عبر ${provider} بقيمة ${gatewayPaidAmount ?? '؟'} ج.م للطلب #${orderNumber} ولكن الطلب غير مسجل في قاعدة البيانات!`
+        : `دفعة ناجحة عبر ${provider} بقيمة ${gatewayPaidAmount ?? '؟'} ج.م للطلب الملغي #${orderNumber} (${found.status})! يرجى المراجعة والرد.`,
+      orderNumber,
+      gatewayTxnId,
+      metadata: { provider, gatewayPaidAmount, existingStatus: found?.status || 'missing' },
+      settings: params.settings,
+      notifyAdmin: true
+    });
+  }
+
+  return { verified: true, paid, pending, orderNumber, gatewayTxnId, paidAmount: gatewayPaidAmount ?? undefined };
 }

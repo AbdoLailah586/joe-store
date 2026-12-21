@@ -125,7 +125,13 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
   );
 
   const store = {
-    getStoreSettings: async () => ({ store_name_ar: 'جو ستور', free_shipping_threshold: 2500, shipping_fee_default: 35, coupons: [] }),
+    getStoreSettings: async () => ({
+      store_name_ar: 'جو ستور',
+      free_shipping_threshold: 2500,
+      shipping_fee_default: 35,
+      coupons: [],
+      deposit_settings: { allow_cod: true }
+    }),
     updateStoreSettings: async () => ({ success: true })
   };
 
@@ -144,7 +150,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
           city: 'المنصورة',
           street: 'الجامعة',
           address_details: 'المنصورة - حي الجامعة - شارع 10',
-          payment_method: 'instapay',
+          payment_method: 'cod',
           subtotal: 1,
           shipping_fee: 0,
           discount: 0,
@@ -173,7 +179,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
           city: 'المنصورة',
           street: 'الجامعة',
           address_details: 'المنصورة - حي الجامعة - شارع 10',
-          payment_method: 'instapay',
+          payment_method: 'cod',
           subtotal: 3000,
           shipping_fee: 0,
           discount: 2999,
@@ -201,7 +207,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
           city: 'المنصورة',
           street: 'الجامعة',
           address_details: 'المنصورة - حي الجامعة - شارع 10',
-          payment_method: 'instapay',
+          payment_method: 'cod',
           subtotal: 3000,
           shipping_fee: 99,
           discount: 0,
@@ -229,7 +235,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
           city: 'المنصورة',
           street: 'الجامعة',
           address_details: 'المنصورة - حي الجامعة - شارع 10',
-          payment_method: 'instapay',
+          payment_method: 'cod',
           subtotal: 3000,
           shipping_fee: 0,
           discount: 0,
@@ -256,7 +262,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
         city: 'المنصورة',
         street: 'الجامعة',
         address_details: 'المنصورة - حي الجامعة - شارع 10',
-        payment_method: 'instapay',
+        payment_method: 'cod',
         subtotal: 3000,
         shipping_fee: 0,
         discount: 0,
@@ -285,14 +291,14 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
     discount: 0,
     shipping_fee: 0,
     total: 3000,
-    payment_method: 'instapay'
+    payment_method: 'cod'
   };
   const replay = await execute(
     { headers: {} },
     { setHeader() {} },
     {
       method: 'createOrder',
-      args: [{ idempotency_key: 'idem-checkout-99', customer_name: 'عميل تجربة', customer_phone: '01012345678', governorate: 'الدقهلية', city: 'المنصورة', street: 'الجامعة', address_details: 'المنصورة - حي الجامعة', payment_method: 'instapay', items: [{ product: { id: 'jacket-3k', price: 1 }, quantity: 1 }] }]
+      args: [{ idempotency_key: 'idem-checkout-99', customer_name: 'عميل تجربة', customer_phone: '01012345678', governorate: 'الدقهلية', city: 'المنصورة', street: 'الجامعة', address_details: 'المنصورة - حي الجامعة', payment_method: 'cod', items: [{ product: { id: 'jacket-3k', price: 1 }, quantity: 1 }] }]
     },
     { user: { id: 'usr-1', email: 'buyer@example.com', role: 'customer', name: 'Buyer' }, sql, store }
   );
@@ -307,7 +313,7 @@ test('createOrder overrides client-tampered prices (3000 -> 1) and enforces idem
       { setHeader() {} },
       {
         method: 'createOrder',
-        args: [{ idempotency_key: 'idem-checkout-99', customer_name: 'مهاجم', customer_phone: '01999999999', governorate: 'القاهرة', city: 'القاهرة', street: 'x', address_details: 'addr', payment_method: 'instapay', items: [{ product: { id: 'jacket-3k', price: 3000 }, quantity: 1 }] }]
+        args: [{ idempotency_key: 'idem-checkout-99', customer_name: 'مهاجم', customer_phone: '01999999999', governorate: 'القاهرة', city: 'القاهرة', street: 'x', address_details: 'addr', payment_method: 'cod', items: [{ product: { id: 'jacket-3k', price: 3000 }, quantity: 1 }] }]
       },
       { user: { id: 'usr-other', email: 'attacker@example.com', role: 'customer', name: 'Attacker' }, sql, store }
     ),

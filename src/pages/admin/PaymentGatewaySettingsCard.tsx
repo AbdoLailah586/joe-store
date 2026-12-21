@@ -59,19 +59,19 @@ export const PaymentGatewaySettingsCard: React.FC = () => {
     setBanner(null);
     try {
       const res = await neonDb.savePaymentGatewayConfig({
-        payment_gateway_provider: provider,
-        payment_gateway_mode: mode,
-        payment_gateway_merchant_id: merchantId.trim(),
-        payment_gateway_api_key: apiKey.trim() || undefined,
-        payment_gateway_secret_key: secretKey.trim() || undefined,
-        payment_gateway_public_key: publicKey.trim(),
-        payment_gateway_hmac_secret: hmacSecret.trim() || undefined,
-        payment_gateway_card_integration_id: cardIntegrationId.trim(),
-        payment_gateway_wallet_integration_id: walletIntegrationId.trim(),
-        payment_gateway_instapay_integration_id: instapayIntegrationId.trim(),
-        payment_gateway_enable_card: enableCard,
-        payment_gateway_enable_wallet: enableWallet,
-        payment_gateway_enable_instapay: enableInstapay
+        provider,
+        mode,
+        merchant_id: merchantId.trim(),
+        api_key: apiKey.trim() || undefined,
+        secret_key: secretKey.trim() || undefined,
+        public_key: publicKey.trim(),
+        hmac_secret: hmacSecret.trim() || undefined,
+        card_integration_id: cardIntegrationId.trim(),
+        wallet_integration_id: walletIntegrationId.trim(),
+        instapay_integration_id: provider === 'paymob' ? '' : instapayIntegrationId.trim(),
+        enable_card: enableCard,
+        enable_wallet: enableWallet,
+        enable_instapay: provider === 'paymob' ? false : enableInstapay
       });
       if (res?.success) {
         setApiKey('');
@@ -199,6 +199,23 @@ export const PaymentGatewaySettingsCard: React.FC = () => {
         </div>
       )}
 
+      {provider === 'paymob' && (!publicKey || !hasSecretKey || !hasHmacSecret) && (
+        <div className="p-3 rounded-xl font-bold flex items-start gap-2 border bg-amber-50 text-amber-900 border-amber-300">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+          <div className="space-y-0.5">
+            <p>مفاتيح Paymob الأساسية مطلوبة لتفعيل الدفع الإلكتروني الفعلي (أو إضافتها في Vercel Environment Variables):</p>
+            <p className="text-[11px] font-normal">
+              ينقص حالياً:{' '}
+              {[
+                !publicKey ? 'Public Key (egy_pk_live_...)' : '',
+                !hasSecretKey ? 'Secret Key (egy_sk_live_...)' : '',
+                !hasHmacSecret ? 'HMAC Secret' : ''
+              ].filter(Boolean).join(' • ')}
+            </p>
+          </div>
+        </div>
+      )}
+
       {provider === 'paymob' && (
         <div className="space-y-3 p-4 rounded-2xl bg-slate-50 border border-slate-200">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -209,7 +226,7 @@ export const PaymentGatewaySettingsCard: React.FC = () => {
                 dir="ltr"
                 value={publicKey}
                 onChange={e => setPublicKey(e.target.value)}
-                placeholder="egy_pk_..."
+                placeholder="egy_pk_live_..."
                 className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-mono"
               />
             </label>
@@ -220,7 +237,7 @@ export const PaymentGatewaySettingsCard: React.FC = () => {
                 dir="ltr"
                 value={secretKey}
                 onChange={e => setSecretKey(e.target.value)}
-                placeholder="egy_sk_..."
+                placeholder="egy_sk_live_..."
                 className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-mono"
               />
             </label>
@@ -236,37 +253,26 @@ export const PaymentGatewaySettingsCard: React.FC = () => {
               />
             </label>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="space-y-1 font-bold text-slate-700">
-              <span>Card Integration ID (فيزا / ميزة)</span>
+              <span>Card Integration ID (فيزا / ماستركارد / ميزة)</span>
               <input
                 type="text"
                 dir="ltr"
                 value={cardIntegrationId}
                 onChange={e => setCardIntegrationId(e.target.value)}
-                placeholder="4851234"
+                placeholder="6117821"
                 className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-mono"
               />
             </label>
             <label className="space-y-1 font-bold text-slate-700">
-              <span>Wallet Integration ID (فودافون كاش)</span>
+              <span>Wallet Integration ID (المحافظ الإلكترونية)</span>
               <input
                 type="text"
                 dir="ltr"
                 value={walletIntegrationId}
                 onChange={e => setWalletIntegrationId(e.target.value)}
-                placeholder="4851235"
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-mono"
-              />
-            </label>
-            <label className="space-y-1 font-bold text-slate-700">
-              <span>InstaPay Integration ID (اختياري)</span>
-              <input
-                type="text"
-                dir="ltr"
-                value={instapayIntegrationId}
-                onChange={e => setInstapayIntegrationId(e.target.value)}
-                placeholder="4851236"
+                placeholder="6117820"
                 className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-mono"
               />
             </label>
@@ -274,20 +280,22 @@ export const PaymentGatewaySettingsCard: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 font-bold cursor-pointer">
           <input type="checkbox" checked={enableCard} onChange={e => setEnableCard(e.target.checked)} className="accent-amber-600" />
-          <span>تفعيل البطاقات البنكية أونلاين</span>
+          <span>تفعيل البطاقات البنكية أونلاين (Visa / Mastercard / Meeza)</span>
         </label>
         <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 font-bold cursor-pointer">
           <input type="checkbox" checked={enableWallet} onChange={e => setEnableWallet(e.target.checked)} className="accent-amber-600" />
-          <span>تحصيل فودافون كاش عبر البوابة</span>
+          <span>تفعيل المحافظ الإلكترونية عبر Paymob</span>
         </label>
+      </div>
+      {provider !== 'paymob' && (
         <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 font-bold cursor-pointer">
           <input type="checkbox" checked={enableInstapay} onChange={e => setEnableInstapay(e.target.checked)} className="accent-amber-600" />
           <span>تحصيل إنستاباي عبر البوابة</span>
         </label>
-      </div>
+      )}
 
       <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">

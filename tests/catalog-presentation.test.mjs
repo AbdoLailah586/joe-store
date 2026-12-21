@@ -144,10 +144,11 @@ test('full details expose sources and uncertainty, hide reserved metadata, zero-
   assert.match(html, /خيارات الدفع المتاحة/);
   assert.match(html, /فيزا/);
   assert.match(html, /ماستر كارد/);
+  assert.match(html, /ميزة/);
   assert.match(html, /محفظة إلكترونية/);
-  assert.match(html, /إنستا باي/);
+  assert.doesNotMatch(html, /إنستا باي/);
   assert.match(html, /\/logos\/vodafone-cash\.webp/);
-  assert.match(html, /\/logos\/instapay\.webp/);
+  assert.doesNotMatch(html, /\/logos\/instapay\.webp/);
   assert.match(html, /joe-pay-badge-a/);
   assert.doesNotMatch(html, /joe-pay-shuttle/);
   assert.doesNotMatch(html, /__catalog_meta|40 ساعة|Qi اللاسلكي|أصلي معتمد 100%|توصيل سريع مجاني/);

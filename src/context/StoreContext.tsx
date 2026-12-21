@@ -1596,7 +1596,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     setOrders(prev => [newOrder, ...prev]);
     setCurrentOrder(newOrder);
-    clearCart();
+    if (!newOrder.checkout_url) {
+      clearCart();
+    }
 
     return newOrder;
   };

@@ -135,8 +135,8 @@ export const Footer: React.FC = () => {
             <span className="joe-footer-payment">
               <ShieldCheck size={15} />
               {ar
-                ? "كاش / Vodafone Cash / InstaPay"
-                : "Cash / Vodafone Cash / InstaPay"}
+                ? "فيزا / ماستركارد / ميزة / محافظ إلكترونية (Paymob)"
+                : "Visa / Mastercard / Meeza / E-Wallets (Paymob)"}
             </span>
           </div>
         </div>

@@ -66,24 +66,26 @@ const EWalletLogo: React.FC = () => (
   </span>
 );
 
-const InstaPayLogo: React.FC = () => (
-  <span className="w-10 h-6 flex-shrink-0 rounded-md bg-white border border-slate-200/80 shadow-xs px-1 py-0.5 flex items-center justify-center overflow-hidden">
-    <img
-      src="/logos/instapay.webp"
-      alt=""
-      aria-hidden="true"
-      width={40}
-      height={24}
-      loading="eager"
-      decoding="async"
-      onError={(e) => {
-        if (!e.currentTarget.src.endsWith('/logos/instapay.png')) {
-          e.currentTarget.src = '/logos/instapay.png';
-        }
-      }}
-      className="w-full h-full object-contain"
-    />
-  </span>
+const MeezaLogo: React.FC = () => (
+  <svg
+    viewBox="0 0 48 30"
+    className="w-9 h-6 flex-shrink-0 rounded-md shadow-xs"
+    aria-hidden="true"
+  >
+    <rect width="48" height="30" rx="6" fill="#0B1F3A" />
+    <text
+      x="24"
+      y="19.5"
+      textAnchor="middle"
+      fill="#38BDF8"
+      fontSize="10.5"
+      fontWeight="900"
+      fontFamily="Outfit, Arial, sans-serif"
+      letterSpacing="0.4"
+    >
+      meeza
+    </text>
+  </svg>
 );
 
 export const PaymentMethodsStrip: React.FC<PaymentMethodsStripProps> = ({
@@ -110,18 +112,18 @@ export const PaymentMethodsStrip: React.FC<PaymentMethodsStripProps> = ({
       delay: '1.2s'
     },
     {
-      id: 'ewallet',
-      label: ar ? 'محفظة إلكترونية' : 'E-Wallet',
-      logo: <EWalletLogo />,
-      accentClass: 'hover:border-rose-400 hover:bg-rose-50/70',
+      id: 'meeza',
+      label: ar ? 'ميزة' : 'Meeza',
+      logo: <MeezaLogo />,
+      accentClass: 'hover:border-sky-400 hover:bg-sky-50/70',
       animClass: 'joe-pay-badge-a',
       delay: '2.4s'
     },
     {
-      id: 'instapay',
-      label: ar ? 'إنستا باي' : 'InstaPay',
-      logo: <InstaPayLogo />,
-      accentClass: 'hover:border-purple-400 hover:bg-purple-50/70',
+      id: 'ewallet',
+      label: ar ? 'محفظة إلكترونية' : 'E-Wallet',
+      logo: <EWalletLogo />,
+      accentClass: 'hover:border-rose-400 hover:bg-rose-50/70',
       animClass: 'joe-pay-badge-b',
       delay: '3.6s'
     }

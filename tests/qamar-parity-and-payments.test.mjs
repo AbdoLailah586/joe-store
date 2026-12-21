@@ -402,7 +402,7 @@ test('WhatsApp per-event checkboxes default to disabled and gate createOrder & u
     '../server/whatsappCrm.js': fakeCrm,
     '../server/paymentGateway.js': paymentGateway,
     '../server/monitoring.js': monMock,
-    '../server/pricing.js': { sanitizeUploadedImage: x => x, calculateServerShippingFee: ({ subtotal }) => (subtotal >= 2500 ? 0 : 35), validateAndComputeCouponDiscount: () => ({ discount: 0 }) },
+    '../server/pricing.js': { sanitizeUploadedImage: x => x, calculateServerShippingFee: ({ subtotal }) => (subtotal >= 2500 ? 0 : 35), validateAndComputeCouponDiscount: () => ({ discount: 0 }), resolveDepositSettings: (s) => ({ mode: 'fixed', fixedAmount: 50, percentage: 10, minAmount: 50, allowCod: Boolean(s?.deposit_settings?.allow_cod) }) },
     '../server/rateLimit.js': { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
     '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
     '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
@@ -427,7 +427,7 @@ test('WhatsApp per-event checkboxes default to disabled and gate createOrder & u
     shipping_fee: 35,
     discount: 0,
     total: 335,
-    payment_method: 'instapay'
+    payment_method: 'cod'
   };
   const mockSql = Object.assign(
     async (strings) => (/SELECT \* FROM orders/i.test(strings.join('?')) ? [sampleOrder] : []),
@@ -436,6 +436,7 @@ test('WhatsApp per-event checkboxes default to disabled and gate createOrder & u
 
   // Checkboxes: only shipping & customer confirmation enabled; processing & delivered & admin alert disabled
   const selectiveSettings = {
+    deposit_settings: { allow_cod: true },
     whatsapp_automation_url: 'https://crm.example.com',
     whatsapp_automation_email: 'crm@example.com',
     whatsapp_automation_pass: 'pass123',
@@ -658,7 +659,7 @@ test('store_email defaults to abdolailah586@gmail.com, renders dynamically in Fo
     '../server/whatsappCrm.js': whatsappCrm,
     '../server/paymentGateway.js': paymentGateway,
     '../server/monitoring.js': monMock,
-    '../server/pricing.js': { sanitizeUploadedImage: x => x, calculateServerShippingFee: () => 35, validateAndComputeCouponDiscount: () => ({ discount: 0 }) },
+    '../server/pricing.js': { sanitizeUploadedImage: x => x, calculateServerShippingFee: () => 35, validateAndComputeCouponDiscount: () => ({ discount: 0 }), resolveDepositSettings: (s) => ({ mode: 'fixed', fixedAmount: 50, percentage: 10, minAmount: 50, allowCod: Boolean(s?.deposit_settings?.allow_cod) }) },
     '../server/rateLimit.js': { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
     '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
     '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
@@ -702,7 +703,7 @@ test('Guest createOrder auto-provisions customer account & session on first phon
     '../server/whatsappCrm.js': whatsappCrm,
     '../server/paymentGateway.js': paymentGateway,
     '../server/monitoring.js': monMock,
-    '../server/pricing.js': { sanitizeUploadedImage: x => x, calculateServerShippingFee: ({ subtotal }) => (subtotal >= 2500 ? 0 : 35), validateAndComputeCouponDiscount: () => ({ discount: 0 }) },
+    '../server/pricing.js': { sanitizeUploadedImage: x => x, calculateServerShippingFee: ({ subtotal }) => (subtotal >= 2500 ? 0 : 35), validateAndComputeCouponDiscount: () => ({ discount: 0 }), resolveDepositSettings: (s) => ({ mode: 'fixed', fixedAmount: 50, percentage: 10, minAmount: 50, allowCod: Boolean(s?.deposit_settings?.allow_cod) }) },
     '../server/rateLimit.js': { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
     '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
     '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
@@ -765,7 +766,7 @@ test('Guest createOrder auto-provisions customer account & session on first phon
     shipping_fee: 35,
     discount: 0,
     total: 335,
-    payment_method: 'instapay'
+    payment_method: 'cod'
   };
 
   // First order for this phone creates account, links order, and issues session
@@ -773,7 +774,7 @@ test('Guest createOrder auto-provisions customer account & session on first phon
     { headers: { host: 'www.joestore-eg.com' } },
     { setHeader() {} },
     { method: 'createOrder', args: [guestOrder] },
-    { user: null, sql, store: { getStoreSettings: async () => ({ store_name_ar: 'جو ستور' }) } }
+    { user: null, sql, store: { getStoreSettings: async () => ({ store_name_ar: 'جو ستور', deposit_settings: { allow_cod: true } }) } }
   );
   assert.equal(res1.success, true);
   assert.equal(insertedUsers.length, 1);
@@ -792,7 +793,7 @@ test('Guest createOrder auto-provisions customer account & session on first phon
     { headers: { host: 'www.joestore-eg.com' } },
     { setHeader() {} },
     { method: 'createOrder', args: [{ ...guestOrder, id: 'ord-guest-2', order_number: 'JOE-33222' }] },
-    { user: null, sql, store: { getStoreSettings: async () => ({ store_name_ar: 'جو ستور' }) } }
+    { user: null, sql, store: { getStoreSettings: async () => ({ store_name_ar: 'جو ستور', deposit_settings: { allow_cod: true } }) } }
   );
   assert.equal(res2.success, true);
   assert.equal(res2.user, undefined);
@@ -974,6 +975,7 @@ test('api/store enforces points ACL, redeems/earns/reverses points on orders, an
   const ledgerUpdates = [];
   let currentSettings = {
     store_name_ar: 'جو ستور',
+    deposit_settings: { allow_cod: true },
     points_settings: {
       enabled: true,
       welcome_bonus_points: 50,
@@ -995,7 +997,7 @@ test('api/store enforces points ACL, redeems/earns/reverses points on orders, an
     '../server/whatsappCrm.js': whatsappCrm,
     '../server/paymentGateway.js': paymentGateway,
     '../server/monitoring.js': monMock,
-    '../server/pricing.js': { sanitizeUploadedImage: x => x, calculateServerShippingFee: () => 35, validateAndComputeCouponDiscount: () => ({ discount: 0 }) },
+    '../server/pricing.js': { sanitizeUploadedImage: x => x, calculateServerShippingFee: () => 35, validateAndComputeCouponDiscount: () => ({ discount: 0 }), resolveDepositSettings: (s) => ({ mode: 'fixed', fixedAmount: 50, percentage: 10, minAmount: 50, allowCod: Boolean(s?.deposit_settings?.allow_cod) }) },
     '../server/rateLimit.js': { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
     '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
     '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
@@ -1078,7 +1080,7 @@ test('api/store enforces points ACL, redeems/earns/reverses points on orders, an
     points_redeemed: 50,
     points_discount: 50,
     total: 385,
-    payment_method: 'instapay'
+    payment_method: 'cod'
   };
 
   // Tampering points discount fails with 400

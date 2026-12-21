@@ -24,14 +24,18 @@ import { generateWhatsAppWebLink, buildOrderConfirmationMessage } from '../utils
 import { InvoiceModal } from '../components/InvoiceModal';
 import { initMetaPixel, trackMetaEvent } from '../utils/metaPixel';
 import { hasAnalyticsConsent, initGa4, trackGa4Purchase } from '../utils/analytics';
+import { neonDb } from '../services/neonDb';
 
 export const OrderSuccess: React.FC = () => {
-  const { currentOrder, navigate, settings } = useStore();
+  const { currentOrder, navigate, settings, clearCart } = useStore();
   const { user } = useAuth();
   const { t, formatPrice, language, isRTL } = useLanguage();
   const ar = language === 'ar';
   const [copied, setCopied] = React.useState(false);
   const [showInvoice, setShowInvoice] = React.useState(false);
+  const [retryingMethod, setRetryingMethod] = React.useState<'credit_card' | 'vodafone_cash' | null>(null);
+  const [retryError, setRetryError] = React.useState('');
+  const gateway = settings.payment_gateway_public;
 
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const gatewayStatus = searchParams?.get('payment') || '';
@@ -57,6 +61,10 @@ export const OrderSuccess: React.FC = () => {
 
   React.useEffect(() => {
     if (gatewayStatus !== 'paid' || !orderNumber || typeof window === 'undefined') return;
+    try {
+      clearCart();
+      window.sessionStorage.removeItem('joe_checkout_attempt_map');
+    } catch {}
     if (!hasAnalyticsConsent()) return;
     const metaEnabled = settings.meta_pixel_enabled !== false && Boolean(settings.meta_pixel_id);
     if (!metaEnabled && !settings.ga4_measurement_id) return;
@@ -114,6 +122,28 @@ export const OrderSuccess: React.FC = () => {
     whatsappText
   );
 
+  const handleRetryPayment = async (method: 'credit_card' | 'vodafone_cash') => {
+    if (!orderNumber || retryingMethod) return;
+    setRetryError('');
+    setRetryingMethod(method);
+    try {
+      const res = await neonDb.retryOrderPayment(orderNumber, activeOrder?.customer_phone || user?.phone, method);
+      if (res?.already_paid && typeof window !== 'undefined') {
+        window.location.assign(`/order-success?order=${encodeURIComponent(orderNumber)}&payment=paid`);
+        return;
+      }
+      if (res?.checkout_url && typeof window !== 'undefined') {
+        window.location.assign(res.checkout_url);
+        return;
+      }
+      setRetryError(res?.error || (ar ? 'تعذر إعادة فتح صفحة الدفع حالياً. حاول بعد قليل.' : 'Could not reopen payment page right now.'));
+    } catch (err: any) {
+      setRetryError(err?.message || (ar ? 'تعذر إعادة فتح صفحة الدفع.' : 'Could not reopen payment page.'));
+    } finally {
+      setRetryingMethod(null);
+    }
+  };
+
   return (
     <div className="max-w-3xl mx-auto px-4 py-12 space-y-8 text-center font-cairo">
       {/* 1. Celebratory Success Icon & Title */}
@@ -122,33 +152,72 @@ export const OrderSuccess: React.FC = () => {
           className={`w-20 h-20 rounded-full text-white flex items-center justify-center mx-auto shadow-2xl ${
             gatewayStatus === 'failed' || gatewayStatus === 'unverified'
               ? 'bg-gradient-to-tr from-amber-500 to-rose-500 shadow-rose-500/30'
-              : 'bg-gradient-to-tr from-emerald-500 to-teal-400 shadow-emerald-500/30 animate-bounce'
+              : gatewayStatus === 'pending'
+                ? 'bg-gradient-to-tr from-amber-500 to-yellow-400 shadow-amber-500/30'
+                : 'bg-gradient-to-tr from-emerald-500 to-teal-400 shadow-emerald-500/30 animate-bounce'
           }`}
         >
-          <CheckCircle className="w-10 h-10" />
+          {gatewayStatus === 'pending' ? <Clock className="w-10 h-10" /> : <CheckCircle className="w-10 h-10" />}
         </div>
         <h1 className="text-2xl sm:text-4xl font-black text-slate-900">
           {gatewayStatus === 'paid'
             ? (ar ? 'تم تأكيد الطلب والدفع الإلكتروني بنجاح!' : 'Order & Online Payment Confirmed!')
-            : gatewayStatus === 'failed' || gatewayStatus === 'unverified'
-              ? (ar ? 'تم تسجيل الطلب وبانتظار تأكيد الدفع' : 'Order Saved — Awaiting Payment Confirmation')
-              : t('orderPlacedSuccess')}
+            : gatewayStatus === 'pending'
+              ? (ar ? 'جاري انتظار تأكيد عملية الدفع' : 'Payment Confirmation Pending')
+              : gatewayStatus === 'failed' || gatewayStatus === 'unverified'
+                ? (ar ? 'تم تسجيل الطلب وبانتظار إتمام الدفع' : 'Order Saved — Awaiting Payment Completion')
+                : t('orderPlacedSuccess')}
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
           {gatewayStatus === 'paid' ? (
             ar
               ? <>شكراً لاختيارك <strong>JOE Store</strong>! تم توثيق عملية الدفع الإلكتروني وجاري تجهيز شحنتك.</>
               : <>Thank you for choosing <strong>JOE Store</strong>! Your online payment is verified and we are preparing your shipment.</>
+          ) : gatewayStatus === 'pending' ? (
+            ar
+              ? <>عملية الدفع للطلب <strong>#{orderNumber}</strong> قيد التأكيد من البنك أو المحفظة الإلكترونية حالياً. لا تقم بالدفع مرتين — سيتم تحديث حالة الطلب تلقائياً فور استلام التأكيد.</>
+              : <>Payment for order <strong>#{orderNumber}</strong> is awaiting confirmation from your bank or wallet. Please do not pay twice — status updates automatically.</>
           ) : gatewayStatus === 'failed' || gatewayStatus === 'unverified' ? (
             ar
-              ? <>تم حفظ طلبك برقم <strong>#{orderNumber}</strong>، ولم يكتمل الدفع الإلكتروني بعد. يمكنك التنسيق عبر الواتساب لإتمام سداد العربون وتأكيد الشحن.</>
-              : <>Your order <strong>#{orderNumber}</strong> was saved, pending online payment completion. Reach us on WhatsApp to finalize your deposit and confirm shipping.</>
+              ? <>تم حفظ طلبك برقم <strong>#{orderNumber}</strong>، ولم يكتمل الدفع الإلكتروني بعد. يمكنك إعادة المحاولة مباشرة عبر Paymob بدون إنشاء طلب جديد.</>
+              : <>Your order <strong>#{orderNumber}</strong> was saved, pending online payment completion. Retry securely via Paymob below without creating a duplicate order.</>
           ) : (
             ar
               ? <>شكراً لاختيارك متجر <strong>JOE Store</strong>! تم تسجيل طلبك بنجاح وجاري تجهيزه وتسليمه لشركة التوصيل.</>
               : <>Thank you for choosing <strong>JOE Store</strong>! Your order has been placed and is being prepared for delivery.</>
           )}
         </p>
+
+        {(gatewayStatus === 'failed' || gatewayStatus === 'unverified') && (gateway?.methods?.card || gateway?.methods?.wallet) && (
+          <div className="max-w-md mx-auto p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
+            <p className="text-xs font-bold text-amber-900">
+              {ar ? 'أعد محاولة الدفع لنفس الطلب عبر Paymob:' : 'Retry payment for this order via Paymob:'}
+            </p>
+            <div className="flex flex-wrap gap-2 justify-center">
+              {gateway?.methods?.card && (
+                <button
+                  type="button"
+                  disabled={Boolean(retryingMethod)}
+                  onClick={() => handleRetryPayment('credit_card')}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {retryingMethod === 'credit_card' ? (ar ? 'جاري التحويل...' : 'Redirecting...') : (ar ? 'إعادة الدفع بالبطاقة' : 'Retry with Card')}
+                </button>
+              )}
+              {gateway?.methods?.wallet && (
+                <button
+                  type="button"
+                  disabled={Boolean(retryingMethod)}
+                  onClick={() => handleRetryPayment('vodafone_cash')}
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {retryingMethod === 'vodafone_cash' ? (ar ? 'جاري التحويل...' : 'Redirecting...') : (ar ? 'إعادة الدفع بالمحفظة' : 'Retry with Wallet')}
+                </button>
+              )}
+            </div>
+            {retryError && <p className="text-[11px] font-bold text-rose-700">{retryError}</p>}
+          </div>
+        )}
 
         {gatewayStatus === 'paid' && (
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">

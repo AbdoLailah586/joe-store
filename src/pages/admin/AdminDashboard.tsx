@@ -1666,7 +1666,7 @@ export const AdminDashboard: React.FC = () => {
           <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-6">
             <h3 className="font-bold text-base text-slate-900 border-b border-slate-200 pb-3 flex items-center gap-2">
               <DollarSign className="w-5 h-5 text-emerald-700" />
-              <span>{language === 'ar' ? 'بيانات الدفع والمحافظ الإلكترونية' : 'Payment Wallets & Invoicing'}</span>
+              <span>{language === 'ar' ? 'بيانات المحافظ اليدوية السابقة (معطّلة في Checkout — الدفع عبر Paymob فقط)' : 'Legacy Manual Payment Fields (Disabled at Checkout — Paymob Only)'}</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-cairo">

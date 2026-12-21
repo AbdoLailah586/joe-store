@@ -412,6 +412,10 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     return await callStore('createOrder', [order]);
   },
 
+  async retryOrderPayment(orderNumber: string, phone?: string, paymentMethod?: 'credit_card' | 'vodafone_cash'): Promise<{ success: boolean; already_paid?: boolean; order_number?: string; checkout_url?: string; payment?: any; error?: string }> {
+    return await callAction('retryOrderPayment', [orderNumber, phone || '', paymentMethod || '']);
+  },
+
   /**
    * 9. Cancel Order and Auto-Restock Inventory
    */

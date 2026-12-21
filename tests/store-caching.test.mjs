@@ -345,7 +345,8 @@ test('api/payment-callback triggers print push only when payment is verified and
   const { default: callbackHandler } = compile('api/payment-callback.ts', {
     '../lib/session.js': { database: () => (async () => []) },
     '../server/store.js': { neonDb: { getStoreSettings: async () => ({}) } },
-    '../server/paymentGateway.js': { processPaymentGatewayCallback: async () => gatewayOutcome }
+    '../server/paymentGateway.js': { processPaymentGatewayCallback: async () => gatewayOutcome },
+    '../server/rateLimit.js': { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }) }
   });
 
   const deps = {
@@ -357,6 +358,11 @@ test('api/payment-callback triggers print push only when payment is verified and
   const resPaid = createRes();
   await callbackHandler({ method: 'POST', url: '/api/payment-callback?provider=paymob', headers: {}, body: {} }, resPaid, deps);
   assert.equal(resPaid.statusCode, 200);
+
+  gatewayOutcome = { verified: true, paid: true, alreadyPaid: true, orderNumber: 'JOE-77' };
+  const resDupPaid = createRes();
+  await callbackHandler({ method: 'POST', url: '/api/payment-callback?provider=paymob', headers: {}, body: {} }, resDupPaid, deps);
+  assert.equal(resDupPaid.statusCode, 200);
 
   gatewayOutcome = { verified: true, paid: false, pending: true, orderNumber: 'JOE-78' };
   const resPending = createRes();
