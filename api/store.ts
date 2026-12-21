@@ -93,6 +93,8 @@ const orderSections=['overview','analytics','orders','crm'];
 const policies: Record<string,string[]> = {
   toggleProductVisibility:['products'],updateProduct:['products'],bulkUpdateProducts:['products'],deleteProduct:['products'],bulkInsertProducts:['products'],
   getAllUsers:['users'],getUserInsights:['users'],getGuestVisitors:['users','crm','guests'],getGuestInsights:['users','crm','guests'],
+  getOrdersPaginated: ['overview', 'analytics', 'orders', 'crm'],
+  getAdminPaymentAttempts: ['overview', 'analytics', 'orders', 'crm'],
   getActiveCarts:['crm'],updateOrderState:['orders'],
   getCoverOverrides:['covers'],saveCoverOverride:['covers'],addCoverEntry:['covers'],getCoverAdditions:['covers'],
   addScreenEntry:['screens'],getScreenAdditions:['screens'],
@@ -1008,6 +1010,12 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
   if(method==='getOrdersPaginated') {
     if(!hasAny(user,orderSections)) throw forbidden();
     return store.getOrdersPaginated(args[0] || {});
+  }
+  if(method==='getAdminPaymentAttempts') {
+    if(!hasAny(user,orderSections)) throw forbidden();
+    if (typeof deps?.getAdminPaymentAttempts === 'function') return deps.getAdminPaymentAttempts(sql, args[0] || {});
+    const mod = await import('../server/paymentAttempts.js');
+    return mod.getAdminPaymentAttempts(sql, args[0] || {});
   }
   if(method==='getMyPoints') {
     const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;

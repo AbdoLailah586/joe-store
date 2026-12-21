@@ -9,6 +9,7 @@ const CoverFinder = lazy(() => import('./CoverFinder').then(m => ({ default: m.C
 const PointsPanel = lazy(() => import('./PointsPanel').then(m => ({ default: m.PointsPanel })));
 const SahlSyncStudio = lazy(() => import('./SahlSyncStudio').then(m => ({ default: m.SahlSyncStudio })));
 const ReviewsModerationPanel = lazy(() => import('./ReviewsModerationPanel').then(m => ({ default: m.ReviewsModerationPanel })));
+const PaymentAttemptsPanel = lazy(() => import('./PaymentAttemptsPanel').then(m => ({ default: m.PaymentAttemptsPanel })));
 import { ThemeStudioCard } from './ThemeStudioCard';
 import {
   LayoutDashboard,
@@ -311,6 +312,7 @@ export const AdminDashboard: React.FC = () => {
 
   // Filter states for orders & products
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+  const [ordersSubView, setOrdersSubView] = useState<'all' | 'attempts' | 'orders'>('all');
   const [orderSearchInput, setOrderSearchInput] = useState<string>('');
   const [orderSearchDebounced, setOrderSearchDebounced] = useState<string>('');
   const [ordersPage, setOrdersPage] = useState<number>(1);
@@ -1176,7 +1178,46 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB 4: ORDERS & SALES MANAGER (WhatsApp Automated Status Triggers + Server Pagination) */}
       {activeTab === 'orders' && (
         <div className="space-y-6">
-          {/* Order Status Filter & Search */}
+          {/* Orders Page View Switcher */}
+          <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-white border border-slate-200 w-fit">
+            {(
+              [
+                { id: 'all', label: 'الكل (محاولات Paymob + الطلبات)' },
+                { id: 'attempts', label: 'سجل محاولات الدفع وتفاصيل الفشل' },
+                { id: 'orders', label: 'إدارة الطلبات المسجلة والشحن' }
+              ] as const
+            ).map((view) => (
+              <button
+                key={view.id}
+                type="button"
+                onClick={() => setOrdersSubView(view.id)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                  ordersSubView === view.id
+                    ? 'bg-slate-900 text-amber-400 shadow-sm'
+                    : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {view.label}
+              </button>
+            ))}
+          </div>
+
+          {(ordersSubView === 'all' || ordersSubView === 'attempts') && (
+            <Suspense fallback={<div className="p-8 text-center rounded-2xl bg-white border border-slate-200 text-xs font-bold text-slate-600">جاري تحميل سجل محاولات الدفع...</div>}>
+              <PaymentAttemptsPanel />
+            </Suspense>
+          )}
+
+          {(ordersSubView === 'all' || ordersSubView === 'orders') && (
+            <div className="space-y-6">
+              {ordersSubView === 'all' && (
+                <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                  <h3 className="text-sm font-black text-slate-900">الطلبات المسجلة (تغيير الحالة والشحن والطباعة)</h3>
+                  <span className="text-xs text-slate-500 font-outfit">{ordersTotal || filteredOrders.length} طلبات</span>
+                </div>
+              )}
+
+              {/* Order Status Filter & Search */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-4 rounded-2xl bg-white border border-slate-200">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs text-slate-600 font-bold">تصفية حسب الحالة:</span>
@@ -1492,6 +1533,8 @@ export const AdminDashboard: React.FC = () => {
               ))
             )}
           </div>
+            </div>
+          )}
         </div>
       )}
 

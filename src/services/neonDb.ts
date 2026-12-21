@@ -618,6 +618,10 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     return await callAction('testPaymentGatewayConfig', []);
   },
 
+  async getAdminPaymentAttempts(params?: { status?: string; search?: string; limit?: number }): Promise<any> {
+    return await callStore('getAdminPaymentAttempts', [params || {}]);
+  },
+
   async logoutAllDevices(): Promise<{ success: boolean; error?: string }> {
     return await callAction('logoutAllDevices', []);
   },

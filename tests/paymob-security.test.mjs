@@ -747,3 +747,222 @@ test('Deferred Paymob flow: createOrder skips saveOrder/WhatsApp/ERP, GET materi
     globalThis.fetch = prevFetch;
   }
 });
+
+test('paymentAttempts parses failure/success/abandoned telemetry, masks PAN to last 4, groups attempts, and api/store enforces ACL', async () => {
+  const attemptsMod = compile('server/paymentAttempts.ts');
+  const nowMs = Date.parse('2026-12-22T01:00:00.000Z');
+
+  // 1. Card 401 Invalid credentials + full PAN masked to last 4 digits
+  const card401 = attemptsMod.parsePaymentTransactionRow({
+    id: 'tx-c1',
+    order_number: 'JOE-CARD401',
+    provider: 'paymob',
+    payment_method: 'credit_card',
+    amount: 36,
+    currency: 'EGP',
+    status: 'failed',
+    intention_order_id: '682815391',
+    gateway_txn_id: '599674397',
+    created_at: '2026-12-22T00:50:00.000Z',
+    updated_at: '2026-12-22T00:51:15.000Z',
+    raw_payload: {
+      type: 'TRANSACTION',
+      issuer_bank: 'CIB',
+      obj: {
+        id: 599674397,
+        integration_id: 6117821,
+        is_3d_secure: false,
+        currency: 'EGP',
+        source_data: { type: 'card', sub_type: 'MasterCard', pan: '5123456789013680' },
+        data: {
+          status_code: 401,
+          txn_response_code: '',
+          acq_response_code: '-',
+          json: { error: { cause: 'INVALID_REQUEST', explanation: 'Invalid credentials.' } }
+        }
+      }
+    }
+  }, nowMs);
+  assert.equal(card401.effective_status, 'failed');
+  assert.equal(card401.source_last4, '3680');
+  assert.equal(card401.http_status_code, 401);
+  assert.equal(card401.txn_response_code, null);
+  assert.equal(card401.error_cause, 'INVALID_REQUEST');
+  assert.equal(card401.gateway_message, 'Invalid credentials.');
+  assert.equal(card401.issuer_bank, 'CIB');
+  assert.equal(card401.is_3d_secure, false);
+  assert.equal(card401.duration_seconds, 75);
+  assert.match(card401.friendly_reason_ar, /401/);
+
+  // 2. Wallet 1056 PIN & 583 Limits Issues & empty status_code does NOT coerce to 0
+  const pinFail = attemptsMod.parsePaymentTransactionRow({
+    id: 'tx-w1',
+    order_number: 'JOE-WFAIL',
+    payment_method: 'vodafone_cash',
+    amount: 35,
+    status: 'failed',
+    created_at: '2026-12-22T00:40:00.000Z',
+    updated_at: '2026-12-22T00:40:42.000Z',
+    raw_payload: {
+      type: 'TRANSACTION',
+      obj: {
+        id: 599100,
+        integration_id: 6117820,
+        data: { status_code: '', txn_response_code: '1056', message: 'الرقم السري خطأ', wallet_issuer: 'VODAFONE' }
+      }
+    }
+  }, nowMs);
+  assert.equal(pinFail.http_status_code, null);
+  assert.equal(pinFail.wallet_issuer, 'VODAFONE');
+  assert.match(pinFail.friendly_reason_ar, /PIN/);
+
+  const limitReason = attemptsMod.buildFriendlyPaymentReasonAr({
+    status: 'failed', hasWebhook: true, txnResponseCode: '583', gatewayMessage: 'Limits Issues',
+    httpStatusCode: null, errorCause: null, walletIssuer: 'VODAFONE', issuerBank: null, integrationId: '6117820'
+  });
+  assert.match(limitReason, /Limits Issues|5 ج\.م/);
+
+  // 3. Pending > 15m without webhook becomes 'abandoned'
+  const abandoned = attemptsMod.parsePaymentTransactionRow({
+    id: 'tx-ab',
+    order_number: 'JOE-ABND',
+    payment_method: 'credit_card',
+    amount: 5,
+    status: 'pending',
+    created_at: '2026-12-22T00:30:00.000Z',
+    updated_at: '2026-12-22T00:30:00.000Z',
+    raw_payload: { payment_methods: [{ integration_id: 6117821 }] }
+  }, nowMs);
+  assert.equal(abandoned.effective_status, 'abandoned');
+  assert.equal(abandoned.has_webhook, false);
+
+  // 4. getAdminPaymentAttempts joins pending_checkouts + orders + multiple attempts
+  const sqlMock = {
+    query: async (q) => {
+      if (/FROM orders\b/i.test(q)) {
+        return [
+          {
+            id: 'ord-1', order_number: 'JOE-PAID1', customer_name: 'أحمد علي', customer_phone: '01099998888',
+            governorate: 'الدقهلية', address: 'المنصورة', total: 385, payment_method: 'vodafone_cash',
+            payment_status: 'deposit_paid', status: 'confirmed',
+            notes: JSON.stringify({ __joeDelivery: 1, delivery: { city: 'المنصورة', payment_scope: 'deposit', deposit_amount: 5 } }),
+            items: [{ product: { name_ar: 'باور بانك', price: 350 }, quantity: 1 }],
+            created_at: new Date(nowMs - 30_000).toISOString(), updated_at: new Date(nowMs - 30_000).toISOString()
+          }
+        ];
+      }
+      if (/FROM pending_checkouts\b/i.test(q)) {
+        return [
+          {
+            id: 'pchk-1', order_number: 'JOE-PENDFAIL', customer_phone: '01012345678',
+            payment_method: 'credit_card', payment_scope: 'deposit', deposit_amount: 5, total: 385,
+            status: 'failed', created_at: new Date(nowMs - 360_000).toISOString(),
+            updated_at: new Date(nowMs - 240_000).toISOString(),
+            order_payload: { customer_name: 'عميل تجربة', governorate: 'الدقهلية', city: 'المنصورة', items: [{ product: { name_ar: 'شاحن', price: 350 }, quantity: 1 }] }
+          }
+        ];
+      }
+      if (/FROM payment_transactions\b/i.test(q)) {
+        return [
+          {
+            id: 'tx-p1', order_number: 'JOE-PAID1', payment_method: 'vodafone_cash', amount: 5, status: 'paid',
+            gateway_txn_id: '599736638', intention_order_id: '682880001',
+            created_at: new Date(nowMs - 90_000).toISOString(),
+            updated_at: new Date(nowMs - 30_000).toISOString(),
+            raw_payload: { type: 'TRANSACTION', obj: { id: 599736638, integration_id: 6117820, data: { txn_response_code: '200', message: 'Transaction has been completed successfully.' } } }
+          },
+          {
+            id: 'tx-f1', order_number: 'JOE-PENDFAIL', payment_method: 'credit_card', amount: 5, status: 'failed',
+            gateway_txn_id: '599738103', intention_order_id: '682885738',
+            created_at: new Date(nowMs - 300_000).toISOString(),
+            updated_at: new Date(nowMs - 240_000).toISOString(),
+            raw_payload: { type: 'TRANSACTION', issuer_bank: 'BANQUE DU CAIRE', obj: { id: 599738103, integration_id: 6117821, data: { status_code: 401, json: { error: { explanation: 'Invalid credentials.', cause: 'INVALID_REQUEST' } } } } }
+          },
+          {
+            id: 'tx-f0', order_number: 'JOE-PENDFAIL', payment_method: 'vodafone_cash', amount: 5, status: 'failed',
+            created_at: new Date(nowMs - 360_000).toISOString(),
+            updated_at: new Date(nowMs - 320_000).toISOString(),
+            raw_payload: { type: 'TRANSACTION', obj: { id: 599738100, integration_id: 6117820, data: { txn_response_code: '583', message: 'Limits Issues' } } }
+          }
+        ];
+      }
+      return [];
+    }
+  };
+
+  const allRes = await attemptsMod.getAdminPaymentAttempts(sqlMock, { status: 'all', search: '' });
+  assert.equal(allRes.summary.total, 2);
+  assert.equal(allRes.summary.paid, 1);
+  assert.equal(allRes.summary.failed, 1);
+  assert.equal(allRes.summary.avg_paid_duration_seconds, 60);
+
+  const failedGroup = allRes.groups.find(g => g.order_number === 'JOE-PENDFAIL');
+  assert.ok(failedGroup);
+  assert.equal(failedGroup.in_orders, false);
+  assert.equal(failedGroup.source, 'pending_checkouts');
+  assert.equal(failedGroup.attempt_count, 2);
+  assert.equal(failedGroup.customer_name, 'عميل تجربة');
+  assert.equal(failedGroup.total_duration_seconds, 120);
+
+  const searchRes = await attemptsMod.getAdminPaymentAttempts(sqlMock, { status: 'all', search: '599736638' });
+  assert.equal(searchRes.groups.length, 1);
+  assert.equal(searchRes.groups[0].order_number, 'JOE-PAID1');
+  assert.equal(searchRes.groups[0].in_orders, true);
+
+  // 5. api/store ACL rejects anonymous, customer, and products-only admin; allows orders admin
+  const mon = makeMon();
+  const whatsappCrm = compile('server/whatsappCrm.ts', { '../src/utils/deliveryAddress.js': address, './monitoring.js': mon.mod });
+  const gw = compile('server/paymentGateway.ts', {
+    './whatsappCrm.js': whatsappCrm,
+    './monitoring.js': mon.mod,
+    './metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) }
+  });
+  const { execute } = compile('api/store.ts', {
+    '../server/store.js': { neonDb: {}, mapRowToOrder: r => r, logAudit: async () => {} },
+    '../server/whatsappCrm.js': whatsappCrm,
+    '../server/paymentGateway.js': gw,
+    '../server/monitoring.js': mon.mod,
+    '../server/pricing.js': pricing,
+    '../server/rateLimit.js': { extractClientIp: () => '1.2.3.4', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../lib/points.js': pointsLib,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': { saveOrder: async () => true, cancelOrder: async () => true },
+    '../lib/totp.js': totp,
+    '../lib/session.js': { database: () => ({}), currentUser: () => null, passwordMatches, passwordHash, pendingSecondFactor: async () => null, issueSession: async () => {} }
+  });
+
+  const depsBase = {
+    sql: sqlMock,
+    store: {},
+    getAdminPaymentAttempts: (s, p) => attemptsMod.getAdminPaymentAttempts(s, p)
+  };
+  await assert.rejects(
+    execute({ headers: {} }, { setHeader() {} }, { method: 'getAdminPaymentAttempts', args: [{}] }, { ...depsBase, user: null }),
+    err => err.status === 403
+  );
+  await assert.rejects(
+    execute({ headers: {} }, { setHeader() {} }, { method: 'getAdminPaymentAttempts', args: [{}] }, { ...depsBase, user: { id: 'c1', role: 'customer' } }),
+    err => err.status === 403
+  );
+  await assert.rejects(
+    execute({ headers: {} }, { setHeader() {} }, { method: 'getAdminPaymentAttempts', args: [{}] }, { ...depsBase, user: { id: 's1', role: 'customer', admin_permissions: ['products'] } }),
+    err => err.status === 403
+  );
+  const okAdmin = await execute(
+    { headers: {} },
+    { setHeader() {} },
+    { method: 'getAdminPaymentAttempts', args: [{ status: 'failed' }] },
+    { ...depsBase, user: { id: 's2', role: 'customer', admin_permissions: ['orders'] } }
+  );
+  assert.equal(okAdmin.groups.length, 1);
+  assert.equal(okAdmin.groups[0].order_number, 'JOE-PENDFAIL');
+
+  // 6. AdminDashboard wires PaymentAttemptsPanel inside the Orders tab
+  const adminSrc = fs.readFileSync(new URL('../src/pages/admin/AdminDashboard.tsx', import.meta.url), 'utf8');
+  assert.match(adminSrc, /PaymentAttemptsPanel/);
+  assert.match(adminSrc, /ordersSubView/);
+});
