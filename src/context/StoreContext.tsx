@@ -520,26 +520,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   settingsRef.current = settings;
 
   // Synchronize settings with database across all devices (mobile, laptop, and customers)
+  const applyRemoteSettings = (remoteSettings: any) => {
+    if (!remoteSettings || typeof remoteSettings !== 'object') return;
+    setSettings(prev => {
+      const merged = {
+        ...defaultSettings,
+        ...prev,
+        ...remoteSettings,
+        store_email:
+          typeof remoteSettings.store_email === 'string' && remoteSettings.store_email.trim()
+            ? remoteSettings.store_email.trim()
+            : prev.store_email || defaultSettings.store_email,
+        active_theme: normalizeStoreTheme(remoteSettings.active_theme ?? prev.active_theme),
+        theme_mode: themeMode,
+      };
+      settingsRef.current = merged;
+      writeStoredJson('joe_store_settings', merged);
+      return merged;
+    });
+  };
+
   useEffect(() => {
     let active = true;
-    neonDb.getStoreSettings().then(remoteSettings => {
+    let bypassCache = false;
+    try {
+      if (typeof window !== 'undefined') {
+        const p = window.location.pathname || '';
+        const dirtyAt = Number(window.localStorage?.getItem('joe_store_settings_dirty_at') || 0);
+        const recentlySaved = Number.isFinite(dirtyAt) && dirtyAt > 0 && Date.now() - dirtyAt < 30 * 60 * 1000;
+        bypassCache = p.startsWith('/admin') || p.startsWith('/checkout') || recentlySaved;
+      }
+    } catch {}
+    neonDb.getStoreSettings(bypassCache ? { bypassCache: true } : undefined).then(remoteSettings => {
       if (!active || !remoteSettings || typeof remoteSettings !== 'object') return;
-      setSettings(prev => {
-        const merged = {
-          ...defaultSettings,
-          ...prev,
-          ...remoteSettings,
-          store_email:
-            typeof remoteSettings.store_email === 'string' && remoteSettings.store_email.trim()
-              ? remoteSettings.store_email.trim()
-              : prev.store_email || defaultSettings.store_email,
-          active_theme: normalizeStoreTheme(remoteSettings.active_theme ?? prev.active_theme),
-          theme_mode: themeMode,
-        };
-        settingsRef.current = merged;
-        writeStoredJson('joe_store_settings', merged);
-        return merged;
-      });
+      applyRemoteSettings(remoteSettings);
     }).catch(err => {
       console.warn('⚠️ Could not fetch remote store settings:', err);
     });
@@ -579,6 +593,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         console.warn('⚠️ Server rejected settings update:', res.error);
         return false;
       }
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem('joe_store_settings_dirty_at', String(Date.now()));
+        }
+      } catch {}
       return true;
     } catch (err) {
       console.warn('⚠️ Could not sync settings to database:', err);
@@ -625,6 +644,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Navigation State with URL Deep Linking
   const initialRoute = parseRouteFromLocation();
   const [currentTab, setCurrentTab] = useState<AppTab>(initialRoute.tab);
+
+  useEffect(() => {
+    if (currentTab !== 'checkout' && currentTab !== 'admin') return;
+    let active = true;
+    neonDb.getStoreSettings({ bypassCache: true }).then(remoteSettings => {
+      if (active && remoteSettings && typeof remoteSettings === 'object') {
+        applyRemoteSettings(remoteSettings);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [currentTab]);
   const currentTabRef = useRef<AppTab>(initialRoute.tab);
   currentTabRef.current = currentTab;
   const listingSnapshotRef = useRef<ListingReturnSnapshot | null>(readListingReturnSnapshot());
