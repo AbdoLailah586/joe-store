@@ -853,6 +853,23 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     return await callStore('confirmSahlBranchTransfer', [payload]);
   },
 
+  async assignProductBarcode(payload: { productId: string; barcode: string; branchId?: string }): Promise<any> {
+    return await callStore('assignProductBarcode', [payload]);
+  },
+
+  async pushNewProductToSahl(payload: { productId: string; branchId?: string; barcode?: string; initialQty?: number }): Promise<any> {
+    return await callStore('pushNewProductToSahl', [payload]);
+  },
+
+  async applyStocktakeToSahl(payload: {
+    branchId?: string;
+    createMissingItems?: boolean;
+    notes?: string;
+    items: { productId: string; countedQty: number; barcode?: string }[];
+  }): Promise<any> {
+    return await callStore('applyStocktakeToSahl', [payload]);
+  },
+
   async applySahlReverseEvent(eventId: string): Promise<any> {
     return await callStore('applySahlReverseEvent', [eventId]);
   }

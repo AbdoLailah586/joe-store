@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import fs from 'node:fs';
+import ts from 'typescript';
+import { createRequire } from 'node:module';
 import {
   DEFAULT_SAHL_WORKFLOWS,
   DEFAULT_SAHL_BRANCHES,
@@ -15,9 +18,24 @@ import {
   ingestSahlDesktopEvents,
   mergeMissingDefaultWorkflows,
   resolveSahlSyncSettings,
+  enqueueOrderToSahlDesktop,
   enqueueCancelToSahlDesktop,
   applySingleReverseEventToStore,
 } from '../server/sahlDesktop.js';
+
+const require = createRequire(import.meta.url);
+function loadTs(relPath) {
+  const src = fs.readFileSync(new URL('../' + relPath, import.meta.url), 'utf8');
+  const out = ts.transpileModule(src, {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
+  }).outputText;
+  const mod = { exports: {} };
+  new Function('require', 'module', 'exports', out)((id) => {
+    if (id === './storeExpansion') return { escapeHtml: (v) => String(v ?? '') };
+    return require(id);
+  }, mod, mod.exports);
+  return mod.exports;
+}
 
 function createMockSql(handler) {
   const calls = [];
@@ -298,4 +316,39 @@ test('out_of_stock_mode whatsapp_inquiry keeps is_active=true at stock 0 and sto
   assert.equal(branchUpsert.params[8], 110); // avg_cost stored privately
   assert.equal(branchUpsert.params[9], 105); // last_purchase_cost stored privately
   assert.ok(!evSql.calls.some((c) => c.text.includes('UPDATE products')));
+});
+
+test('barcodeGenerator creates valid GS1 prefix-20 EAN-13 codes, 95-bit patterns, and SVGs', () => {
+  const bc = loadTs('src/utils/barcodeGenerator.ts');
+  const code = bc.generateInternalEan13('prod-hunter-pd-25w');
+  assert.match(code, /^20\d{11}$/);
+  assert.equal(bc.isValidEan13(code), true);
+  assert.equal(bc.isValidEan13(code.slice(0, 12) + ((Number(code[12]) + 1) % 10)), false);
+  assert.equal(bc.encodeEan13Bits(code).length, 95);
+  const svg = bc.renderEan13Svg(code);
+  assert.ok(svg.includes('<svg') && svg.includes(code));
+  assert.equal(isRealManufacturerBarcode(code), true);
+});
+
+test('enqueueOrderToSahlDesktop preserves exact quantity=0 for stocktake jobs and merges new workflows', async () => {
+  assert.ok(DEFAULT_SAHL_WORKFLOWS.some((w) => w.id === 'stocktake_count'));
+  assert.ok(DEFAULT_SAHL_WORKFLOWS.some((w) => w.id === 'create_sahl_item'));
+
+  const sql = createMockSql((text, params) => {
+    if (text.includes('INSERT INTO sahl_desktop_orders')) {
+      return [{ id: params[0], order_id: params[1], action_type: params[3], branch_id: params[5] }];
+    }
+    return [];
+  });
+  const res = await enqueueOrderToSahlDesktop(sql, {
+    orderId: 'STK-ZERO-1',
+    orderNumber: 'STK-1',
+    actionType: 'stocktake',
+    branchId: 'retail_main',
+    items: [{ barcode: '2012345678903', productId: 'prod-zero', name: 'صنف مصفّر', quantity: 0, unitPrice: 100 }],
+  });
+  assert.equal(res.queued, true);
+  const ins = sql.calls.find((c) => c.text.includes('INSERT INTO sahl_desktop_orders'));
+  const savedItems = JSON.parse(ins.params[14]);
+  assert.equal(savedItems[0].quantity, 0);
 });

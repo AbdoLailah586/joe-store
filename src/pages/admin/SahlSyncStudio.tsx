@@ -53,6 +53,8 @@ const ACTION_LABELS: Record<string, { label: string; cls: string }> = {
   sales_return: { label: 'مرتجع بيع', cls: 'bg-purple-100 text-purple-800' },
   purchase: { label: 'شراء / توريد', cls: 'bg-blue-100 text-blue-800' },
   stock_adjust: { label: 'تسوية مخزن', cls: 'bg-amber-100 text-amber-800' },
+  stocktake: { label: 'جرد مخزن', cls: 'bg-teal-100 text-teal-800' },
+  create_item: { label: 'إضافة صنف جديد', cls: 'bg-indigo-100 text-indigo-800' },
 };
 
 const ENTITY_LABELS: Record<string, string> = {

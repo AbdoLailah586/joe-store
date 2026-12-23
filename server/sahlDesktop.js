@@ -93,6 +93,13 @@ export const SAHL_TOOL_CATALOG = [
     ],
   },
   {
+    tool: 'ensure_item',
+    category: 'التبويبات والحسابات',
+    label: 'إنشاء صنف جديد في سهل (إن لم يوجد)',
+    description: 'يفحص جدول البضاعة أولاً لمنع التكرار؛ لو الصنف غير موجود يفتح بطاقة جديد ويحفظ الاسم والباركود وسعر البيع.',
+    params: [],
+  },
+  {
     tool: 'add_order_items',
     category: 'الفاتورة والأصناف',
     label: 'إضافة جميع أصناف الأوردر',
@@ -356,6 +363,40 @@ export const DEFAULT_SAHL_WORKFLOWS = [
       { id: 'pu-8', tool: 'save_invoice_f9', label: 'حفظ فاتورة الشراء بدون طباعة (F9)', enabled: true, params: { withoutPrint: true } },
       { id: 'pu-9', tool: 'new_invoice_f10', label: 'إغلاق / تجهيز شاشة جديدة (F10)', enabled: true, params: {} },
       { id: 'pu-10', tool: 'send_server_ack', label: 'إرسال تأكيد التوريد (ACK)', enabled: true, params: {} },
+    ],
+  },
+  {
+    id: 'stocktake_count',
+    name: 'جرد مخزن فعلي (Joe Store → سهل)',
+    description: 'يفتح تبويب «جرد مخزن | جديد» (تم التحقق منه لايف: يقبل الكمية الفعلية المطلقة ويحفظ سعر الشراء تلقائياً).',
+    trigger: 'stocktake',
+    enabled: true,
+    steps: [
+      { id: 'stk-1', tool: 'ensure_sahl_running', label: 'التأكد من تشغيل سهل', enabled: true, params: { waitSeconds: 20 } },
+      { id: 'stk-2', tool: 'click_trial_button', label: 'الضغط على «تجربة سهل» لو ظاهر', enabled: true, params: { timeout: 10 } },
+      { id: 'stk-3', tool: 'login_sahl', label: 'الدخول من شاشة تسجيل الدخول', enabled: true, params: { username: 'مدير النظام' } },
+      { id: 'stk-4', tool: 'force_focus_sahl', label: 'رفع سهل فوق كل البرامج', enabled: true, params: { makeTopmost: true } },
+      { id: 'stk-5', tool: 'open_tab', label: 'فتح تبويب جرد مخزن | جديد', enabled: true, params: { tab: 'stocktake' } },
+      { id: 'stk-6', tool: 'add_order_items', label: 'إدخال الأصناف والكمية الفعلية للجرد', enabled: true, params: {} },
+      { id: 'stk-7', tool: 'set_invoice_notes', label: 'كتابة رقم الجرد في الملاحظات', enabled: true, params: { template: 'JoeStore STOCKTAKE #{{orderNumber}} | {{notes}}' } },
+      { id: 'stk-8', tool: 'save_invoice_f9', label: 'حفظ الجرد بدون طباعة (F9)', enabled: true, params: { withoutPrint: true } },
+      { id: 'stk-9', tool: 'new_invoice_f10', label: 'إغلاق / تجهيز شاشة جديدة (F10)', enabled: true, params: {} },
+      { id: 'stk-10', tool: 'send_server_ack', label: 'إرسال تأكيد الجرد (ACK)', enabled: true, params: {} },
+    ],
+  },
+  {
+    id: 'create_sahl_item',
+    name: 'إضافة أصناف جديدة في سهل (Joe Store → سهل)',
+    description: 'يفتح شاشة البضاعة ← جديد، يضيف أي صنف غير موجود بالاسم والباركود وسعر البيع (مع منع التكرار).',
+    trigger: 'create_item',
+    enabled: true,
+    steps: [
+      { id: 'ci-1', tool: 'ensure_sahl_running', label: 'التأكد من تشغيل سهل', enabled: true, params: { waitSeconds: 20 } },
+      { id: 'ci-2', tool: 'click_trial_button', label: 'الضغط على «تجربة سهل» لو ظاهر', enabled: true, params: { timeout: 10 } },
+      { id: 'ci-3', tool: 'login_sahl', label: 'الدخول من شاشة تسجيل الدخول', enabled: true, params: { username: 'مدير النظام' } },
+      { id: 'ci-4', tool: 'force_focus_sahl', label: 'رفع سهل فوق كل البرامج', enabled: true, params: { makeTopmost: true } },
+      { id: 'ci-5', tool: 'ensure_item', label: 'فحص وإنشاء الأصناف الجديدة في بطاقة البضاعة', enabled: true, params: {} },
+      { id: 'ci-6', tool: 'send_server_ack', label: 'إرسال تأكيد الإنشاء (ACK)', enabled: true, params: {} },
     ],
   },
   {
@@ -916,12 +957,14 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
       code,
       productId: pId,
       name: String(line?.name || p?.name_ar || p?.name_en || pId).trim(),
-      quantity: Math.max(0.001, Number(line?.quantity || 1)),
+      quantity: String(input.actionType || '') === 'stocktake'
+        ? Math.max(0, Number(line?.quantity ?? 0))
+        : Math.max(0.001, Number(line?.quantity || 1)),
       unitPrice: Math.max(0, Number(line?.unitPrice ?? line?.price ?? p?.price ?? 0)),
     };
   }).filter((l) => Boolean(l.barcode || l.productId));
 
-  const validActions = new Set(['sale', 'cancel_sale', 'sales_return', 'purchase', 'stock_adjust']);
+  const validActions = new Set(['sale', 'cancel_sale', 'sales_return', 'purchase', 'stock_adjust', 'stocktake', 'create_item']);
   const actionType = validActions.has(String(input.actionType || '')) ? String(input.actionType) : 'sale';
   const targetSahlInvoice = input.targetSahlInvoice ? String(input.targetSahlInvoice).trim().slice(0, 64) : null;
   const branchId = String(input.branchId || input.branch_id || 'retail_main').trim().slice(0, 48) || 'retail_main';

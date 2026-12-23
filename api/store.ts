@@ -140,6 +140,9 @@ const policies: Record<string,string[]> = {
   resolveSahlCustomerAlias:['sahl','customers','settings'],
   createSahlBranchTransfer:['sahl','settings'],
   confirmSahlBranchTransfer:['sahl','settings'],
+  applyStocktakeToSahl:['sahl','products','settings'],
+  pushNewProductToSahl:['sahl','products','settings'],
+  assignProductBarcode:['products','sahl','settings'],
   triggerSahlManualTask:['sahl','settings'],
   applySahlReverseEvent:['sahl','settings']
 };
@@ -761,7 +764,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       const ack = args[0] && typeof args[0] === 'object' ? args[0] : {};
       const jobId = String(ack.jobId || '').trim();
       const orderId = String(ack.orderId || '').trim();
-      const actionType = ['sale', 'cancel_sale', 'sales_return', 'purchase', 'stock_adjust'].includes(String(ack.actionType || ''))
+      const actionType = ['sale', 'cancel_sale', 'sales_return', 'purchase', 'stock_adjust', 'stocktake', 'create_item'].includes(String(ack.actionType || ''))
         ? String(ack.actionType)
         : 'sale';
       const status = ['synced', 'failed', 'skipped', 'pending'].includes(ack.status) ? ack.status : 'failed';
@@ -945,6 +948,136 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const cfg = resolveSahlSyncSettings(rawSettings);
     const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
     return confirmSahlBranchTransfer(sql, input, cfg);
+  }
+  if (method === 'assignProductBarcode') {
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    const productId = String(input.productId || '').trim();
+    const barcode = String(input.barcode || '').replace(/[\s\u200B-\u200D\uFEFF]+/g, '').trim();
+    if (!productId || !barcode || barcode.length < 6) {
+      throw fail(400, 'معرّف المنتج وباركود صحيح (6 أرقام فأكثر) مطلوبان.');
+    }
+    const upd = await sql.query(
+      `UPDATE products
+       SET specs = jsonb_set(COALESCE(specs, '{}'::jsonb), '{الباركود الدولي}', to_jsonb($2::text), true),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING id`,
+      [productId, barcode]
+    );
+    if (!upd?.length) throw fail(404, 'المنتج غير موجود.');
+    await sql.query(
+      `INSERT INTO sahl_item_aliases (id, branch_id, branch_item_key, product_id, manufacturer_barcode, note, updated_at)
+       VALUES ($1, $2, $3, $4, $5, 'باركود محفوظ من لوحة الملصقات', NOW())
+       ON CONFLICT (branch_id, branch_item_key) DO UPDATE SET
+         product_id = EXCLUDED.product_id, manufacturer_barcode = EXCLUDED.manufacturer_barcode, updated_at = NOW()`,
+      [`sia-${randomBytes(6).toString('hex')}`, String(input.branchId || 'retail_main'), barcode, productId, barcode]
+    ).catch(() => {});
+    return { success: true, productId, barcode };
+  }
+  if (method === 'pushNewProductToSahl') {
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    const productId = String(input.productId || '').trim();
+    const branchId = String(input.branchId || 'retail_main').trim() || 'retail_main';
+    const rows = await sql.query(`SELECT id, name_ar, name_en, price, stock_quantity, specs FROM products WHERE id = $1 LIMIT 1`, [productId]);
+    if (!rows?.length) throw fail(404, 'المنتج غير موجود.');
+    const p = rows[0];
+    const specs = p.specs && typeof p.specs === 'object' ? p.specs : {};
+    const pData = specs.__product_data && typeof specs.__product_data === 'object' ? specs.__product_data : {};
+    const barcode = String(input.barcode || specs['الباركود الدولي'] || pData.sku || p.id).trim();
+    const code = String(pData.source_item_code || pData.sku || '').trim();
+    const ts = String(Date.now()).slice(-6);
+    const created = await enqueueOrderToSahlDesktop(sql, {
+      orderId: `ITEM-${p.id}-${ts}`,
+      orderNumber: `NEW-${ts}`,
+      actionType: 'create_item',
+      branchId,
+      source: 'admin_new_item',
+      notes: `إضافة صنف جديد من Joe Store: ${p.name_ar || p.name_en}`,
+      items: [{ barcode, code, productId: p.id, name: String(p.name_ar || p.name_en || p.id), quantity: 1, unitPrice: Number(p.price || 0) }],
+    });
+    const initQty = Number(input.initialQty ?? p.stock_quantity ?? 0);
+    let stockJob = null;
+    if (Number.isFinite(initQty) && initQty > 0) {
+      stockJob = await enqueueOrderToSahlDesktop(sql, {
+        orderId: `STK-INIT-${p.id}-${ts}`,
+        orderNumber: `STK-${ts}`,
+        actionType: 'stocktake',
+        branchId,
+        source: 'admin_new_item_stock',
+        notes: `كمية افتتاحية بعد إضافة الصنف ${p.name_ar || p.id}`,
+        items: [{ barcode, code, productId: p.id, name: String(p.name_ar || p.name_en || p.id), quantity: Math.floor(initQty), unitPrice: -1 }],
+      });
+    }
+    return { success: true, createJob: created, stockJob };
+  }
+  if (method === 'applyStocktakeToSahl') {
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    const entries = Array.isArray(input.items) ? input.items : [];
+    const branchId = String(input.branchId || 'retail_main').trim() || 'retail_main';
+    const createMissing = input.createMissingItems !== false;
+    if (!entries.length) throw fail(400, 'لا توجد أصناف معدودة لتطبيق الجرد.');
+    const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
+    const cfg = resolveSahlSyncSettings(rawSettings);
+    const hideZero = cfg.reverse_sync?.out_of_stock_mode !== 'whatsapp_inquiry' && Boolean(cfg.reverse_sync?.hide_when_zero);
+
+    const queueItems: any[] = [];
+    let updatedCount = 0;
+    for (const entry of entries.slice(0, 200)) {
+      const pid = String(entry?.productId || '').trim();
+      const countedQty = Math.floor(Number(entry?.countedQty));
+      if (!pid || !Number.isFinite(countedQty) || countedQty < 0) continue;
+      const pRows = await sql.query(`SELECT id, name_ar, name_en, price, specs FROM products WHERE id = $1 LIMIT 1`, [pid]);
+      if (!pRows?.length) continue;
+      const p = pRows[0];
+      const specs = p.specs && typeof p.specs === 'object' ? p.specs : {};
+      const pData = specs.__product_data && typeof specs.__product_data === 'object' ? specs.__product_data : {};
+      const barcode = String(entry?.barcode || specs['الباركود الدولي'] || pData.sku || p.id).trim();
+      const code = String(pData.source_item_code || pData.sku || '').trim();
+
+      if (hideZero) {
+        await sql.query(`UPDATE products SET stock_quantity = $2, is_active = ($2 > 0), updated_at = NOW() WHERE id = $1`, [pid, countedQty]);
+      } else {
+        await sql.query(`UPDATE products SET stock_quantity = $2, updated_at = NOW() WHERE id = $1`, [pid, countedQty]);
+      }
+      updatedCount++;
+      queueItems.push({
+        barcode,
+        barcodes: Array.from(new Set([barcode, specs['الباركود الدولي'], pData.sku, code, p.id].filter(Boolean))),
+        code,
+        productId: p.id,
+        name: String(p.name_ar || p.name_en || p.id),
+        quantity: countedQty,
+        unitPrice: Number(p.price || 0),
+      });
+    }
+    if (!queueItems.length) throw fail(400, 'لم يتم تحديث أي صنف صالح.');
+
+    const batchTag = String(Date.now()).slice(-6);
+    let createJob = null;
+    if (createMissing) {
+      createJob = await enqueueOrderToSahlDesktop(sql, {
+        orderId: `ITEM-BATCH-${batchTag}`,
+        orderNumber: `NEW-${batchTag}`,
+        actionType: 'create_item',
+        branchId,
+        source: 'stocktake_ensure_items',
+        notes: `التأكد من وجود أصناف الجرد #${batchTag} قبل التعديل في سهل`,
+        items: queueItems,
+      });
+    }
+    const stkJob = await enqueueOrderToSahlDesktop(sql, {
+      orderId: `STK-BATCH-${batchTag}`,
+      orderNumber: `STK-${batchTag}`,
+      actionType: 'stocktake',
+      branchId,
+      source: 'admin_stocktake',
+      notes: String(input.notes || `جرد فعلي من لوحة Joe Store (${updatedCount} صنف)`),
+      items: queueItems,
+    });
+    if (!deps) {
+      await logAudit({ actorId: user?.id, actorName: user?.name, action: 'STOCKTAKE_APPLIED_AND_QUEUED', entity: 'inventory', entityId: `STK-${batchTag}`, after: { branchId, updatedCount, createMissing } }).catch(() => {});
+    }
+    return { success: true, updatedCount, branchId, createJob, stocktakeJob: stkJob };
   }
   if (method === 'triggerSahlManualTask') {
     await ensureSahlDesktopTables(sql);
