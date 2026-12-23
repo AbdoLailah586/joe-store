@@ -130,7 +130,7 @@ export default async function handler(req: any, res: any, deps?: any) {
              payment_method = $3,
              notes = CONCAT(notes, ' | تم تأكيد الدفع الإلكتروني'),
              updated_at = NOW()
-         WHERE order_number = $1 AND status IN ('pending', 'failed')`,
+         WHERE order_number = $1 AND COALESCE(action_type, 'sale') = 'sale' AND status IN ('pending', 'failed')`,
         [String(result.orderNumber), Number.isFinite(paidAmt) && paidAmt > 0 ? paidAmt : 0, configuredProvider || 'paymob']
       );
     } catch {}

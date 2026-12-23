@@ -1974,12 +1974,13 @@ async recordDeliveryRefusal(
         VALUES (${`refusal-${Date.now()}`}, ${orderId}, ${rows[0].customer_phone}, ${reason}, ${courierName || null}, ${actor?.id || null});
       `;
       await logAudit({ actorId: actor?.id, actorName: actor?.name, action: 'DELIVERY_REFUSED', entity: 'order', entityId: orderId, reason });
-      const ordRows = await sql`SELECT id, order_number, items FROM orders WHERE id = ${orderId} OR order_number = ${orderId} LIMIT 1`;
+      const ordRows = await sql`SELECT id, order_number, customer_name, customer_phone, items FROM orders WHERE id = ${orderId} OR order_number = ${orderId} LIMIT 1`;
       const ordRow = ordRows[0];
       const cancelledOk = await cancelStoredOrder(sql, orderId, `رفض استلام: ${reason}`, 'admin');
       if (cancelledOk && ordRow) {
         const { notifySahlErp } = await import('./erpSync.js');
         const { enqueueBackgroundJob } = await import('./jobs.js');
+        const { enqueueCancelToSahlDesktop } = await import('./sahlDesktop.js');
         const itemsList = (Array.isArray(ordRow.items) ? ordRow.items : []).map((it: any) => ({
           productId: it?.product?.id || it?.product_id || '',
           quantity: Number(it?.quantity || 0),
@@ -1993,6 +1994,15 @@ async recordDeliveryRefusal(
             items: itemsList,
           }, { enqueueJob: enqueueBackgroundJob }).catch(() => {});
         }
+        await enqueueCancelToSahlDesktop(sql, {
+          orderId: String(ordRow.id || orderId),
+          orderNumber: String(ordRow.order_number || orderId),
+          customerName: String(ordRow.customer_name || ''),
+          customerPhone: String(ordRow.customer_phone || ''),
+          items: Array.isArray(ordRow.items) ? ordRow.items : [],
+          reason: `رفض استلام: ${reason}`,
+          source: 'delivery_refusal',
+        }).catch(() => {});
       }
       return { success: true };
     } catch (err: any) {

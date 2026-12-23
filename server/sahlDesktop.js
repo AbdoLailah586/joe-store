@@ -47,7 +47,7 @@ export const SAHL_TOOL_CATALOG = [
     tool: 'open_tab',
     category: 'التبويبات والحسابات',
     label: 'فتح/الانتقال لتبويب في سهل',
-    description: 'يفتح أو يبدّل لتبويب: بيع | الحسابات | البضاعة | الخزينة | الفواتير | الرئيسية.',
+    description: 'يفتح أو يبدّل لتبويب: بيع | مرتجع بيع | شراء | مرتجع شراء | تسوية مخزن | جرد مخزن | الحسابات | البضاعة | الخزينة | الفواتير | الرئيسية.',
     params: [
       {
         key: 'tab',
@@ -56,6 +56,11 @@ export const SAHL_TOOL_CATALOG = [
         default: 'sale',
         options: [
           { value: 'sale', label: 'بيع | جديد' },
+          { value: 'sales_return', label: 'مرتجع بيع | جديد' },
+          { value: 'purchase', label: 'شراء | جديد' },
+          { value: 'purchase_return', label: 'مرتجع شراء | جديد' },
+          { value: 'stock_adjust', label: 'تسوية مخزن | جديد' },
+          { value: 'stocktake', label: 'جرد مخزن | جديد' },
           { value: 'accounts', label: 'الحسابات' },
           { value: 'items', label: 'البضاعة' },
           { value: 'treasury', label: 'الخزينة' },
@@ -63,6 +68,16 @@ export const SAHL_TOOL_CATALOG = [
           { value: 'home', label: 'ابدأ مع سهل' },
         ],
       },
+    ],
+  },
+  {
+    tool: 'find_and_delete_sale_invoice',
+    category: 'الإلغاء والمرتجعات',
+    label: 'البحث عن فاتورة بيع وحذفها من سهل',
+    description: 'يفتح الفواتير (الفترة: الكل)، يحدد الفاتورة برقمها، يفتحها للتحقق من رقمها، يحذفها، ويؤكد استرجاع الكمية للمخزون مع منع الصدى.',
+    params: [
+      { key: 'invoiceNumber', label: 'رقم فاتورة سهل', type: 'text', default: '{{targetSahlInvoice}}' },
+      { key: 'orderNumber', label: 'رقم طلب Joe Store للتحقق (اختياري)', type: 'text', default: '{{orderNumber}}' },
     ],
   },
   {
@@ -290,6 +305,60 @@ export const DEFAULT_SAHL_WORKFLOWS = [
     ],
   },
   {
+    id: 'cancel_sales_invoice',
+    name: 'إلغاء / حذف فاتورة بيع من سهل (Cancel → إرجاع المخزون)',
+    description: 'عند إلغاء أوردر من Joe Store، يبحث عن فاتورته في سهل برقمها، يتحقق منها، يحذفها لاسترجاع المخزون، ويمنع الصدى المزدوج.',
+    trigger: 'order_cancelled',
+    enabled: true,
+    steps: [
+      { id: 'cn-1', tool: 'ensure_sahl_running', label: 'التأكد من تشغيل سهل', enabled: true, params: { waitSeconds: 20 } },
+      { id: 'cn-2', tool: 'click_trial_button', label: 'الضغط على «تجربة سهل» لو ظاهر', enabled: true, params: { timeout: 10 } },
+      { id: 'cn-3', tool: 'login_sahl', label: 'الدخول من شاشة تسجيل الدخول', enabled: true, params: { username: 'مدير النظام' } },
+      { id: 'cn-4', tool: 'force_focus_sahl', label: 'رفع سهل فوق كل البرامج', enabled: true, params: { makeTopmost: true } },
+      { id: 'cn-5', tool: 'find_and_delete_sale_invoice', label: 'العثور على فاتورة البيع وحذفها بعد التحقق', enabled: true, params: { invoiceNumber: '{{targetSahlInvoice}}', orderNumber: '{{orderNumber}}' } },
+      { id: 'cn-6', tool: 'send_server_ack', label: 'إرسال تأكيد الإلغاء (ACK)', enabled: true, params: {} },
+    ],
+  },
+  {
+    id: 'sales_return',
+    name: 'مرتجع بيع (جزئي أو كامل) في سهل',
+    description: 'يفتح فاتورة «مرتجع بيع | جديد» لإرجاع أصناف محددة للمخزون بدون حذف الفاتورة الأصلية.',
+    trigger: 'order_return',
+    enabled: true,
+    steps: [
+      { id: 'rt-1', tool: 'ensure_sahl_running', label: 'التأكد من تشغيل سهل', enabled: true, params: { waitSeconds: 20 } },
+      { id: 'rt-2', tool: 'click_trial_button', label: 'الضغط على «تجربة سهل» لو ظاهر', enabled: true, params: { timeout: 10 } },
+      { id: 'rt-3', tool: 'login_sahl', label: 'الدخول من شاشة تسجيل الدخول', enabled: true, params: { username: 'مدير النظام' } },
+      { id: 'rt-4', tool: 'force_focus_sahl', label: 'رفع سهل فوق كل البرامج', enabled: true, params: { makeTopmost: true } },
+      { id: 'rt-5', tool: 'open_tab', label: 'فتح تبويب مرتجع بيع | جديد', enabled: true, params: { tab: 'sales_return' } },
+      { id: 'rt-6', tool: 'add_order_items', label: 'إضافة الأصناف المرتجعة بالباركود', enabled: true, params: {} },
+      { id: 'rt-7', tool: 'set_invoice_account', label: 'ربط المرتجع بحساب العميل', enabled: true, params: { name: '{{targetAccountName}}' } },
+      { id: 'rt-8', tool: 'set_invoice_notes', label: 'كتابة رقم الأوردر المرتجع في الملاحظات', enabled: true, params: { template: 'JoeStore RETURN #{{orderNumber}} | {{customerName}} | {{notes}}' } },
+      { id: 'rt-9', tool: 'save_invoice_f9', label: 'حفظ فاتورة المرتجع بدون طباعة (F9)', enabled: true, params: { withoutPrint: true } },
+      { id: 'rt-10', tool: 'new_invoice_f10', label: 'إغلاق / تجهيز شاشة جديدة (F10)', enabled: true, params: {} },
+      { id: 'rt-11', tool: 'send_server_ack', label: 'إرسال تأكيد المرتجع (ACK)', enabled: true, params: {} },
+    ],
+  },
+  {
+    id: 'purchase_invoice',
+    name: 'فاتورة شراء / توريد بضاعة في سهل',
+    description: 'يفتح فاتورة «شراء | جديد» لإضافة كميات جديدة للمخزون من الموردين تلقائياً.',
+    trigger: 'purchase_restock',
+    enabled: true,
+    steps: [
+      { id: 'pu-1', tool: 'ensure_sahl_running', label: 'التأكد من تشغيل سهل', enabled: true, params: { waitSeconds: 20 } },
+      { id: 'pu-2', tool: 'click_trial_button', label: 'الضغط على «تجربة سهل» لو ظاهر', enabled: true, params: { timeout: 10 } },
+      { id: 'pu-3', tool: 'login_sahl', label: 'الدخول من شاشة تسجيل الدخول', enabled: true, params: { username: 'مدير النظام' } },
+      { id: 'pu-4', tool: 'force_focus_sahl', label: 'رفع سهل فوق كل البرامج', enabled: true, params: { makeTopmost: true } },
+      { id: 'pu-5', tool: 'open_tab', label: 'فتح تبويب شراء | جديد', enabled: true, params: { tab: 'purchase' } },
+      { id: 'pu-6', tool: 'add_order_items', label: 'إضافة أصناف التوريد بالباركود', enabled: true, params: {} },
+      { id: 'pu-7', tool: 'set_invoice_notes', label: 'كتابة ملاحظات التوريد', enabled: true, params: { template: 'JoeStore PURCHASE #{{orderNumber}} | {{notes}}' } },
+      { id: 'pu-8', tool: 'save_invoice_f9', label: 'حفظ فاتورة الشراء بدون طباعة (F9)', enabled: true, params: { withoutPrint: true } },
+      { id: 'pu-9', tool: 'new_invoice_f10', label: 'إغلاق / تجهيز شاشة جديدة (F10)', enabled: true, params: {} },
+      { id: 'pu-10', tool: 'send_server_ack', label: 'إرسال تأكيد التوريد (ACK)', enabled: true, params: {} },
+    ],
+  },
+  {
     id: 'reverse_sahl_to_server',
     name: 'مزامنة عكسية (سهل → Joe Store)',
     description: 'يقرأ تغييرات البضاعة والفواتير والحسابات والخزينة من سهل ويرسلها لـ Joe Store بدون أي Loop.',
@@ -378,6 +447,8 @@ export async function ensureSahlDesktopTables(sql) {
           id VARCHAR(80) PRIMARY KEY,
           order_id VARCHAR(120) NOT NULL,
           order_number VARCHAR(120) NOT NULL,
+          action_type VARCHAR(32) NOT NULL DEFAULT 'sale',
+          target_sahl_invoice VARCHAR(64),
           source VARCHAR(40) NOT NULL DEFAULT 'joe_store',
           customer_name VARCHAR(180) NOT NULL DEFAULT '',
           customer_phone VARCHAR(64) NOT NULL DEFAULT '',
@@ -400,7 +471,10 @@ export async function ensureSahlDesktopTables(sql) {
           synced_at TIMESTAMPTZ
         );
       `);
-      await sql.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sahl_d_orders_order_id ON sahl_desktop_orders (order_id);`);
+      await sql.query(`ALTER TABLE sahl_desktop_orders ADD COLUMN IF NOT EXISTS action_type VARCHAR(32) NOT NULL DEFAULT 'sale';`).catch(() => {});
+      await sql.query(`ALTER TABLE sahl_desktop_orders ADD COLUMN IF NOT EXISTS target_sahl_invoice VARCHAR(64);`).catch(() => {});
+      await sql.query(`DROP INDEX IF EXISTS idx_sahl_d_orders_order_id;`).catch(() => {});
+      await sql.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sahl_d_orders_order_action ON sahl_desktop_orders (order_id, action_type);`);
       await sql.query(`CREATE INDEX IF NOT EXISTS idx_sahl_d_orders_status ON sahl_desktop_orders (status, created_at);`);
 
       await sql.query(`
@@ -457,11 +531,26 @@ export async function ensureSahlDesktopTables(sql) {
   return sahlSchemaReady;
 }
 
+export function mergeMissingDefaultWorkflows(existingWorkflows) {
+  const list = Array.isArray(existingWorkflows) && existingWorkflows.length ? [...existingWorkflows] : [];
+  if (!list.length) return { workflows: DEFAULT_SAHL_WORKFLOWS, added: true };
+  const haveIds = new Set(list.map((w) => String(w?.id || '')));
+  let added = false;
+  for (const def of DEFAULT_SAHL_WORKFLOWS) {
+    if (!haveIds.has(def.id)) {
+      list.push(def);
+      added = true;
+    }
+  }
+  return { workflows: list, added };
+}
+
 export function resolveSahlSyncSettings(rawSettings) {
   const defaults = buildDefaultSahlConfig();
   const existing = rawSettings?.sahl_sync_settings && typeof rawSettings.sahl_sync_settings === 'object'
     ? rawSettings.sahl_sync_settings
     : {};
+  const mergedWf = mergeMissingDefaultWorkflows(existing.workflows);
   return {
     ...defaults,
     ...existing,
@@ -471,9 +560,10 @@ export function resolveSahlSyncSettings(rawSettings) {
       ? existing.treasury_fallbacks
       : defaults.treasury_fallbacks,
     reverse_sync: { ...defaults.reverse_sync, ...(existing.reverse_sync || {}) },
-    workflows: Array.isArray(existing.workflows) && existing.workflows.length
-      ? existing.workflows
-      : DEFAULT_SAHL_WORKFLOWS,
+    workflows: mergedWf.workflows,
+    workflows_updated_at: mergedWf.added
+      ? new Date().toISOString()
+      : (existing.workflows_updated_at || defaults.workflows_updated_at),
   };
 }
 
@@ -523,7 +613,11 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
     };
   }).filter((l) => Boolean(l.barcode || l.productId));
 
-  if (!input.orderId || items.length === 0) {
+  const validActions = new Set(['sale', 'cancel_sale', 'sales_return', 'purchase', 'stock_adjust']);
+  const actionType = validActions.has(String(input.actionType || '')) ? String(input.actionType) : 'sale';
+  const targetSahlInvoice = input.targetSahlInvoice ? String(input.targetSahlInvoice).trim().slice(0, 64) : null;
+
+  if (!input.orderId || (actionType !== 'cancel_sale' && items.length === 0)) {
     return { queued: false, duplicate: false };
   }
 
@@ -543,15 +637,17 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
   const id = `sdo-${randomUUID().slice(0, 16)}`;
   const rows = await sql.query(
     `INSERT INTO sahl_desktop_orders (
-       id, order_id, order_number, source, customer_name, customer_phone, customer_address,
+       id, order_id, order_number, action_type, target_sahl_invoice, source, customer_name, customer_phone, customer_address,
        payment_method, total_amount, paid_amount, remaining_amount, items_json, notes, status
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,'pending')
-     ON CONFLICT (order_id) DO NOTHING
-     RETURNING id, order_id`,
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,'pending')
+     ON CONFLICT (order_id, action_type) DO NOTHING
+     RETURNING id, order_id, action_type`,
     [
       id,
       String(input.orderId),
       String(input.orderNumber || input.orderId),
+      actionType,
+      targetSahlInvoice,
       String(input.source || 'joe_store'),
       String(input.customerName || ''),
       String(input.customerPhone || ''),
@@ -564,8 +660,68 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
       String(input.notes || ''),
     ]
   );
-  if (rows.length > 0) return { queued: true, duplicate: false, id: rows[0].id };
-  return { queued: false, duplicate: true };
+  if (rows.length > 0) return { queued: true, duplicate: false, id: rows[0].id, actionType };
+  return { queued: false, duplicate: true, actionType };
+}
+
+/**
+ * Called whenever an order is cancelled on Joe Store (by customer, WhatsApp, admin, or delivery refusal):
+ * - If the sale never reached Sahl (pending / failed), marks it 'skipped' immediately.
+ * - If the sale was already synced to Sahl (or is currently claimed mid-flight), queues a 'cancel_sale' job
+ *   so the Sahl Desktop Agent deletes that invoice in Sahl and restores its inventory automatically.
+ */
+export async function enqueueCancelToSahlDesktop(sql, input) {
+  await ensureSahlDesktopTables(sql);
+  const rawOrderId = String(input?.orderId || '').trim();
+  const rawOrderNumber = String(input?.orderNumber || '').trim();
+  if (!rawOrderId && !rawOrderNumber) return { action: 'noop' };
+
+  const saleRows = await sql.query(
+    `SELECT * FROM sahl_desktop_orders
+     WHERE action_type = 'sale' AND (order_id = $1 OR order_number = $2)
+     ORDER BY created_at DESC LIMIT 1`,
+    [rawOrderId || rawOrderNumber, rawOrderNumber || rawOrderId]
+  );
+  if (!saleRows.length) return { action: 'not_queued_yet' };
+  const sale = saleRows[0];
+
+  if (sale.status === 'pending' || sale.status === 'failed') {
+    await sql.query(
+      `UPDATE sahl_desktop_orders
+       SET status='skipped', last_error=$2, updated_at=NOW()
+       WHERE id=$1 AND status IN ('pending', 'failed')`,
+      [sale.id, `تم إلغاء الطلب على الموقع قبل تسجيله في سهل (${String(input?.reason || 'إلغاء')})`.slice(0, 400)]
+    );
+    return { action: 'skipped_unsynced', orderId: sale.order_id };
+  }
+
+  if (sale.status === 'skipped') {
+    return { action: 'already_skipped', orderId: sale.order_id };
+  }
+
+  // Sale is 'synced' (has sahl_invoice_number) or 'claimed' (in progress right now) -> queue cancel_sale
+  const targetInv = sale.sahl_invoice_number ? String(sale.sahl_invoice_number).trim() : null;
+  const items = Array.isArray(input?.items) && input.items.length
+    ? input.items
+    : (Array.isArray(sale.items_json) ? sale.items_json : []);
+
+  const queued = await enqueueOrderToSahlDesktop(sql, {
+    orderId: sale.order_id,
+    orderNumber: sale.order_number,
+    actionType: 'cancel_sale',
+    targetSahlInvoice: targetInv,
+    source: input?.source || 'joe_store_cancel',
+    customerName: input?.customerName || sale.customer_name || '',
+    customerPhone: input?.customerPhone || sale.customer_phone || '',
+    customerAddress: sale.customer_address || '',
+    paymentMethod: sale.payment_method || 'credit',
+    totalAmount: Number(sale.total_amount || 0),
+    paidAmount: Number(sale.paid_amount || 0),
+    remainingAmount: Number(sale.remaining_amount || 0),
+    notes: String(input?.reason || 'إلغاء الطلب من موقع Joe Store').slice(0, 400),
+    items,
+  });
+  return { action: queued.queued ? 'queued_cancel' : 'cancel_already_queued', targetSahlInvoice: targetInv, ...queued };
 }
 
 export async function reconcileSahlDesktopHour(sql, cfg, opts = {}) {
@@ -610,6 +766,27 @@ export async function reconcileSahlDesktopHour(sql, cfg, opts = {}) {
       items: rawItems,
     });
     if (enq.queued) queuedMissing++;
+  }
+
+  // Also ensure any cancelled orders from this window that were already synced to Sahl have a cancel_sale job!
+  const cancelledRows = await sql.query(
+    `SELECT id, order_number, customer_name, customer_phone, items, cancellation_reason
+     FROM orders
+     WHERE status = 'cancelled' AND updated_at >= $1
+     LIMIT 100`,
+    [windowStart.toISOString()]
+  ).catch(() => []);
+  for (const co of cancelledRows) {
+    const res = await enqueueCancelToSahlDesktop(sql, {
+      orderId: String(co.id),
+      orderNumber: String(co.order_number || co.id),
+      customerName: String(co.customer_name || ''),
+      customerPhone: String(co.customer_phone || ''),
+      items: Array.isArray(co.items) ? co.items : [],
+      reason: String(co.cancellation_reason || 'إلغاء مؤكد في المراجعة التلقائية'),
+      source: 'hourly_reconcile_cancel',
+    }).catch(() => ({ action: 'noop' }));
+    if (res?.action === 'queued_cancel') queuedMissing++;
   }
 
   const staleCutoff = new Date(windowEnd.getTime() - 5 * 60_000).toISOString();
@@ -679,6 +856,31 @@ export async function applySingleReverseEventToStore(sql, eventRow, revCfg) {
     return { applied: false, note: `لم يتم العثور على منتج مطابق في Joe Store (${key})` };
   }
   const prod = matches[0];
+  // Guard against race condition: if there is ANY pending/claimed sale/cancel/return/purchase
+  // job in sahl_desktop_orders for this SKU, defer overwriting stock until the agent finishes!
+  if (payload.stockQuantity != null && Number.isFinite(Number(payload.stockQuantity))) {
+    const skuCandidates = Array.from(new Set([prod.id, barcode, code, key].filter(Boolean)));
+    const pendingMatch = await sql.query(
+      `SELECT id, order_number, action_type FROM sahl_desktop_orders
+       WHERE status IN ('pending', 'claimed')
+         AND EXISTS (
+           SELECT 1 FROM jsonb_array_elements(items_json) it
+           WHERE (it->>'productId') = ANY($1::text[])
+              OR (it->>'barcode') = ANY($1::text[])
+              OR (it->>'code') = ANY($1::text[])
+         )
+       LIMIT 1`,
+      [skuCandidates]
+    ).catch(() => []);
+    if (Array.isArray(pendingMatch) && pendingMatch.length > 0) {
+      const note = `مؤجّل: يوجد ${pendingMatch[0].action_type} معلق للطلب ${pendingMatch[0].order_number} لم يُنفَّذ بعد في سهل`;
+      await sql.query(
+        `UPDATE sahl_desktop_events SET apply_note = $2 WHERE event_id = $1`,
+        [eventRow.event_id, note]
+      );
+      return { applied: false, deferred: true, note };
+    }
+  }
   const sets = ['updated_at = NOW()'];
   const params = [];
   const notes = [];

@@ -813,8 +813,12 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     return await callStore('runSahlReconcile', [opts || {}]);
   },
 
-  async retrySahlOrder(orderId: string): Promise<any> {
-    return await callStore('retrySahlOrder', [orderId]);
+  async retrySahlOrder(idOrOrderId: string, actionType?: string): Promise<any> {
+    return await callStore('retrySahlOrder', actionType ? [idOrOrderId, actionType] : [idOrOrderId]);
+  },
+
+  async cancelSahlOrder(payload: { orderId: string; orderNumber?: string; reason?: string }): Promise<any> {
+    return await callStore('cancelSahlOrder', [payload]);
   },
 
   async triggerSahlManualTask(kind: string, payload?: any): Promise<any> {

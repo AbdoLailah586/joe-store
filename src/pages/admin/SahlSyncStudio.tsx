@@ -47,6 +47,14 @@ const METHOD_LABELS: Record<string, string> = {
   cash: 'نقدي',
 };
 
+const ACTION_LABELS: Record<string, { label: string; cls: string }> = {
+  sale: { label: 'بيع', cls: 'bg-emerald-100 text-emerald-800' },
+  cancel_sale: { label: 'إلغاء فاتورة', cls: 'bg-rose-100 text-rose-800' },
+  sales_return: { label: 'مرتجع بيع', cls: 'bg-purple-100 text-purple-800' },
+  purchase: { label: 'شراء / توريد', cls: 'bg-blue-100 text-blue-800' },
+  stock_adjust: { label: 'تسوية مخزن', cls: 'bg-amber-100 text-amber-800' },
+};
+
 const ENTITY_LABELS: Record<string, string> = {
   item_stock: 'مخزون صنف',
   item_price: 'سعر صنف',
@@ -256,6 +264,20 @@ export const SahlSyncStudio: React.FC = () => {
           { barcode: 'prod-hunter-pd-25w', code: 'JS-0001', quantity: 1, unitPrice: 320 },
           { barcode: '56867', code: '56867', quantity: 1, unitPrice: 67 },
         ],
+      },
+      sales_return: {
+        orderId: `ADMIN-RET-${ts}`, orderNumber: `RET-${ts}`, actionType: 'sales_return', source: 'admin_test',
+        customerName: 'عميل أونلاين Joe Store', customerPhone: '', customerAddress: '',
+        paymentMethod: 'credit', totalAmount: 320, paidAmount: 0, remainingAmount: 320,
+        notes: 'اختبار مرتجع بيع إلى سهل',
+        items: [{ barcode: 'prod-hunter-pd-25w', code: 'JS-0001', quantity: 1, unitPrice: 320 }],
+      },
+      purchase_restock: {
+        orderId: `ADMIN-PUR-${ts}`, orderNumber: `PUR-${ts}`, actionType: 'purchase', source: 'admin_test',
+        customerName: '', customerPhone: '', customerAddress: '',
+        paymentMethod: 'cash', totalAmount: 900, paidAmount: 900, remainingAmount: 0,
+        notes: 'اختبار فاتورة شراء / توريد بضاعة',
+        items: [{ barcode: 'prod-hunter-pd-25w', code: 'JS-0001', quantity: 5, unitPrice: 180 }],
       },
     };
     try {
@@ -625,6 +647,8 @@ export const SahlSyncStudio: React.FC = () => {
               <button onClick={() => void sendScenario('instapay_full')} className="px-3.5 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold">⚡ إنستا باي</button>
               <button onClick={() => void sendScenario('vodafone_full')} className="px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs font-bold">📱 فودافون كاش</button>
               <button onClick={() => void sendScenario('multi_item')} className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">📦 أوردر متعدد الأصناف</button>
+              <button onClick={() => void sendScenario('sales_return')} className="px-3.5 py-2 rounded-xl bg-purple-700 text-white text-xs font-bold">↩️ مرتجع بيع</button>
+              <button onClick={() => void sendScenario('purchase_restock')} className="px-3.5 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold">🚚 توريد / شراء بضاعة</button>
             </div>
 
             <details className="pt-2">
@@ -650,6 +674,7 @@ export const SahlSyncStudio: React.FC = () => {
               <thead>
                 <tr className="border-b bg-slate-50 text-slate-600">
                   <th className="p-2.5 text-start">رقم الأوردر</th>
+                  <th className="p-2.5 text-start">نوع الحركة</th>
                   <th className="p-2.5 text-start">العميل</th>
                   <th className="p-2.5 text-start">الطريقة</th>
                   <th className="p-2.5 text-start">الإجمالي</th>
@@ -660,29 +685,50 @@ export const SahlSyncStudio: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {(data?.orders || []).map((o: any) => (
+                {(data?.orders || []).map((o: any) => {
+                  const actKey = String(o.action_type || 'sale');
+                  const actMeta = ACTION_LABELS[actKey] || { label: actKey, cls: 'bg-slate-100 text-slate-700' };
+                  return (
                   <tr key={o.id} className="border-b">
                     <td className="p-2.5 font-mono" dir="ltr">{o.order_number}</td>
+                    <td className="p-2.5">
+                      <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${actMeta.cls}`}>{actMeta.label}</span>
+                    </td>
                     <td className="p-2.5">{o.customer_name}<div className="text-[11px] text-slate-400" dir="ltr">{o.customer_phone}</div></td>
                     <td className="p-2.5">{o.payment_method}</td>
                     <td className="p-2.5">{Number(o.total_amount)}</td>
                     <td className="p-2.5">{Number(o.paid_amount)} / <span className="text-amber-700 font-bold">{Number(o.remaining_amount)}</span></td>
                     <td className="p-2.5">
-                      <span className={`px-2 py-0.5 rounded-full font-bold ${o.status === 'synced' ? 'bg-emerald-100 text-emerald-700' : o.status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>
+                      <span className={`px-2 py-0.5 rounded-full font-bold ${o.status === 'synced' ? 'bg-emerald-100 text-emerald-700' : o.status === 'failed' ? 'bg-red-100 text-red-700' : o.status === 'skipped' ? 'bg-slate-200 text-slate-600' : 'bg-amber-100 text-amber-800'}`}>
                         {o.status}
                       </span>
                       {o.last_error && <div className="text-[10px] text-red-600 mt-0.5">{o.last_error}</div>}
                     </td>
-                    <td className="p-2.5">{o.sahl_invoice_number ? `#${o.sahl_invoice_number}` : '—'}<div className="text-[10px] text-slate-500">{o.sahl_account_name || ''}</div></td>
-                    <td className="p-2.5">
+                    <td className="p-2.5">{(o.sahl_invoice_number || o.target_sahl_invoice) ? `#${o.sahl_invoice_number || o.target_sahl_invoice}` : '—'}<div className="text-[10px] text-slate-500">{o.sahl_account_name || ''}</div></td>
+                    <td className="p-2.5 flex flex-wrap gap-1">
                       {(o.status === 'failed' || o.status === 'claimed') && (
-                        <button onClick={() => void neonDb.retrySahlOrder(o.order_id).then(() => load(false))} className="px-2.5 py-1 rounded-lg border text-[11px] font-bold hover:bg-slate-50">
+                        <button onClick={() => void neonDb.retrySahlOrder(o.id, actKey).then(() => load(false))} className="px-2.5 py-1 rounded-lg border text-[11px] font-bold hover:bg-slate-50">
                           {ar ? 'إعادة' : 'Retry'}
+                        </button>
+                      )}
+                      {actKey === 'sale' && o.status === 'synced' && o.sahl_invoice_number && (
+                        <button
+                          onClick={() => {
+                            if (!confirm(ar ? `هل تريد إرسال أمر إلغاء/حذف فاتورة سهل رقم #${o.sahl_invoice_number} وإرجاع كمياتها للمخزون؟` : `Cancel Sahl invoice #${o.sahl_invoice_number}?`)) return;
+                            void neonDb.cancelSahlOrder({ orderId: o.order_id, orderNumber: o.order_number, reason: 'إلغاء يدوي من استوديو سهل' }).then((r) => {
+                              notify(r?.action === 'queued_cancel' ? `تم جدولة إلغاء فاتورة سهل #${o.sahl_invoice_number}.` : (r?.action || 'تم'), 'ok');
+                              void load(false);
+                            }).catch((e: any) => notify(e?.message || 'تعذر الإلغاء', 'err'));
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold hover:bg-rose-100"
+                        >
+                          {ar ? 'إلغاء في سهل' : 'Cancel in Sahl'}
                         </button>
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -767,6 +813,16 @@ export const SahlSyncStudio: React.FC = () => {
                 </label>
               ))}
             </div>
+            {!rev.auto_apply_stock_to_store && (
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" />
+                <span>
+                  {ar
+                    ? 'ملحوظة: خيار «تطبيق المخزون تلقائياً على المتجر» متوقف حالياً — لذا المبيعات والمرتجعات وإلغاء الفواتير من سهل بتتسجل في الجدول بالأسفل للمراجعة اليدوية فقط. فعّله واضغط حفظ لو عايز الكميات تتعدل تلقائياً في الموقع.'
+                    : 'Note: Auto-apply stock is OFF — changes from Sahl wait in the table below for manual approval.'}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="bg-white rounded-3xl border border-slate-200 p-5 overflow-x-auto">

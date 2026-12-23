@@ -64,6 +64,7 @@ import {
   ensureSahlDesktopTables,
   resolveSahlSyncSettings,
   enqueueOrderToSahlDesktop,
+  enqueueCancelToSahlDesktop,
   reconcileSahlDesktopHour,
   ingestSahlDesktopEvents,
   applySingleReverseEventToStore,
@@ -127,6 +128,7 @@ const policies: Record<string,string[]> = {
   enqueueSahlTestOrder:['sahl','settings'],
   runSahlReconcile:['sahl','settings'],
   retrySahlOrder:['sahl','settings'],
+  cancelSahlOrder:['sahl','orders','settings'],
   triggerSahlManualTask:['sahl','settings'],
   applySahlReverseEvent:['sahl','settings']
 };
@@ -702,7 +704,9 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
            WHERE status='pending' OR (status='claimed' AND attempts<5 AND claimed_at<$2)
            ORDER BY created_at ASC LIMIT $3
          )
-         RETURNING id, order_id AS "orderId", order_number AS "orderNumber", source,
+         RETURNING id, order_id AS "orderId", order_number AS "orderNumber",
+           COALESCE(action_type, 'sale') AS "actionType",
+           target_sahl_invoice AS "targetSahlInvoice", source,
            customer_name AS "customerName", customer_phone AS "customerPhone",
            customer_address AS "customerAddress", payment_method AS "paymentMethod",
            total_amount::float8 AS "totalAmount", paid_amount::float8 AS "paidAmount",
@@ -721,20 +725,52 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
 
     if (method === 'sahlAgentAck') {
       const ack = args[0] && typeof args[0] === 'object' ? args[0] : {};
+      const jobId = String(ack.jobId || '').trim();
       const orderId = String(ack.orderId || '').trim();
+      const actionType = ['sale', 'cancel_sale', 'sales_return', 'purchase', 'stock_adjust'].includes(String(ack.actionType || ''))
+        ? String(ack.actionType)
+        : 'sale';
       const status = ['synced', 'failed', 'skipped', 'pending'].includes(ack.status) ? ack.status : 'failed';
-      await sql.query(
-        `UPDATE sahl_desktop_orders
-         SET status=$2::text,
-             sahl_invoice_number=COALESCE($3::text, sahl_invoice_number),
-             sahl_account_name=COALESCE($4::text, sahl_account_name),
-             last_error=$5::text,
-             synced_at=CASE WHEN $2::text='synced' THEN NOW() ELSE synced_at END,
-             updated_at=NOW()
-         WHERE order_id=$1::text`,
-        [orderId, status, ack.sahlInvoiceNumber || null, ack.sahlAccountName || null, status === 'synced' ? '' : String(ack.error || '').slice(0, 800)]
-      );
-      return { ok: true, orderId, status };
+      if (jobId) {
+        await sql.query(
+          `UPDATE sahl_desktop_orders
+           SET status=$2::text,
+               sahl_invoice_number=COALESCE($3::text, sahl_invoice_number),
+               sahl_account_name=COALESCE($4::text, sahl_account_name),
+               last_error=$5::text,
+               synced_at=CASE WHEN $2::text='synced' THEN NOW() ELSE synced_at END,
+               updated_at=NOW()
+           WHERE id=$1::text`,
+          [jobId, status, ack.sahlInvoiceNumber || null, ack.sahlAccountName || null, status === 'synced' ? '' : String(ack.error || '').slice(0, 800)]
+        );
+      } else {
+        await sql.query(
+          `UPDATE sahl_desktop_orders
+           SET status=$2::text,
+               sahl_invoice_number=COALESCE($3::text, sahl_invoice_number),
+               sahl_account_name=COALESCE($4::text, sahl_account_name),
+               last_error=$5::text,
+               synced_at=CASE WHEN $2::text='synced' THEN NOW() ELSE synced_at END,
+               updated_at=NOW()
+           WHERE order_id=$1::text AND COALESCE(action_type, 'sale')=$6::text`,
+          [orderId, status, ack.sahlInvoiceNumber || null, ack.sahlAccountName || null, status === 'synced' ? '' : String(ack.error || '').slice(0, 800), actionType]
+        );
+      }
+      if (actionType === 'sale' && status === 'synced' && ack.sahlInvoiceNumber) {
+        await sql.query(
+          `UPDATE sahl_desktop_orders
+           SET target_sahl_invoice=$2::text, updated_at=NOW()
+           WHERE COALESCE(action_type, 'sale')='cancel_sale'
+             AND (target_sahl_invoice IS NULL OR target_sahl_invoice='')
+             AND (order_id=$1::text OR id IN (
+               SELECT c.id FROM sahl_desktop_orders c
+               JOIN sahl_desktop_orders s ON s.order_id = c.order_id AND COALESCE(s.action_type, 'sale') = 'sale'
+               WHERE s.id = $3::text
+             ))`,
+          [orderId, String(ack.sahlInvoiceNumber).trim().slice(0, 64), jobId]
+        ).catch(() => {});
+      }
+      return { ok: true, orderId, actionType, status };
     }
 
     if (method === 'sahlAgentPushEvents') {
@@ -821,12 +857,31 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
   }
   if (method === 'retrySahlOrder') {
     await ensureSahlDesktopTables(sql);
-    const orderId = String(args[0] || '').trim();
-    await sql.query(
-      `UPDATE sahl_desktop_orders SET status='pending', agent_id=NULL, claimed_at=NULL, last_error='', updated_at=NOW() WHERE order_id=$1`,
-      [orderId]
-    );
+    const idOrOrderId = String(args[0] || '').trim();
+    const actionType = args[1] ? String(args[1]).trim() : '';
+    if (actionType) {
+      await sql.query(
+        `UPDATE sahl_desktop_orders SET status='pending', agent_id=NULL, claimed_at=NULL, last_error='', updated_at=NOW()
+         WHERE id=$1 OR (order_id=$1 AND COALESCE(action_type, 'sale')=$2)`,
+        [idOrOrderId, actionType]
+      );
+    } else {
+      await sql.query(
+        `UPDATE sahl_desktop_orders SET status='pending', agent_id=NULL, claimed_at=NULL, last_error='', updated_at=NOW()
+         WHERE id=$1 OR (order_id=$1 AND COALESCE(action_type, 'sale')='sale')`,
+        [idOrOrderId]
+      );
+    }
     return { success: true };
+  }
+  if (method === 'cancelSahlOrder') {
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : { orderId: String(args[0] || '') };
+    return enqueueCancelToSahlDesktop(sql, {
+      orderId: String(input.orderId || '').trim(),
+      orderNumber: String(input.orderNumber || '').trim(),
+      reason: String(input.reason || 'إلغاء يدوي من استوديو سهل'),
+      source: 'sahl_studio_cancel',
+    });
   }
   if (method === 'triggerSahlManualTask') {
     await ensureSahlDesktopTables(sql);
@@ -1425,7 +1480,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       const rows=await sql`SELECT customer_email,status FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`;
       if(!rows[0]||rows[0].customer_email?.toLowerCase()!==user.email.toLowerCase()||!['pending','confirmed'].includes(rows[0].status)) throw forbidden();
     }
-    const ordLookup = await sql`SELECT id, order_number, items FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`.catch(() => []);
+    const ordLookup = await sql`SELECT id, order_number, customer_name, customer_phone, items FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`.catch(() => []);
     const ordRow = ordLookup?.[0];
     const ordRef = ordRow?.order_number || String(args[0] || '');
     const cancelledOk = await cancelStoredOrder(sql,args[0],String(args[1]||'').slice(0,1000),canAccessSection(user,'orders')?'admin':'customer_whatsapp');
@@ -1443,6 +1498,17 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           await erpSync({ event: 'order_cancelled', orderId: ordRow.id, orderNumber: ordRef, items: itemsList }).catch(() => {});
         }
       }
+      if (!deps) {
+        await enqueueCancelToSahlDesktop(sql, {
+          orderId: ordRow?.id || String(args[0] || ''),
+          orderNumber: ordRef,
+          customerName: String(ordRow?.customer_name || ''),
+          customerPhone: String(ordRow?.customer_phone || ''),
+          items: Array.isArray(ordRow?.items) ? ordRow.items : [],
+          reason: String(args[1] || 'إلغاء الطلب من الموقع'),
+          source: canAccessSection(user, 'orders') ? 'admin_cancel' : 'customer_cancel',
+        }).catch(() => {});
+      }
     }
     return cancelledOk;
   }
@@ -1451,7 +1517,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     if(changes.order_status&&!statuses.includes(changes.order_status)) throw fail(400,'حالة الطلب غير صالحة.');
     if(changes.payment_status&&!['unpaid','paid','verified'].includes(changes.payment_status)) throw fail(400,'حالة الدفع غير صالحة.');
     if(changes.order_status==='cancelled') {
-      const ordLookup = await sql`SELECT id, order_number, items FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`.catch(() => []);
+      const ordLookup = await sql`SELECT id, order_number, customer_name, customer_phone, items FROM orders WHERE id=${args[0]} OR order_number=${args[0]} LIMIT 1`.catch(() => []);
       const ordRow = ordLookup?.[0];
       const ordRef = ordRow?.order_number || String(args[0] || '');
       const cancelledOk = await cancelStoredOrder(sql,args[0],'إلغاء من لوحة الإدارة','admin');
@@ -1468,6 +1534,17 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           if (itemsList.length > 0) {
             await erpSync({ event: 'order_cancelled', orderId: ordRow.id, orderNumber: ordRef, items: itemsList }).catch(() => {});
           }
+        }
+        if (!deps) {
+          await enqueueCancelToSahlDesktop(sql, {
+            orderId: ordRow?.id || String(args[0] || ''),
+            orderNumber: ordRef,
+            customerName: String(ordRow?.customer_name || ''),
+            customerPhone: String(ordRow?.customer_phone || ''),
+            items: Array.isArray(ordRow?.items) ? ordRow.items : [],
+            reason: 'إلغاء من لوحة الإدارة',
+            source: 'admin_status_cancel',
+          }).catch(() => {});
         }
       }
       return cancelledOk;
