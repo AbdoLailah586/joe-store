@@ -64,11 +64,17 @@ import {
   ensureSahlDesktopTables,
   normalizeReverseSyncTiming,
   resolveSahlSyncSettings,
+  resolveBranches,
+  resolveBranchForAgent,
   enqueueOrderToSahlDesktop,
   enqueueCancelToSahlDesktop,
   reconcileSahlDesktopHour,
   ingestSahlDesktopEvents,
   applySingleReverseEventToStore,
+  saveSahlItemAlias,
+  resolveSahlCustomerAlias,
+  createSahlBranchTransfer,
+  confirmSahlBranchTransfer,
   getSahlSyncDashboardData,
   DEFAULT_SAHL_WORKFLOWS,
   SAHL_TOOL_CATALOG
@@ -130,6 +136,10 @@ const policies: Record<string,string[]> = {
   runSahlReconcile:['sahl','settings'],
   retrySahlOrder:['sahl','settings'],
   cancelSahlOrder:['sahl','orders','settings'],
+  saveSahlItemAlias:['sahl','products','settings'],
+  resolveSahlCustomerAlias:['sahl','customers','settings'],
+  createSahlBranchTransfer:['sahl','settings'],
+  confirmSahlBranchTransfer:['sahl','settings'],
   triggerSahlManualTask:['sahl','settings'],
   applySahlReverseEvent:['sahl','settings']
 };
@@ -684,17 +694,31 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     if (method === 'sahlAgentPoll') {
       const heartbeat = args[0] && typeof args[0] === 'object' ? args[0] : {};
       const limit = Math.max(1, Math.min(20, Number(args[1]) || 3));
+      const agentId = String(heartbeat.agent_id || 'sahl-laptop-1').trim().slice(0, 80);
+      const branchId = resolveBranchForAgent(cfg, { ...heartbeat, agent_id: agentId });
+      const nowIso = new Date().toISOString();
+      const prevMap = cfg.agent_heartbeats && typeof cfg.agent_heartbeats === 'object' ? cfg.agent_heartbeats : {};
+      const nextHeartbeats = {
+        ...prevMap,
+        [agentId]: { ...heartbeat, agent_id: agentId, branch_id: branchId, last_seen_at: nowIso },
+      };
       const nextCfg = {
         ...cfg,
-        agent_heartbeat: { ...heartbeat, last_seen_at: new Date().toISOString() },
+        agent_heartbeat: { ...heartbeat, agent_id: agentId, branch_id: branchId, last_seen_at: nowIso },
+        agent_heartbeats: nextHeartbeats,
       };
       if (store.updateStoreSettings) {
         await store.updateStoreSettings({ ...(rawSettings || {}), sahl_sync_settings: nextCfg }).catch(() => {});
       }
       const pendingCmds = await sql.query(
         `UPDATE sahl_desktop_commands SET status='claimed'
-         WHERE id IN (SELECT id FROM sahl_desktop_commands WHERE status='pending' ORDER BY created_at ASC LIMIT 3)
-         RETURNING id, kind, payload_json`
+         WHERE id IN (
+           SELECT id FROM sahl_desktop_commands
+           WHERE status='pending' AND COALESCE(branch_id, 'retail_main')=$1
+           ORDER BY created_at ASC LIMIT 3
+         )
+         RETURNING id, branch_id, kind, payload_json`,
+        [branchId]
       );
       const staleCutoff = new Date(Date.now() - 5 * 60_000).toISOString();
       const orders = await sql.query(
@@ -702,25 +726,28 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
          SET status='claimed', agent_id=$1, claimed_at=NOW(), attempts=attempts+1, updated_at=NOW()
          WHERE id IN (
            SELECT id FROM sahl_desktop_orders
-           WHERE status='pending' OR (status='claimed' AND attempts<5 AND claimed_at<$2)
+           WHERE COALESCE(branch_id, 'retail_main')=$4
+             AND (status='pending' OR (status='claimed' AND attempts<5 AND claimed_at<$2))
            ORDER BY created_at ASC LIMIT $3
          )
          RETURNING id, order_id AS "orderId", order_number AS "orderNumber",
            COALESCE(action_type, 'sale') AS "actionType",
+           COALESCE(branch_id, 'retail_main') AS "branchId",
            target_sahl_invoice AS "targetSahlInvoice", source,
            customer_name AS "customerName", customer_phone AS "customerPhone",
            customer_address AS "customerAddress", payment_method AS "paymentMethod",
            total_amount::float8 AS "totalAmount", paid_amount::float8 AS "paidAmount",
            remaining_amount::float8 AS "remainingAmount", items_json AS "items",
            notes, status, attempts`,
-        [String(heartbeat.agent_id || 'sahl-laptop').slice(0, 80), staleCutoff, limit]
+        [agentId, staleCutoff, limit, branchId]
       );
       const { agent_token: _strip, ...publicCfg } = nextCfg;
       return {
         ok: true,
+        branchId,
         config: publicCfg,
         orders,
-        commands: pendingCmds.map((c: any) => ({ id: c.id, kind: c.kind, ...(c.payload_json || {}) })),
+        commands: pendingCmds.map((c: any) => ({ id: c.id, branchId: c.branch_id, kind: c.kind, ...(c.payload_json || {}) })),
       };
     }
 
@@ -775,7 +802,9 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     }
 
     if (method === 'sahlAgentPushEvents') {
-      return ingestSahlDesktopEvents(sql, Array.isArray(args[0]) ? args[0] : [], cfg);
+      const meta = args[1] && typeof args[1] === 'object' ? args[1] : {};
+      const branchId = resolveBranchForAgent(cfg, meta);
+      return ingestSahlDesktopEvents(sql, Array.isArray(args[0]) ? args[0] : [], cfg, branchId);
     }
 
     if (method === 'sahlAgentReconcile') {
@@ -828,6 +857,13 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       agent_token: cfg.agent_token, // Never overwrite via general config save
       treasury_map: { ...cfg.treasury_map, ...(patch.treasury_map || {}) },
       reverse_sync: normalizeReverseSyncTiming({ ...cfg.reverse_sync, ...(patch.reverse_sync || {}) }),
+      stock_merge_mode: ['primary_only', 'sum_enabled', 'manual_review'].includes(String(patch.stock_merge_mode || cfg.stock_merge_mode || ''))
+        ? String(patch.stock_merge_mode || cfg.stock_merge_mode)
+        : cfg.stock_merge_mode,
+      internal_transfer_accounts: Array.isArray(patch.internal_transfer_accounts)
+        ? patch.internal_transfer_accounts.map((x: any) => String(x || '').trim()).filter(Boolean)
+        : cfg.internal_transfer_accounts,
+      branches: Array.isArray(patch.branches) ? resolveBranches(patch.branches) : cfg.branches,
       workflows: Array.isArray(patch.workflows) ? patch.workflows : cfg.workflows,
     };
     if (store.updateStoreSettings) {
@@ -884,15 +920,36 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       source: 'sahl_studio_cancel',
     });
   }
+  if (method === 'saveSahlItemAlias') {
+    const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
+    const cfg = resolveSahlSyncSettings(rawSettings);
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    return saveSahlItemAlias(sql, input, cfg);
+  }
+  if (method === 'resolveSahlCustomerAlias') {
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    return resolveSahlCustomerAlias(sql, input);
+  }
+  if (method === 'createSahlBranchTransfer') {
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    return createSahlBranchTransfer(sql, input);
+  }
+  if (method === 'confirmSahlBranchTransfer') {
+    const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
+    const cfg = resolveSahlSyncSettings(rawSettings);
+    const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    return confirmSahlBranchTransfer(sql, input, cfg);
+  }
   if (method === 'triggerSahlManualTask') {
     await ensureSahlDesktopTables(sql);
     const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
     const cmdId = `scmd-${randomBytes(8).toString('hex')}`;
+    const branchId = String(input.branchId || input.branch_id || 'retail_main').trim() || 'retail_main';
     await sql.query(
-      `INSERT INTO sahl_desktop_commands (id, kind, payload_json, status) VALUES ($1,$2,$3::jsonb,'pending')`,
-      [cmdId, String(input.kind || 'run_workflow'), JSON.stringify(input.payload || {})]
+      `INSERT INTO sahl_desktop_commands (id, branch_id, kind, payload_json, status) VALUES ($1,$2,$3,$4::jsonb,'pending')`,
+      [cmdId, branchId, String(input.kind || 'run_workflow'), JSON.stringify(input.payload || {})]
     );
-    return { success: true, id: cmdId };
+    return { success: true, id: cmdId, branchId };
   }
   if (method === 'applySahlReverseEvent') {
     await ensureSahlDesktopTables(sql);
@@ -901,7 +958,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const cfg = resolveSahlSyncSettings(rawSettings);
     const rows = await sql.query(`SELECT * FROM sahl_desktop_events WHERE event_id=$1 LIMIT 1`, [eventId]);
     if (!rows.length) throw fail(404, 'الحدث غير موجود.');
-    return applySingleReverseEventToStore(sql, rows[0], { ...cfg.reverse_sync, auto_apply_stock_to_store: true, auto_apply_price_to_store: true });
+    return applySingleReverseEventToStore(sql, rows[0], { ...cfg.reverse_sync, auto_apply_stock_to_store: true, auto_apply_price_to_store: true }, cfg);
   }
   if(method==='createImageUploadUrl') {
     const input = args[0] && typeof args[0] === 'object' ? args[0] : {};

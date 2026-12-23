@@ -67,11 +67,24 @@ export const SahlSyncStudio: React.FC = () => {
   const { language } = useLanguage();
   const ar = language === 'ar';
 
-  const [tab, setTab] = useState<'builder' | 'orders' | 'reverse' | 'audit' | 'settings'>('builder');
+  const [tab, setTab] = useState<'builder' | 'orders' | 'reverse' | 'branches' | 'audit' | 'settings'>('builder');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [aliasEdits, setAliasEdits] = useState<Record<string, { productId: string; manufacturerBarcode: string }>>({});
+  const [newTransfer, setNewTransfer] = useState({
+    fromBranchId: 'wholesale',
+    toBranchId: 'retail_main',
+    accountName: 'حساب الشيخ',
+    sourceInvoiceNo: '',
+    manufacturerBarcode: '',
+    productId: '',
+    itemName: '',
+    qty: 1,
+    unitAmount: 0,
+    queuePurchaseInDest: true,
+  });
 
   const [workflows, setWorkflows] = useState<any[]>([]);
   const [selectedWfId, setSelectedWfId] = useState<string>('');
@@ -189,6 +202,11 @@ export const SahlSyncStudio: React.FC = () => {
         max_lock_seconds: Number(cfgDraft.max_lock_seconds || 90),
         show_lock_banner: cfgDraft.show_lock_banner !== false,
         treasury_map: cfgDraft.treasury_map || {},
+        stock_merge_mode: cfgDraft.stock_merge_mode || 'primary_only',
+        internal_transfer_accounts: Array.isArray(cfgDraft.internal_transfer_accounts)
+          ? cfgDraft.internal_transfer_accounts
+          : String(cfgDraft.internal_transfer_accounts || 'حساب الشيخ,صاحب المحل').split(',').map((s: string) => s.trim()).filter(Boolean),
+        branches: Array.isArray(cfgDraft.branches) ? cfgDraft.branches : undefined,
         reverse_sync: (() => {
           const rs = cfgDraft.reverse_sync || {};
           const safeInterval = Math.max(15, Math.floor(Number(rs.interval_seconds) || 120));
@@ -437,6 +455,7 @@ export const SahlSyncStudio: React.FC = () => {
           { id: 'builder', icon: Workflow, label: ar ? 'محرر المهام والخطوات' : 'Workflow Builder' },
           { id: 'orders', icon: Layers, label: ar ? 'الطلبات ومختبر السيناريوهات' : 'Orders & Scenarios' },
           { id: 'reverse', icon: ArrowLeftRight, label: ar ? 'المزامنة العكسية (سهل → جو ستور)' : 'Reverse Sync' },
+          { id: 'branches', icon: Layers, label: ar ? 'الفروع والباركود والمطابقة' : 'Branches & Merge' },
           { id: 'audit', icon: Clock, label: ar ? 'المراجع التلقائي كل ساعة' : 'Hourly Supervisor' },
           { id: 'settings', icon: Shield, label: ar ? 'الحماية والخزائن والاتصال' : 'Guard & Settings' },
         ].map((item) => {
@@ -1061,6 +1080,392 @@ export const SahlSyncStudio: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* TAB: BRANCHES, BOX BARCODE, CUSTOMER DEDUP & TRANSFERS */}
+      {tab === 'branches' && cfgDraft && (() => {
+        const branchesList: any[] = Array.isArray(cfgDraft.branches) ? cfgDraft.branches : [];
+        const heartbeatsMap: Record<string, any> = (data?.config?.agent_heartbeats && typeof data.config.agent_heartbeats === 'object') ? data.config.agent_heartbeats : {};
+        const branchItems: any[] = Array.isArray(data?.branchItems) ? data.branchItems : [];
+        const customerAliases: any[] = Array.isArray(data?.customerAliases) ? data.customerAliases : [];
+        const transfers: any[] = Array.isArray(data?.transfers) ? data.transfers : [];
+        const summary = data?.unmatchedSummary || {};
+        const updateBranch = (idx: number, patch: Record<string, any>) => {
+          const next = branchesList.map((b, i) => (i === idx ? { ...b, ...patch } : b));
+          setCfgDraft({ ...cfgDraft, branches: next });
+        };
+        const branchOnline = (b: any) => {
+          const ids: string[] = Array.isArray(b.agent_ids) ? b.agent_ids : [];
+          const match = Object.values(heartbeatsMap).find((h: any) => h?.branch_id === b.id || ids.includes(h?.agent_id));
+          if (!match?.last_seen_at) return { online: false, agentId: ids[0] || '' };
+          return {
+            online: Date.now() - new Date(match.last_seen_at).getTime() < 25_000,
+            agentId: match.agent_id || '',
+            sahlState: match.sahl_state || '',
+          };
+        };
+        return (
+          <div className="space-y-4">
+            {/* Summary Badges */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3">
+                <div className="font-bold text-amber-800">{ar ? 'أصناف بدون ربط بالمتجر' : 'Unmatched SKUs'}</div>
+                <div className="text-2xl font-black text-amber-900 mt-1">{summary.unmatchedItems || 0}</div>
+              </div>
+              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3">
+                <div className="font-bold text-rose-800">{ar ? 'أصناف ناقصة باركود علبة' : 'Missing Box Barcode'}</div>
+                <div className="text-2xl font-black text-rose-900 mt-1">{summary.missingBoxBarcode || 0}</div>
+              </div>
+              <div className="bg-purple-50 border border-purple-200 rounded-2xl p-3">
+                <div className="font-bold text-purple-800">{ar ? 'تعارضات عملاء للمراجعة' : 'Customer Conflicts'}</div>
+                <div className="text-2xl font-black text-purple-900 mt-1">{summary.customerConflicts || 0}</div>
+              </div>
+              <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3">
+                <div className="font-bold text-blue-800">{ar ? 'تحويلات في الطريق (حساب الشيخ)' : 'In-Transit Transfers'}</div>
+                <div className="text-2xl font-black text-blue-900 mt-1">{summary.inTransitTransfers || 0}</div>
+              </div>
+            </div>
+
+            {/* Global Stock Merge Policy + Branch Cards */}
+            <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-black text-base">{ar ? 'إعدادات الفرعين وقواعد الدمج (Merge Policy)' : 'Branches & Merge Policy'}</h3>
+                  <p className="text-slate-500 mt-0.5">
+                    {ar
+                      ? 'كل فرع له قاعدة بيانات سهل مستقلة وجهاز أيجنت مستقل (`branch_id`). أسعار فرع الجملة لا تكتب أبداً فوق أسعار الموقع إلا لو فعّلتها يدوياً.'
+                      : 'Each branch runs its own Sahl DB and agent instance.'}
+                  </p>
+                </div>
+                <button onClick={handleSaveConfig} disabled={busy} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold">
+                  {ar ? 'حفظ إعدادات الفروع' : 'Save Branches'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">{ar ? 'طريقة دمج المخزون مع موقع Joe Store' : 'Stock Merge Mode'}</label>
+                  <select
+                    value={cfgDraft.stock_merge_mode || 'primary_only'}
+                    onChange={(e) => setCfgDraft({ ...cfgDraft, stock_merge_mode: e.target.value })}
+                    className="w-full border rounded-xl px-3 py-2 bg-slate-50"
+                  >
+                    <option value="primary_only">{ar ? 'الفرع الأساسي فقط (موصى به للبداية — بدون تداخل مع الجملة)' : 'Primary Branch Only'}</option>
+                    <option value="sum_enabled">{ar ? 'جمع مخزون الفروع المفعّلة + البضاعة في الطريق (حساب الشيخ)' : 'Sum Enabled Branches + In-Transit'}</option>
+                    <option value="manual_review">{ar ? 'مراجعة يدوية فقط (بدون تحديث مخزون تلقائي)' : 'Manual Review Only'}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">{ar ? 'أسماء حسابات التحويل الداخلي (مفصولة بفاصلة)' : 'Internal Transfer Accounts'}</label>
+                  <input
+                    value={Array.isArray(cfgDraft.internal_transfer_accounts) ? cfgDraft.internal_transfer_accounts.join(', ') : (cfgDraft.internal_transfer_accounts || '')}
+                    onChange={(e) => setCfgDraft({ ...cfgDraft, internal_transfer_accounts: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                    placeholder="حساب الشيخ, صاحب المحل"
+                    className="w-full border rounded-xl px-3 py-2 bg-slate-50"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {branchesList.map((b, idx) => {
+                  const st = branchOnline(b);
+                  return (
+                    <div key={b.id || idx} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-black text-sm">{b.name}</div>
+                          <div className="font-mono text-[11px] text-slate-500">branch_id: {b.id}</div>
+                        </div>
+                        <span className={`px-2.5 py-1 rounded-full font-bold text-[11px] ${st.online ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+                          {st.online ? `${ar ? 'متصل' : 'Online'} (${st.agentId})` : (ar ? 'غير متصل' : 'Offline')}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="block font-bold mb-1">{ar ? 'الدور التشغيلي' : 'Role'}</label>
+                          <select
+                            value={b.role || 'inventory_only'}
+                            onChange={(e) => updateBranch(idx, { role: e.target.value })}
+                            className="w-full border rounded-xl px-2.5 py-1.5 bg-white"
+                          >
+                            <option value="primary_online">{ar ? 'الفرع الأساسي للأونلاين' : 'Primary Online'}</option>
+                            <option value="secondary_backup">{ar ? 'فرع احتياطي' : 'Secondary Backup'}</option>
+                            <option value="inventory_only">{ar ? 'مخزون وجملة فقط (بدون أوردرات أونلاين)' : 'Inventory Only'}</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-bold mb-1">{ar ? 'أجهزة الأيجنت المرتبطة (agent_id)' : 'Agent IDs'}</label>
+                          <input
+                            dir="ltr"
+                            value={Array.isArray(b.agent_ids) ? b.agent_ids.join(', ') : ''}
+                            onChange={(e) => updateBranch(idx, { agent_ids: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                            placeholder="wholesale_pc_1"
+                            className="w-full border rounded-xl px-2.5 py-1.5 bg-white font-mono"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        {[
+                          ['allow_online_orders', ar ? 'يستقبل أوردرات الموقع' : 'Online Orders'],
+                          ['merge_stock_to_store', ar ? 'يدمج المخزون للموقع' : 'Merge Stock'],
+                          ['merge_price_to_store', ar ? 'يدمج السعر للموقع' : 'Merge Price'],
+                          ['merge_customers', ar ? 'فحص تكرار العملاء' : 'Dedup Customers'],
+                        ].map(([k, lbl]) => (
+                          <label key={k} className="flex items-center gap-1.5 bg-white border rounded-xl px-2.5 py-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(b[k])}
+                              onChange={(e) => updateBranch(idx, { [k]: e.target.checked })}
+                            />
+                            <span className="font-bold text-[11px]">{lbl}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Inter-Branch Transfers ("حساب الشيخ") */}
+            <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 text-xs">
+              <h3 className="font-black text-base">{ar ? 'سجل التحويلات بين الفروع (حساب الشيخ / صاحب المحل)' : 'Inter-Branch Transfers'}</h3>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 bg-slate-50 border rounded-2xl p-3">
+                <input
+                  value={newTransfer.accountName}
+                  onChange={(e) => setNewTransfer({ ...newTransfer, accountName: e.target.value })}
+                  placeholder={ar ? 'اسم الحساب' : 'Account'}
+                  className="border rounded-xl px-2.5 py-1.5 bg-white"
+                />
+                <input
+                  value={newTransfer.sourceInvoiceNo}
+                  onChange={(e) => setNewTransfer({ ...newTransfer, sourceInvoiceNo: e.target.value })}
+                  placeholder={ar ? 'رقم فاتورة الجملة' : 'Source Inv #'}
+                  className="border rounded-xl px-2.5 py-1.5 bg-white"
+                />
+                <input
+                  dir="ltr"
+                  value={newTransfer.manufacturerBarcode}
+                  onChange={(e) => setNewTransfer({ ...newTransfer, manufacturerBarcode: e.target.value })}
+                  placeholder={ar ? 'باركود العلبة (EAN)' : 'Box Barcode'}
+                  className="border rounded-xl px-2.5 py-1.5 bg-white font-mono"
+                />
+                <input
+                  value={newTransfer.itemName}
+                  onChange={(e) => setNewTransfer({ ...newTransfer, itemName: e.target.value })}
+                  placeholder={ar ? 'اسم الصنف' : 'Item Name'}
+                  className="border rounded-xl px-2.5 py-1.5 bg-white"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  value={newTransfer.qty}
+                  onChange={(e) => setNewTransfer({ ...newTransfer, qty: Number(e.target.value) })}
+                  placeholder={ar ? 'الكمية' : 'Qty'}
+                  className="border rounded-xl px-2.5 py-1.5 bg-white"
+                />
+                <button
+                  onClick={async () => {
+                    try {
+                      await neonDb.createSahlBranchTransfer(newTransfer);
+                      notify(ar ? 'تم تسجيل التحويل بين الفروع.' : 'Transfer logged.');
+                      await load(false);
+                    } catch (e: any) {
+                      notify(e?.message || 'تعذر تسجيل التحويل', 'err');
+                    }
+                  }}
+                  className="rounded-xl bg-blue-600 text-white font-bold px-3 py-1.5"
+                >
+                  {ar ? 'تسجيل تحويل' : 'Log Transfer'}
+                </button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-right">
+                  <thead>
+                    <tr className="border-b text-slate-500">
+                      <th className="py-2">{ar ? 'من ← إلى' : 'Route'}</th>
+                      <th>{ar ? 'الحساب' : 'Account'}</th>
+                      <th>{ar ? 'الصنف / الباركود' : 'Item'}</th>
+                      <th>{ar ? 'الكمية' : 'Qty'}</th>
+                      <th>{ar ? 'الحالة' : 'Status'}</th>
+                      <th>{ar ? 'إجراء' : 'Action'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {transfers.map((tr) => (
+                      <tr key={tr.id} className="border-b last:border-0">
+                        <td className="py-2 font-mono text-[11px]">{tr.from_branch_id} → {tr.to_branch_id}</td>
+                        <td className="font-bold">{tr.account_name}</td>
+                        <td>{tr.item_name || tr.manufacturer_barcode || '-'}</td>
+                        <td>{tr.qty}</td>
+                        <td>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${tr.status === 'received' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}`}>
+                            {tr.status === 'received' ? (ar ? 'مستلَم' : 'Received') : (ar ? 'في الطريق' : 'In Transit')}
+                          </span>
+                        </td>
+                        <td>
+                          {tr.status === 'in_transit' && (
+                            <button
+                              onClick={async () => {
+                                await neonDb.confirmSahlBranchTransfer({ id: tr.id });
+                                notify(ar ? 'تم تأكيد استلام التحويل.' : 'Transfer confirmed.');
+                                await load(false);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold"
+                            >
+                              {ar ? 'تأكيد الاستلام' : 'Confirm'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {!transfers.length && (
+                      <tr><td colSpan={6} className="py-4 text-center text-slate-400">{ar ? 'لا توجد تحويلات داخلية مرصودة بعد.' : 'No transfers yet.'}</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Box Barcode / SKU Alias Reconciliation */}
+            <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 text-xs">
+              <h3 className="font-black text-base">{ar ? 'مطابقة الأصناف بالباركود الأصلي على العلبة (EAN/UPC)' : 'Box Barcode & SKU Mapping'}</h3>
+              <div className="overflow-x-auto max-h-80">
+                <table className="w-full text-right">
+                  <thead>
+                    <tr className="border-b text-slate-500">
+                      <th className="py-2">{ar ? 'الفرع' : 'Branch'}</th>
+                      <th>{ar ? 'اسم الصنف / المفتاح' : 'Item'}</th>
+                      <th>{ar ? 'كمية الفرع' : 'Branch Qty'}</th>
+                      <th>{ar ? 'باركود العلبة (EAN)' : 'Box Barcode'}</th>
+                      <th>{ar ? 'معرّف Joe Store' : 'Store Product ID'}</th>
+                      <th>{ar ? 'حفظ' : 'Save'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {branchItems.map((it) => {
+                      const rk = `${it.branch_id}:${it.item_key}`;
+                      const draft = aliasEdits[rk] || {
+                        productId: it.product_id || '',
+                        manufacturerBarcode: it.manufacturer_barcode || '',
+                      };
+                      return (
+                        <tr key={rk} className="border-b last:border-0">
+                          <td className="py-2 font-mono text-[11px]">{it.branch_id}</td>
+                          <td>
+                            <div className="font-bold">{it.item_name || it.item_key}</div>
+                            <div className="font-mono text-[10px] text-slate-400">{it.item_key}</div>
+                          </td>
+                          <td className="font-bold">{it.stock_qty}</td>
+                          <td>
+                            <input
+                              dir="ltr"
+                              value={draft.manufacturerBarcode}
+                              onChange={(e) => setAliasEdits({ ...aliasEdits, [rk]: { ...draft, manufacturerBarcode: e.target.value } })}
+                              placeholder="6941..."
+                              className="border rounded-lg px-2 py-1 w-32 font-mono text-[11px] bg-slate-50"
+                            />
+                          </td>
+                          <td>
+                            <input
+                              dir="ltr"
+                              value={draft.productId}
+                              onChange={(e) => setAliasEdits({ ...aliasEdits, [rk]: { ...draft, productId: e.target.value } })}
+                              placeholder="prod-..."
+                              className="border rounded-lg px-2 py-1 w-36 font-mono text-[11px] bg-slate-50"
+                            />
+                          </td>
+                          <td>
+                            <button
+                              onClick={async () => {
+                                await neonDb.saveSahlItemAlias({
+                                  branchId: it.branch_id,
+                                  branchItemKey: it.item_key,
+                                  productId: draft.productId,
+                                  manufacturerBarcode: draft.manufacturerBarcode,
+                                });
+                                notify(ar ? 'تم حفظ الربط.' : 'Alias saved.');
+                                await load(false);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold"
+                            >
+                              {ar ? 'ربط' : 'Link'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {!branchItems.length && (
+                      <tr><td colSpan={6} className="py-4 text-center text-slate-400">{ar ? 'ستظهر الأصناف هنا بمجرد سحب أول مزامنة عكسية من كل فرع.' : 'No branch items synced yet.'}</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Customer Deduplication Review */}
+            <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 text-xs">
+              <h3 className="font-black text-base">{ar ? 'مراجعة تكرار حسابات العملاء بين الفرعين' : 'Customer Deduplication Review'}</h3>
+              <div className="overflow-x-auto max-h-72">
+                <table className="w-full text-right">
+                  <thead>
+                    <tr className="border-b text-slate-500">
+                      <th className="py-2">{ar ? 'الفرع' : 'Branch'}</th>
+                      <th>{ar ? 'اسم الحساب' : 'Account Name'}</th>
+                      <th>{ar ? 'الموبايل الموحّد' : 'Phone'}</th>
+                      <th>{ar ? 'الحالة / السبب' : 'Status / Reason'}</th>
+                      <th>{ar ? 'قرار' : 'Decision'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {customerAliases.map((ca) => (
+                      <tr key={ca.id} className="border-b last:border-0">
+                        <td className="py-2 font-mono text-[11px]">{ca.branch_id}</td>
+                        <td className="font-bold">{ca.sahl_account_name}</td>
+                        <td className="font-mono">{ca.normalized_phone || '-'}</td>
+                        <td>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${ca.match_status === 'review_needed' ? 'bg-amber-100 text-amber-800' : ca.match_status === 'separate' ? 'bg-slate-200 text-slate-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                            {ca.match_status}
+                          </span>
+                          {ca.conflict_reason && <div className="text-[11px] text-slate-500 mt-0.5">{ca.conflict_reason}</div>}
+                        </td>
+                        <td className="space-x-1 space-x-reverse whitespace-nowrap">
+                          {ca.match_status === 'review_needed' && (
+                            <>
+                              <button
+                                onClick={async () => {
+                                  await neonDb.resolveSahlCustomerAlias({ id: ca.id, decision: 'merged', canonicalCustomerId: ca.canonical_customer_id });
+                                  notify(ar ? 'تم دمج الحسابين.' : 'Merged.');
+                                  await load(false);
+                                }}
+                                className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold"
+                              >
+                                {ar ? 'دمج' : 'Merge'}
+                              </button>
+                              <button
+                                onClick={async () => {
+                                  await neonDb.resolveSahlCustomerAlias({ id: ca.id, decision: 'separate' });
+                                  notify(ar ? 'تم الفصل كحسابين مختلفين.' : 'Separated.');
+                                  await load(false);
+                                }}
+                                className="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold"
+                              >
+                                {ar ? 'مختلفين' : 'Separate'}
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {!customerAliases.length && (
+                      <tr><td colSpan={5} className="py-4 text-center text-slate-400">{ar ? 'ستظهر الحسابات وتعارضات الأسماء/الأرقام هنا عند تفعيل مراقبة أرصدة العملاء.' : 'No customer aliases yet.'}</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* TOOL PICKER MODAL */}
       {toolModalOpen && (

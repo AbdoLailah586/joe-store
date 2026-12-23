@@ -821,8 +821,36 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     return await callStore('cancelSahlOrder', [payload]);
   },
 
-  async triggerSahlManualTask(kind: string, payload?: any): Promise<any> {
-    return await callStore('triggerSahlManualTask', [{ kind, payload: payload || {} }]);
+  async triggerSahlManualTask(kind: string, payload?: any, branchId?: string): Promise<any> {
+    return await callStore('triggerSahlManualTask', [{ kind, branchId: branchId || 'retail_main', payload: payload || {} }]);
+  },
+
+  async saveSahlItemAlias(payload: { branchId: string; branchItemKey: string; productId: string; manufacturerBarcode?: string; note?: string }): Promise<any> {
+    return await callStore('saveSahlItemAlias', [payload]);
+  },
+
+  async resolveSahlCustomerAlias(payload: { id: string; decision: 'merged' | 'separate'; canonicalCustomerId?: string }): Promise<any> {
+    return await callStore('resolveSahlCustomerAlias', [payload]);
+  },
+
+  async createSahlBranchTransfer(payload: {
+    fromBranchId: string;
+    toBranchId: string;
+    accountName: string;
+    sourceInvoiceNo?: string;
+    manufacturerBarcode?: string;
+    productId?: string;
+    itemName?: string;
+    qty: number;
+    unitAmount?: number;
+    note?: string;
+    queuePurchaseInDest?: boolean;
+  }): Promise<any> {
+    return await callStore('createSahlBranchTransfer', [payload]);
+  },
+
+  async confirmSahlBranchTransfer(payload: { id: string; destInvoiceNo?: string }): Promise<any> {
+    return await callStore('confirmSahlBranchTransfer', [payload]);
   },
 
   async applySahlReverseEvent(eventId: string): Promise<any> {

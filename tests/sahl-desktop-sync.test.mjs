@@ -2,8 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_SAHL_WORKFLOWS,
+  DEFAULT_SAHL_BRANCHES,
   computeLinkedEchoWindow,
   normalizeReverseSyncTiming,
+  normalizeEgyptianPhone,
+  normalizeArabicName,
+  isRealManufacturerBarcode,
+  isInternalTransferAccount,
+  resolveBranchForAgent,
+  matchCustomerIdentity,
+  recomputeProductStockFromBranches,
+  ingestSahlDesktopEvents,
   mergeMissingDefaultWorkflows,
   resolveSahlSyncSettings,
   enqueueCancelToSahlDesktop,
@@ -153,4 +162,95 @@ test('normalizeReverseSyncTiming and resolveSahlSyncSettings enforce echo window
   const preservedLarger = normalizeReverseSyncTiming({ interval_seconds: 120, echo_window_seconds: 300 });
   assert.equal(preservedLarger.interval_seconds, 120);
   assert.equal(preservedLarger.echo_window_seconds, 300);
+});
+
+test('multi-branch helpers normalize Arabic names, Egyptian phones, real box barcodes, and internal accounts', () => {
+  assert.equal(normalizeEgyptianPhone('+20 100-300-3711'), '01003003711');
+  assert.equal(normalizeEgyptianPhone('00201554826209'), '01554826209');
+  assert.equal(normalizeEgyptianPhone('1099930530'), '01099930530');
+
+  assert.equal(normalizeArabicName('أحمد مصطفى'), normalizeArabicName('احمد مصطفي'));
+  assert.equal(normalizeArabicName('مؤسسة المدينة'), normalizeArabicName('موسسه المدينه'));
+
+  assert.equal(isRealManufacturerBarcode('6941812701234'), true);
+  assert.equal(isRealManufacturerBarcode('prod-hunter-pd-25w'), false);
+  assert.equal(isRealManufacturerBarcode('sku-998877'), false);
+
+  assert.equal(isInternalTransferAccount('حساب الشيخ', DEFAULT_SAHL_BRANCHES[1]), true);
+  assert.equal(isInternalTransferAccount('صاحب المحل - الجملة', DEFAULT_SAHL_BRANCHES[0]), true);
+  assert.equal(isInternalTransferAccount('عميل أونلاين Joe Store', DEFAULT_SAHL_BRANCHES[0]), false);
+
+  const cfg = resolveSahlSyncSettings({});
+  assert.equal(resolveBranchForAgent(cfg, { agent_id: 'Abdo_lap_1' }), 'retail_main');
+  assert.equal(resolveBranchForAgent(cfg, { agent_id: 'wholesale_pc', branch_id: 'wholesale' }), 'wholesale');
+});
+
+test('matchCustomerIdentity flags fuzzy Arabic name typos and phone mismatches without unsafe auto-merge', () => {
+  const existing = [{
+    canonical_customer_id: 'cust-1',
+    branch_id: 'retail_main',
+    sahl_account_key: '10',
+    sahl_account_name: 'أحمد محمود علي',
+    normalized_name: normalizeArabicName('أحمد محمود علي'),
+    normalized_phone: '01001112222',
+    match_status: 'auto_matched',
+  }];
+
+  const exact = matchCustomerIdentity({ branch_id: 'wholesale', account_key: '77', name: 'احمد محمود علي', phone: '+201001112222' }, existing);
+  assert.equal(exact.canonical_customer_id, 'cust-1');
+  assert.equal(exact.match_status, 'auto_matched');
+
+  const diffNameSamePhone = matchCustomerIdentity({ branch_id: 'wholesale', account_key: '78', name: 'محمد حسن', phone: '01001112222' }, existing);
+  assert.equal(diffNameSamePhone.match_status, 'review_needed');
+
+  const typoDiffPhone = matchCustomerIdentity({ branch_id: 'wholesale', account_key: '79', name: 'احمد محممود علي', phone: '01223334444' }, existing);
+  assert.equal(typoDiffPhone.match_status, 'review_needed');
+});
+
+test('recomputeProductStockFromBranches includes in-transit stock in sum_enabled mode and isolates wholesale prices', async () => {
+  const cfgSum = resolveSahlSyncSettings({
+    sahl_sync_settings: {
+      stock_merge_mode: 'sum_enabled',
+      branches: [
+        { ...DEFAULT_SAHL_BRANCHES[0], merge_stock_to_store: true },
+        { ...DEFAULT_SAHL_BRANCHES[1], merge_stock_to_store: true, merge_price_to_store: false },
+      ],
+      reverse_sync: { auto_apply_stock_to_store: true, auto_apply_price_to_store: true, safety_buffer: 0, hide_when_zero: true },
+    },
+  });
+
+  const sql = createMockSql((text) => {
+    if (text.includes('FROM sahl_branch_items')) {
+      return [
+        { branch_id: 'retail_main', stock_qty: 5 },
+        { branch_id: 'wholesale', stock_qty: 10 },
+      ];
+    }
+    if (text.includes('FROM sahl_branch_transfers')) {
+      return [{ q: 10 }]; // sold by wholesale to حساب الشيخ, not booked in retail yet
+    }
+    return [];
+  });
+
+  const out = await recomputeProductStockFromBranches(sql, 'prod-x', cfgSum);
+  assert.equal(out.applied, true);
+  assert.equal(out.nextQty, 25); // 5 + 10 + 10 in-transit!
+
+  // Test ingest tags حساب الشيخ invoice as internal_transfer and blocks wholesale price overwrite
+  const evSql = createMockSql((text, params) => {
+    if (text.includes('INSERT INTO sahl_desktop_events')) {
+      return [{ event_id: params[0], branch_id: params[1], entity_type: params[2], entity_key: params[3], event_kind: params[4], origin: params[5], payload_json: JSON.parse(params[6]) }];
+    }
+    return [];
+  });
+  const ing = await ingestSahlDesktopEvents(evSql, [
+    { eventId: 'ev-trf', entityType: 'sales_invoice', entityKey: '99', eventKind: 'created', payload: { invoiceNumber: '99', accountName: 'حساب الشيخ', qty: 10, total: 1000 } },
+    { eventId: 'ev-wp', entityType: 'item_price', entityKey: '6941812701234', eventKind: 'updated', payload: { barcode: '6941812701234', price: 99 } },
+  ], cfgSum, 'wholesale');
+
+  assert.equal(ing.transfersDetected, 1);
+  assert.equal(ing.applied, 0);
+  const trfInsert = evSql.calls.find((c) => c.text.includes('INSERT INTO sahl_branch_transfers'));
+  assert.ok(trfInsert);
+  assert.ok(!evSql.calls.some((c) => c.text.includes('UPDATE products')));
 });
