@@ -1138,6 +1138,34 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           incoming[cfgKey] = current[cfgKey];
         }
       }
+      if (incoming.deposit_settings !== undefined) {
+        const canEditDeposit = isFullAdmin(user) || hasAny(user, ['settings', 'overview']);
+        if (!canEditDeposit) {
+          if (current.deposit_settings !== undefined) incoming.deposit_settings = current.deposit_settings;
+          else delete incoming.deposit_settings;
+        } else if (incoming.deposit_settings && typeof incoming.deposit_settings === 'object') {
+          const prevDeposit = current.deposit_settings && typeof current.deposit_settings === 'object' ? current.deposit_settings : {};
+          const nextAllowCod =
+            incoming.deposit_settings.allow_cod !== undefined
+              ? incoming.deposit_settings.allow_cod === true
+              : prevDeposit.allow_cod === true;
+          incoming.deposit_settings = {
+            ...prevDeposit,
+            ...incoming.deposit_settings,
+            allow_cod: nextAllowCod
+          };
+          if (!deps && user && (prevDeposit.allow_cod === true) !== nextAllowCod) {
+            await logAudit({
+              actorId: user.id,
+              actorName: user.name,
+              action: nextAllowCod ? 'TEST_NO_PAYMENT_MODE_ENABLED' : 'TEST_NO_PAYMENT_MODE_DISABLED',
+              entity: 'settings',
+              entityId: 'deposit_settings.allow_cod',
+              after: { allow_cod: nextAllowCod }
+            }).catch(() => {});
+          }
+        }
+      }
       if (incoming.points_settings && typeof incoming.points_settings === 'object') {
         incoming.points_settings = resolvePointsSettings(incoming);
       }

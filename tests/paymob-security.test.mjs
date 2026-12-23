@@ -485,6 +485,108 @@ test('PaymentGatewaySettingsCard & server savePaymentGatewayConfig agree on fiel
   assert.doesNotMatch(checkoutSrc, /receiptImage/);
   assert.match(checkoutSrc, /submittingRef\.current/);
   assert.match(checkoutSrc, /joe_checkout_attempt_map/);
+  assert.match(checkoutSrc, /checkout-payment-test-no-pay/);
+  assert.match(checkoutSrc, /settings\.deposit_settings\?\.allow_cod === true/);
+
+  const depositCardSrc = fs.readFileSync(new URL('../src/pages/admin/DepositSettingsCard.tsx', import.meta.url), 'utf8');
+  assert.match(depositCardSrc, /admin-test-no-payment-toggle/);
+  assert.doesNotMatch(depositCardSrc, /allow_cod:\s*false/);
+});
+
+test('Test no-payment mode (deposit_settings.allow_cod) is restricted to settings/overview/owner admins and strictly gates COD orders', async () => {
+  const mon = makeMon();
+  const whatsappCrm = compile('server/whatsappCrm.ts', { '../src/utils/deliveryAddress.js': address, './monitoring.js': mon.mod });
+  const gw = compile('server/paymentGateway.ts', {
+    './whatsappCrm.js': whatsappCrm,
+    './monitoring.js': mon.mod,
+    './metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) }
+  });
+  const { execute } = compile('api/store.ts', {
+    '../server/store.js': { neonDb: {}, mapRowToOrder: r => r, logAudit: async () => {} },
+    '../server/whatsappCrm.js': whatsappCrm,
+    '../server/paymentGateway.js': gw,
+    '../server/monitoring.js': mon.mod,
+    '../server/pricing.js': pricing,
+    '../server/rateLimit.js': { extractClientIp: () => '1.2.3.4', checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }), clearRateLimit: async () => {} },
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../lib/points.js': pointsLib,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': { saveOrder: async () => true, cancelOrder: async () => true },
+    '../lib/totp.js': totp,
+    '../lib/session.js': { database: () => ({}), currentUser: () => null, passwordMatches, passwordHash, pendingSecondFactor: async () => null, issueSession: async () => {} }
+  });
+
+  let savedSettings = { deposit_settings: { mode: 'fixed', fixed_amount: 50, allow_cod: false } };
+  const storeMock = {
+    getStoreSettings: async () => savedSettings,
+    updateStoreSettings: async (next) => { savedSettings = next; return { success: true }; }
+  };
+  const sqlMock = Object.assign(async () => [], { query: async () => [] });
+
+  // Low-privilege 'products' staff (role='customer' with scoped permissions) CANNOT enable allow_cod
+  await execute(
+    { headers: {} },
+    { setHeader() {} },
+    { method: 'updateStoreSettings', args: [{ deposit_settings: { allow_cod: true } }] },
+    { user: { id: 'staff-p', email: 'p@example.com', role: 'customer', admin_permissions: ['products'] }, sql: sqlMock, store: storeMock }
+  );
+  assert.equal(savedSettings.deposit_settings.allow_cod, false);
+
+  // Scoped 'settings' admin CAN enable allow_cod and preserve existing deposit fields
+  await execute(
+    { headers: {} },
+    { setHeader() {} },
+    { method: 'updateStoreSettings', args: [{ deposit_settings: { allow_cod: true } }] },
+    { user: { id: 'adm-s', email: 's@example.com', role: 'customer', admin_permissions: ['settings'] }, sql: sqlMock, store: storeMock }
+  );
+  assert.equal(savedSettings.deposit_settings.allow_cod, true);
+  assert.equal(savedSettings.deposit_settings.fixed_amount, 50);
+
+  // createOrder accepts COD when allow_cod is true
+  const testOrder = {
+    customer_name: 'اختبار',
+    customer_phone: '01012345678',
+    governorate: 'الدقهلية',
+    city: 'المنصورة',
+    address_details: 'شارع الجمهورية',
+    items: [{ product: { id: 'p1', price: 300 }, quantity: 1 }],
+    subtotal: 300,
+    shipping_fee: 35,
+    discount: 0,
+    total: 335,
+    payment_method: 'cod',
+    payment_scope: 'full',
+    deposit_amount: 0,
+    remaining_amount: 335
+  };
+  const okRes = await execute(
+    { headers: { host: 'www.joestore-eg.com' } },
+    { setHeader() {} },
+    { method: 'createOrder', args: [testOrder] },
+    { user: null, sql: sqlMock, store: storeMock }
+  );
+  assert.equal(okRes.success, true);
+
+  // Turning allow_cod back OFF immediately blocks COD again with 400
+  await execute(
+    { headers: {} },
+    { setHeader() {} },
+    { method: 'updateStoreSettings', args: [{ deposit_settings: { allow_cod: false } }] },
+    { user: { id: 'adm-s', email: 's@example.com', role: 'customer', admin_permissions: ['settings'] }, sql: sqlMock, store: storeMock }
+  );
+  assert.equal(savedSettings.deposit_settings.allow_cod, false);
+  await assert.rejects(
+    execute(
+      { headers: { host: 'www.joestore-eg.com' } },
+      { setHeader() {} },
+      { method: 'createOrder', args: [testOrder] },
+      { user: null, sql: sqlMock, store: storeMock }
+    ),
+    err => err.status === 400
+  );
 });
 
 test('Deferred Paymob flow: createOrder skips saveOrder/WhatsApp/ERP, GET materializes fast without WhatsApp, and POST sends notifications once', async () => {

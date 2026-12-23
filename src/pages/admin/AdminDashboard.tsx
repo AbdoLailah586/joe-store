@@ -958,6 +958,47 @@ export const AdminDashboard: React.FC = () => {
 
   return (
     <AdminShell active={activeTab} allowed={allowedSections} onChange={setActiveTab} onVisit={() => navigate('home')} name={user?.name} language={language}><div className="space-y-6 font-cairo min-w-0">
+      {settings.deposit_settings?.allow_cod === true && (
+        <div
+          role="alert"
+          data-testid="admin-test-no-payment-banner"
+          className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <strong className="font-black block">
+                {language === 'ar'
+                  ? 'تنبيه: وضع الاختبار بدون دفع مفعّل حالياً!'
+                  : 'Warning: Test No-Payment Checkout Mode Is Enabled!'}
+              </strong>
+              <span className="text-[11px] text-amber-900">
+                {language === 'ar'
+                  ? 'يمكن لأي زائر حالياً إتمام الطلب بدون دفع أي مبلغ. أغلقه فور انتهاء الاختبار وقبل استقبال عملاء فعليين.'
+                  : 'Visitors can currently complete orders without paying. Disable this before accepting real customers.'}
+              </span>
+            </div>
+          </div>
+          {(canAccessSection('settings') || canAccessSection('overview')) && (
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void updateSettings({ deposit_settings: { ...(settings.deposit_settings || {}), allow_cod: false } })}
+                className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black cursor-pointer"
+              >
+                {language === 'ar' ? 'إيقاف الآن' : 'Disable Now'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                className="px-3.5 py-2 rounded-xl bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-100 cursor-pointer"
+              >
+                {language === 'ar' ? 'الإعدادات' : 'Settings'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       <Suspense fallback={<p role="status" className="p-8 text-slate-600">جارٍ فتح الأداة…</p>}>
         {activeTab === 'screens' && <ScreenFinder />}
         {activeTab === 'covers' && <CoverFinder />}

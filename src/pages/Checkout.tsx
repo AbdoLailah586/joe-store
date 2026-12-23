@@ -107,10 +107,17 @@ export const Checkout: React.FC = () => {
   const [locationSuccess, setLocationSuccess] = useState('');
   const [locationError, setLocationError] = useState('');
 
-  // Payment States (Deposit vs Full Payment + Paymob Card / E-Wallet only)
+  // Payment States (Deposit vs Full Payment + Paymob Card / E-Wallet, plus optional Admin Test Mode)
+  const allowNoPaymentTest = settings.deposit_settings?.allow_cod === true;
   const [paymentScope, setPaymentScope] = useState<PaymentScope>('deposit');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() =>
-    gateway?.methods?.card ? 'credit_card' : gateway?.methods?.wallet ? 'vodafone_cash' : 'credit_card'
+    gateway?.methods?.card
+      ? 'credit_card'
+      : gateway?.methods?.wallet
+        ? 'vodafone_cash'
+        : settings.deposit_settings?.allow_cod === true
+          ? 'cod'
+          : 'credit_card'
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -118,8 +125,19 @@ export const Checkout: React.FC = () => {
   const submittingRef = useRef(false);
 
   const hasAnyGatewayMethod = Boolean(gateway?.methods?.card || gateway?.methods?.wallet);
+  const isNoPaymentTestSelected = allowNoPaymentTest && paymentMethod === 'cod';
+  const canSubmitPayment = hasAnyGatewayMethod || allowNoPaymentTest;
 
   useEffect(() => {
+    if (allowNoPaymentTest && paymentMethod === 'cod') return;
+    if (!allowNoPaymentTest && paymentMethod === 'cod') {
+      setPaymentMethod(gateway?.methods?.card ? 'credit_card' : gateway?.methods?.wallet ? 'vodafone_cash' : 'credit_card');
+      return;
+    }
+    if (!hasAnyGatewayMethod && allowNoPaymentTest) {
+      setPaymentMethod('cod');
+      return;
+    }
     if (paymentMethod === 'credit_card' && !gateway?.methods?.card && gateway?.methods?.wallet) {
       setPaymentMethod('vodafone_cash');
     } else if (paymentMethod === 'vodafone_cash' && !gateway?.methods?.wallet && gateway?.methods?.card) {
@@ -127,7 +145,7 @@ export const Checkout: React.FC = () => {
     } else if (paymentMethod !== 'credit_card' && paymentMethod !== 'vodafone_cash') {
       setPaymentMethod(gateway?.methods?.card ? 'credit_card' : gateway?.methods?.wallet ? 'vodafone_cash' : 'credit_card');
     }
-  }, [gateway?.methods?.card, gateway?.methods?.wallet, paymentMethod]);
+  }, [gateway?.methods?.card, gateway?.methods?.wallet, paymentMethod, allowNoPaymentTest, hasAnyGatewayMethod]);
 
   const cartSignature = useMemo(
     () =>
@@ -299,8 +317,8 @@ export const Checkout: React.FC = () => {
   const hasDepositSplit = computedDepositAmount > 0 && computedDepositAmount < grandTotal;
   const effectivePaymentScope: PaymentScope =
     paymentScope === 'deposit' && hasDepositSplit ? 'deposit' : 'full';
-  const amountDueNow = effectivePaymentScope === 'deposit' ? computedDepositAmount : grandTotal;
-  const remainingDueOnDelivery = Math.max(0, grandTotal - amountDueNow);
+  const amountDueNow = isNoPaymentTestSelected ? 0 : (effectivePaymentScope === 'deposit' ? computedDepositAmount : grandTotal);
+  const remainingDueOnDelivery = isNoPaymentTestSelected ? grandTotal : Math.max(0, grandTotal - amountDueNow);
 
   // Coupon Handlers
   const handleApplyCoupon = (e?: React.FormEvent) => {
@@ -515,21 +533,23 @@ export const Checkout: React.FC = () => {
     if (!isGoogleMapsUrl(googleMapsUrl)) {
       setErrorMsg(language === 'ar' ? 'يرجى إدخال رابط صحيح من Google Maps.' : 'Please enter a valid Google Maps link.'); return;
     }
-    if (!hasAnyGatewayMethod) {
-      setErrorMsg(language === 'ar' ? 'بوابة الدفع الإلكتروني Paymob غير جاهزة حالياً. يرجى المحاولة لاحقاً.' : 'Paymob online payment gateway is currently unavailable. Please try again later.');
-      return;
-    }
-    if (paymentMethod === 'credit_card' && !gateway?.methods?.card) {
-      setErrorMsg(language === 'ar' ? 'الدفع بالبطاقة البنكية أونلاين غير مفعل حالياً.' : 'Online card payment is currently unavailable.');
-      return;
-    }
-    if (paymentMethod === 'vodafone_cash' && !gateway?.methods?.wallet) {
-      setErrorMsg(language === 'ar' ? 'الدفع بالمحفظة الإلكترونية عبر Paymob غير مفعل حالياً.' : 'Online wallet payment via Paymob is currently unavailable.');
-      return;
-    }
-    if (paymentMethod !== 'credit_card' && paymentMethod !== 'vodafone_cash') {
-      setErrorMsg(language === 'ar' ? 'الدفع متاح فقط عبر البطاقة البنكية أو المحفظة الإلكترونية من خلال Paymob.' : 'Payment is available via Card or E-Wallet through Paymob only.');
-      return;
+    if (!isNoPaymentTestSelected) {
+      if (!hasAnyGatewayMethod) {
+        setErrorMsg(language === 'ar' ? 'بوابة الدفع الإلكتروني Paymob غير جاهزة حالياً. يرجى المحاولة لاحقاً.' : 'Paymob online payment gateway is currently unavailable. Please try again later.');
+        return;
+      }
+      if (paymentMethod === 'credit_card' && !gateway?.methods?.card) {
+        setErrorMsg(language === 'ar' ? 'الدفع بالبطاقة البنكية أونلاين غير مفعل حالياً.' : 'Online card payment is currently unavailable.');
+        return;
+      }
+      if (paymentMethod === 'vodafone_cash' && !gateway?.methods?.wallet) {
+        setErrorMsg(language === 'ar' ? 'الدفع بالمحفظة الإلكترونية عبر Paymob غير مفعل حالياً.' : 'Online wallet payment via Paymob is currently unavailable.');
+        return;
+      }
+      if (paymentMethod !== 'credit_card' && paymentMethod !== 'vodafone_cash') {
+        setErrorMsg(language === 'ar' ? 'الدفع متاح فقط عبر البطاقة البنكية أو المحفظة الإلكترونية من خلال Paymob.' : 'Payment is available via Card or E-Wallet through Paymob only.');
+        return;
+      }
     }
 
     submittingRef.current = true;
@@ -596,9 +616,9 @@ export const Checkout: React.FC = () => {
         points_earned: expectedEarnedPoints,
         total: grandTotal,
         payment_method: paymentMethod,
-        payment_scope: effectivePaymentScope,
-        deposit_amount: amountDueNow,
-        remaining_amount: remainingDueOnDelivery,
+        payment_scope: isNoPaymentTestSelected ? 'full' : effectivePaymentScope,
+        deposit_amount: isNoPaymentTestSelected ? 0 : amountDueNow,
+        remaining_amount: isNoPaymentTestSelected ? grandTotal : remainingDueOnDelivery,
         payment_status: 'unpaid',
         order_status: 'pending',
       });
@@ -1006,12 +1026,15 @@ export const Checkout: React.FC = () => {
                 <CreditCard className="w-5 h-5 text-amber-700" />
                 <span>{language === 'ar' ? '2. طريقة الدفع' : '2. Payment Method'}</span>
               </h2>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold font-cairo">
-                {language === 'ar' ? 'يتطلب سداد عربون مبدئي أو القيمة كاملة' : 'Requires upfront deposit or full payment'}
+              <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold font-cairo ${isNoPaymentTestSelected ? 'bg-rose-100 text-rose-800 border border-rose-200' : 'bg-amber-100 text-amber-900'}`}>
+                {isNoPaymentTestSelected
+                  ? (language === 'ar' ? 'وضع الاختبار مفعّل — بدون دفع' : 'Test Mode Active — No Payment')
+                  : (language === 'ar' ? 'يتطلب سداد عربون مبدئي أو القيمة كاملة' : 'Requires upfront deposit or full payment')}
               </span>
             </div>
 
             {/* Tier Selector: Partial Deposit vs Full Payment */}
+            {!isNoPaymentTestSelected && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-cairo">
               <button
                 type="button"
@@ -1084,20 +1107,65 @@ export const Checkout: React.FC = () => {
                 </p>
               </button>
             </div>
+            )}
 
             {/* Sub-Method Picker for Selected Scope */}
             <div className="space-y-3 pt-2 border-t border-slate-100">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-cairo">
                 <span className="font-bold text-slate-800">
                   {language === 'ar'
-                    ? (effectivePaymentScope === 'deposit'
-                        ? `اختر وسيلة دفع العربون (${formatPrice(amountDueNow)}):`
-                        : `اختر وسيلة الدفع الكلي (${formatPrice(amountDueNow)}):`)
-                    : (effectivePaymentScope === 'deposit'
-                        ? `Choose deposit payment method (${formatPrice(amountDueNow)}):`
-                        : `Choose full payment method (${formatPrice(amountDueNow)}):`)}
+                    ? (isNoPaymentTestSelected
+                        ? 'وضع الاختبار: إتمام الطلب مباشرة بدون دفع:'
+                        : effectivePaymentScope === 'deposit'
+                          ? `اختر وسيلة دفع العربون (${formatPrice(amountDueNow)}):`
+                          : `اختر وسيلة الدفع الكلي (${formatPrice(amountDueNow)}):`)
+                    : (isNoPaymentTestSelected
+                        ? 'Test Mode: Complete order directly without payment:'
+                        : effectivePaymentScope === 'deposit'
+                          ? `Choose deposit payment method (${formatPrice(amountDueNow)}):`
+                          : `Choose full payment method (${formatPrice(amountDueNow)}):`)}
                 </span>
               </div>
+
+              {allowNoPaymentTest && (
+                <label
+                  data-testid="checkout-payment-test-no-pay"
+                  className={`flex items-start gap-3 p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+                    paymentMethod === 'cod'
+                      ? 'border-amber-500 bg-amber-50 shadow-md'
+                      : 'border-amber-200 bg-amber-50/50 hover:bg-amber-50'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="payment"
+                    value="cod"
+                    checked={paymentMethod === 'cod'}
+                    onChange={() => setPaymentMethod('cod')}
+                    className="mt-1 accent-amber-600"
+                  />
+                  <div className="flex-1 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong className="text-slate-900 font-black text-sm flex items-center gap-1.5">
+                        <CheckCircle className="w-4 h-4 text-amber-700" />
+                        <span>
+                          {language === 'ar'
+                            ? 'إتمام الطلب بدون دفع (وضع الاختبار)'
+                            : 'Complete Order Without Payment (Test Mode)'}
+                        </span>
+                      </strong>
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 font-black">
+                        {language === 'ar' ? 'للاختبار فقط — 0 ج.م الآن' : 'Test Only — 0 EGP Now'}
+                      </span>
+                    </div>
+                    <p className="text-slate-700 text-[11px] mt-1">
+                      {language === 'ar'
+                        ? 'مفعّل مؤقتاً من لوحة الإدارة لاختبار تسجيل الطلبات بدون التحويل لبوابة الدفع الإلكتروني.'
+                        : 'Temporarily enabled from Admin Dashboard to test placing orders without redirecting to the payment gateway.'}
+                    </p>
+                  </div>
+                </label>
+              )}
 
               {/* 1. Credit / Debit Card */}
               <label
@@ -1209,7 +1277,7 @@ export const Checkout: React.FC = () => {
                 </div>
               </label>
 
-              {!hasAnyGatewayMethod && (
+              {!hasAnyGatewayMethod && !allowNoPaymentTest && (
                 <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-cairo flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
                   <span>
@@ -1401,8 +1469,12 @@ export const Checkout: React.FC = () => {
                 <div className="flex justify-between font-black text-amber-900 text-sm">
                   <span>
                     {language === 'ar'
-                      ? (effectivePaymentScope === 'deposit' ? 'المطلوب دفعه الآن (العربون):' : 'المطلوب دفعه الآن (بالكامل):')
-                      : (effectivePaymentScope === 'deposit' ? 'Due Now (Deposit):' : 'Due Now (Full Amount):')}
+                      ? (isNoPaymentTestSelected
+                          ? 'المطلوب دفعه الآن (وضع الاختبار):'
+                          : effectivePaymentScope === 'deposit' ? 'المطلوب دفعه الآن (العربون):' : 'المطلوب دفعه الآن (بالكامل):')
+                      : (isNoPaymentTestSelected
+                          ? 'Due Now (Test Mode):'
+                          : effectivePaymentScope === 'deposit' ? 'Due Now (Deposit):' : 'Due Now (Full Amount):')}
                   </span>
                   <span className="font-outfit">{formatPrice(amountDueNow)}</span>
                 </div>
@@ -1426,22 +1498,30 @@ export const Checkout: React.FC = () => {
             {/* Confirm & Submit Button */}
             <button
               type="submit"
-              disabled={isSubmitting || isOfflineCatalog || !hasAnyGatewayMethod}
+              disabled={isSubmitting || isOfflineCatalog || !canSubmitPayment}
               data-testid="checkout-submit-button"
               className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-black text-sm flex items-center justify-center gap-2 shadow-glow-gold transition-all active:scale-95 disabled:opacity-50 cursor-pointer font-cairo"
             >
               {isSubmitting ? (
                 <>
                   <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                  <span>{language === 'ar' ? 'جاري تحويلك لبوابة الدفع...' : 'Redirecting to payment...'}</span>
+                  <span>
+                    {isNoPaymentTestSelected
+                      ? (language === 'ar' ? 'جاري تأكيد الطلب...' : 'Confirming order...')
+                      : (language === 'ar' ? 'جاري تحويلك لبوابة الدفع...' : 'Redirecting to payment...')}
+                  </span>
                 </>
               ) : (
                 <>
                   <CheckCircle className="w-5 h-5" />
                   <span>
-                    {language === 'ar'
-                      ? `تأكيد الطلب الآن (${formatPrice(amountDueNow)})`
-                      : `Confirm Order Now (${formatPrice(amountDueNow)})`}
+                    {isNoPaymentTestSelected
+                      ? (language === 'ar'
+                          ? 'تأكيد الطلب بدون دفع (وضع الاختبار)'
+                          : 'Confirm Order Without Payment (Test Mode)')
+                      : (language === 'ar'
+                          ? `تأكيد الطلب الآن (${formatPrice(amountDueNow)})`
+                          : `Confirm Order Now (${formatPrice(amountDueNow)})`)}
                   </span>
                 </>
               )}
