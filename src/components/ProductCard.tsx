@@ -43,8 +43,7 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; highl
   const notice = productNotice(product, language);
   const displayedPrice = priceLabel(product, language, formatPrice);
   const stock = product.stock > 0 && product.in_stock !== false;
-  const outOfStockMode: 'hide' | 'whatsapp_inquiry' =
-    settings?.out_of_stock_mode === 'whatsapp_inquiry' ? 'whatsapp_inquiry' : 'hide';
+  const outOfStockMode = settings?.out_of_stock_mode;
   if (!stock && outOfStockMode === 'hide') return null;
   const whatsappInquiryUrl = !stock
     ? generateWhatsAppWebLink(

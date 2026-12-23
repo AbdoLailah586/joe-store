@@ -169,8 +169,6 @@ function safeSettings(settings: any) {
       : 'hide';
     copy.sahl_sync_settings = ss;
     copy.has_sahl_agent_token = hasSahlToken;
-  } else {
-    copy.out_of_stock_mode = 'hide';
   }
   if (hasGatewaySettingsMetadata(settings)) {
     copy.payment_gateway_public = toPublicPaymentGatewayState(settings);

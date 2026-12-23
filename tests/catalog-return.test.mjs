@@ -369,6 +369,7 @@ test('ProductCard exposes data-product-id and ProductDetails shows Back button w
   const sharedMocks = {
     'lucide-react': icons,
     'canvas-confetti': noop,
+    '../utils/whatsappService': { generateWhatsAppWebLink: (p, t) => `https://wa.me/${p}?text=${encodeURIComponent(t)}` },
     '../context/StoreContext': { useStore: () => mockStore, useOptionalStore: () => mockStore },
     '../context/LanguageContext': { useLanguage: () => ({ language: 'ar', t: (k) => k, formatPrice: (n) => `${n} ج.م`, isRTL: true }) },
   };
