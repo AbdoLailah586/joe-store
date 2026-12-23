@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_SAHL_WORKFLOWS,
+  computeLinkedEchoWindow,
+  normalizeReverseSyncTiming,
   mergeMissingDefaultWorkflows,
   resolveSahlSyncSettings,
   enqueueCancelToSahlDesktop,
@@ -131,4 +133,24 @@ test('applySingleReverseEventToStore defers stock overwrite when pending/claimed
   assert.ok(prodUpd);
   assert.equal(prodUpd.params[0], 6); // 7 - safety_buffer(1)
   assert.equal(prodUpd.params[1], true);
+});
+
+test('normalizeReverseSyncTiming and resolveSahlSyncSettings enforce echo window >= max(1.5x, +60s) of interval', () => {
+  assert.equal(computeLinkedEchoWindow(600), 900);
+  assert.equal(computeLinkedEchoWindow(120), 180);
+  assert.equal(computeLinkedEchoWindow(15), 75);
+
+  const healed = normalizeReverseSyncTiming({ interval_seconds: 600, echo_window_seconds: 300 });
+  assert.equal(healed.interval_seconds, 600);
+  assert.equal(healed.echo_window_seconds, 900);
+
+  const resolved = resolveSahlSyncSettings({
+    sahl_sync_settings: { reverse_sync: { interval_seconds: 600, echo_window_seconds: 300 } },
+  });
+  assert.equal(resolved.reverse_sync.interval_seconds, 600);
+  assert.equal(resolved.reverse_sync.echo_window_seconds, 900);
+
+  const preservedLarger = normalizeReverseSyncTiming({ interval_seconds: 120, echo_window_seconds: 300 });
+  assert.equal(preservedLarger.interval_seconds, 120);
+  assert.equal(preservedLarger.echo_window_seconds, 300);
 });

@@ -62,6 +62,7 @@ import {
 } from '../server/erpSync.js';
 import {
   ensureSahlDesktopTables,
+  normalizeReverseSyncTiming,
   resolveSahlSyncSettings,
   enqueueOrderToSahlDesktop,
   enqueueCancelToSahlDesktop,
@@ -826,7 +827,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       ...patch,
       agent_token: cfg.agent_token, // Never overwrite via general config save
       treasury_map: { ...cfg.treasury_map, ...(patch.treasury_map || {}) },
-      reverse_sync: { ...cfg.reverse_sync, ...(patch.reverse_sync || {}) },
+      reverse_sync: normalizeReverseSyncTiming({ ...cfg.reverse_sync, ...(patch.reverse_sync || {}) }),
       workflows: Array.isArray(patch.workflows) ? patch.workflows : cfg.workflows,
     };
     if (store.updateStoreSettings) {

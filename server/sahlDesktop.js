@@ -545,6 +545,24 @@ export function mergeMissingDefaultWorkflows(existingWorkflows) {
   return { workflows: list, added };
 }
 
+export function computeLinkedEchoWindow(intervalSeconds) {
+  const safeInterval = Math.max(15, Math.floor(Number(intervalSeconds) || 120));
+  return Math.max(Math.ceil(safeInterval * 1.5), safeInterval + 60);
+}
+
+export function normalizeReverseSyncTiming(rev) {
+  const src = rev && typeof rev === 'object' ? rev : {};
+  const intervalSeconds = Math.max(15, Math.floor(Number(src.interval_seconds ?? 120) || 120));
+  const minEcho = computeLinkedEchoWindow(intervalSeconds);
+  const rawEcho = Math.floor(Number(src.echo_window_seconds ?? minEcho) || minEcho);
+  const echoWindowSeconds = Math.max(minEcho, rawEcho);
+  return {
+    ...src,
+    interval_seconds: intervalSeconds,
+    echo_window_seconds: echoWindowSeconds,
+  };
+}
+
 export function resolveSahlSyncSettings(rawSettings) {
   const defaults = buildDefaultSahlConfig();
   const existing = rawSettings?.sahl_sync_settings && typeof rawSettings.sahl_sync_settings === 'object'
@@ -559,7 +577,7 @@ export function resolveSahlSyncSettings(rawSettings) {
     treasury_fallbacks: Array.isArray(existing.treasury_fallbacks) && existing.treasury_fallbacks.length
       ? existing.treasury_fallbacks
       : defaults.treasury_fallbacks,
-    reverse_sync: { ...defaults.reverse_sync, ...(existing.reverse_sync || {}) },
+    reverse_sync: normalizeReverseSyncTiming({ ...defaults.reverse_sync, ...(existing.reverse_sync || {}) }),
     workflows: mergedWf.workflows,
     workflows_updated_at: mergedWf.added
       ? new Date().toISOString()

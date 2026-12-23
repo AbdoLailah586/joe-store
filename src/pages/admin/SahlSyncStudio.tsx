@@ -189,7 +189,13 @@ export const SahlSyncStudio: React.FC = () => {
         max_lock_seconds: Number(cfgDraft.max_lock_seconds || 90),
         show_lock_banner: cfgDraft.show_lock_banner !== false,
         treasury_map: cfgDraft.treasury_map || {},
-        reverse_sync: cfgDraft.reverse_sync || {},
+        reverse_sync: (() => {
+          const rs = cfgDraft.reverse_sync || {};
+          const safeInterval = Math.max(15, Math.floor(Number(rs.interval_seconds) || 120));
+          const minEcho = Math.max(Math.ceil(safeInterval * 1.5), safeInterval + 60);
+          const safeEcho = Math.max(minEcho, Math.floor(Number(rs.echo_window_seconds) || minEcho));
+          return { ...rs, interval_seconds: safeInterval, echo_window_seconds: safeEcho };
+        })(),
       });
       notify(ar ? 'تم حفظ الإعدادات وخيارات الحماية والمزامنة العكسية.' : 'Settings saved.');
       await load(true);
@@ -778,15 +784,74 @@ export const SahlSyncStudio: React.FC = () => {
               </div>
               <div>
                 <label className="block font-bold mb-1">{ar ? 'كل كام ثانية يراجع سهل؟' : 'Interval (sec)'}</label>
-                <input type="number" min={15} value={rev.interval_seconds ?? 120} onChange={(e) => setCfgDraft({ ...cfgDraft, reverse_sync: { ...rev, interval_seconds: Number(e.target.value) } })} className="w-full border rounded-xl px-3 py-2 bg-slate-50" />
+                <input
+                  type="number"
+                  min={15}
+                  value={rev.interval_seconds ?? 120}
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    const safeInterval = Number.isFinite(raw) && raw > 0 ? Math.max(15, Math.floor(raw)) : 15;
+                    const linkedEcho = Math.max(Math.ceil(safeInterval * 1.5), safeInterval + 60);
+                    setCfgDraft({
+                      ...cfgDraft,
+                      reverse_sync: {
+                        ...rev,
+                        interval_seconds: e.target.value === '' ? '' : raw,
+                        echo_window_seconds: linkedEcho,
+                      },
+                    });
+                  }}
+                  onBlur={() => {
+                    const safeInterval = Math.max(15, Math.floor(Number(rev.interval_seconds) || 120));
+                    const linkedEcho = Math.max(Math.ceil(safeInterval * 1.5), safeInterval + 60);
+                    setCfgDraft({
+                      ...cfgDraft,
+                      reverse_sync: { ...rev, interval_seconds: safeInterval, echo_window_seconds: linkedEcho },
+                    });
+                  }}
+                  className="w-full border rounded-xl px-3 py-2 bg-slate-50"
+                />
               </div>
               <div>
                 <label className="block font-bold mb-1">{ar ? 'هامش الأمان للمخزون (Safety Buffer)' : 'Safety Buffer'}</label>
                 <input type="number" min={0} value={rev.safety_buffer ?? 0} onChange={(e) => setCfgDraft({ ...cfgDraft, reverse_sync: { ...rev, safety_buffer: Number(e.target.value) } })} className="w-full border rounded-xl px-3 py-2 bg-slate-50" />
               </div>
               <div>
-                <label className="block font-bold mb-1">{ar ? 'نافذة منع الصدى (ثانية)' : 'Echo Window (sec)'}</label>
-                <input type="number" min={30} value={rev.echo_window_seconds ?? 300} onChange={(e) => setCfgDraft({ ...cfgDraft, reverse_sync: { ...rev, echo_window_seconds: Number(e.target.value) } })} className="w-full border rounded-xl px-3 py-2 bg-slate-50" />
+                <label className="block font-bold mb-1">{ar ? 'نافذة منع الصدى (ثانية) 🔗' : 'Echo Window (sec) 🔗'}</label>
+                <input
+                  type="number"
+                  min={75}
+                  value={rev.echo_window_seconds ?? 300}
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    const safeEcho = Number.isFinite(raw) && raw > 0 ? Math.max(75, Math.floor(raw)) : 75;
+                    const linkedInterval = Math.max(15, Math.min(Math.floor(safeEcho / 1.5), safeEcho - 60));
+                    setCfgDraft({
+                      ...cfgDraft,
+                      reverse_sync: {
+                        ...rev,
+                        echo_window_seconds: e.target.value === '' ? '' : raw,
+                        interval_seconds: linkedInterval,
+                      },
+                    });
+                  }}
+                  onBlur={() => {
+                    const rawEcho = Math.floor(Number(rev.echo_window_seconds) || 180);
+                    const safeEcho = Math.max(75, rawEcho);
+                    const linkedInterval = Math.max(15, Math.min(Math.floor(safeEcho / 1.5), safeEcho - 60));
+                    const finalEcho = Math.max(safeEcho, Math.ceil(linkedInterval * 1.5), linkedInterval + 60);
+                    setCfgDraft({
+                      ...cfgDraft,
+                      reverse_sync: { ...rev, interval_seconds: linkedInterval, echo_window_seconds: finalEcho },
+                    });
+                  }}
+                  className="w-full border rounded-xl px-3 py-2 bg-slate-50"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {ar
+                    ? 'مربوط تلقائياً بوقت المراجعة (×1.5 أو +60 ثانية على الأقل) لمنع انتهاء الصدى قبل الفحص.'
+                    : 'Auto-linked to review interval (≥ 1.5× or +60s) so echo window never expires before sync.'}
+                </p>
               </div>
             </div>
 
