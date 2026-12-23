@@ -254,3 +254,48 @@ test('recomputeProductStockFromBranches includes in-transit stock in sum_enabled
   assert.ok(trfInsert);
   assert.ok(!evSql.calls.some((c) => c.text.includes('UPDATE products')));
 });
+
+test('out_of_stock_mode whatsapp_inquiry keeps is_active=true at stock 0 and stores wholesale costs privately in sahl_branch_items', async () => {
+  const cfg = resolveSahlSyncSettings({
+    sahl_sync_settings: {
+      stock_merge_mode: 'sum_enabled',
+      branches: [
+        { ...DEFAULT_SAHL_BRANCHES[0], merge_stock_to_store: true },
+        { ...DEFAULT_SAHL_BRANCHES[1], merge_stock_to_store: true, merge_price_to_store: false },
+      ],
+      reverse_sync: { out_of_stock_mode: 'whatsapp_inquiry', hide_when_zero: true, watch_items_cost: true, safety_buffer: 0 },
+    },
+  });
+
+  const sql = createMockSql((text) => {
+    if (text.includes('FROM sahl_branch_items')) return [{ branch_id: 'retail_main', stock_qty: 0 }];
+    if (text.includes('FROM sahl_branch_transfers')) return [{ q: 0 }];
+    return [];
+  });
+  const res = await recomputeProductStockFromBranches(sql, 'prod-zero', cfg);
+  assert.equal(res.nextQty, 0);
+  const prodUpd = sql.calls.find((c) => c.text.includes('UPDATE products'));
+  assert.ok(prodUpd);
+  assert.equal(prodUpd.params[0], 0);
+  assert.equal(prodUpd.params[1], true); // stays visible for WhatsApp inquiry!
+
+  const evSql = createMockSql((text, params) => {
+    if (text.includes('INSERT INTO sahl_desktop_events')) {
+      return [{ event_id: params[0], branch_id: params[1], entity_type: params[2], entity_key: params[3], event_kind: params[4], origin: params[5], payload_json: JSON.parse(params[6]) }];
+    }
+    return [];
+  });
+  await ingestSahlDesktopEvents(evSql, [{
+    eventId: 'ev-cost-1',
+    entityType: 'item_stock',
+    entityKey: '6941812701234',
+    eventKind: 'updated',
+    payload: { barcode: '6941812701234', name: 'شاحن', stockQuantity: 3, avgCost: 110, lastPurchaseCost: 105 },
+  }], cfg, 'wholesale');
+
+  const branchUpsert = evSql.calls.find((c) => c.text.includes('INSERT INTO sahl_branch_items'));
+  assert.ok(branchUpsert);
+  assert.equal(branchUpsert.params[8], 110); // avg_cost stored privately
+  assert.equal(branchUpsert.params[9], 105); // last_purchase_cost stored privately
+  assert.ok(!evSql.calls.some((c) => c.text.includes('UPDATE products')));
+});

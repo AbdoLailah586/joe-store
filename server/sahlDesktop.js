@@ -628,6 +628,7 @@ export function buildDefaultSahlConfig() {
       interval_seconds: 120,
       watch_items_stock: true,
       watch_items_price: false,
+      watch_items_cost: true,
       watch_sales_invoices: true,
       watch_accounts_balance: false,
       watch_treasury_moves: false,
@@ -635,6 +636,7 @@ export function buildDefaultSahlConfig() {
       auto_apply_price_to_store: false,
       safety_buffer: 0,
       hide_when_zero: true,
+      out_of_stock_mode: 'hide',
       echo_suppression_enabled: true,
       echo_window_seconds: 300,
       conflict_policy: 'sahl_wins',
@@ -748,10 +750,12 @@ export async function ensureSahlDesktopTables(sql) {
           stock_qty NUMERIC(14,3) NOT NULL DEFAULT 0,
           retail_price NUMERIC(14,2),
           avg_cost NUMERIC(14,2),
+          last_purchase_cost NUMERIC(14,2),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           PRIMARY KEY (branch_id, item_key)
         );
       `);
+      await sql.query(`ALTER TABLE sahl_branch_items ADD COLUMN IF NOT EXISTS last_purchase_cost NUMERIC(14,2);`).catch(() => {});
 
       await sql.query(`
         CREATE TABLE IF NOT EXISTS sahl_item_aliases (
@@ -1217,10 +1221,16 @@ export async function recomputeProductStockFromBranches(sql, productId, cfg) {
   const revCfg = cfg?.reverse_sync || {};
   const buffer = Math.max(0, Number(revCfg?.safety_buffer || 0));
   const nextQty = Math.max(0, Math.floor(totalQty) - buffer);
+  const shouldHideWhenZero = revCfg?.out_of_stock_mode === 'whatsapp_inquiry'
+    ? false
+    : Boolean(revCfg?.hide_when_zero);
   const sets = ['stock_quantity = $1', 'updated_at = NOW()'];
   const params = [nextQty];
-  if (revCfg?.hide_when_zero) {
+  if (shouldHideWhenZero) {
     params.push(nextQty > 0);
+    sets.push(`is_active = $${params.length}`);
+  } else if (revCfg?.out_of_stock_mode === 'whatsapp_inquiry') {
+    params.push(true);
     sets.push(`is_active = $${params.length}`);
   }
   params.push(String(productId));
@@ -1288,10 +1298,16 @@ export async function applySingleReverseEventToStore(sql, eventRow, revCfg, glob
     } else {
       const buffer = Math.max(0, Number(revCfg?.safety_buffer || 0));
       const nextQty = Math.max(0, Math.floor(Number(payload.stockQuantity)) - buffer);
+      const shouldHideWhenZero = revCfg?.out_of_stock_mode === 'whatsapp_inquiry'
+        ? false
+        : Boolean(revCfg?.hide_when_zero);
       params.push(nextQty);
       sets.push(`stock_quantity = $${params.length}`);
-      if (revCfg?.hide_when_zero) {
+      if (shouldHideWhenZero) {
         params.push(nextQty > 0);
+        sets.push(`is_active = $${params.length}`);
+      } else if (revCfg?.out_of_stock_mode === 'whatsapp_inquiry') {
+        params.push(true);
         sets.push(`is_active = $${params.length}`);
       }
       notes.push(`مخزون→${nextQty}`);
@@ -1369,8 +1385,8 @@ export async function ingestSahlDesktopEvents(sql, events, cfg, explicitBranchId
       await sql.query(
         `INSERT INTO sahl_branch_items (
            branch_id, item_key, manufacturer_barcode, internal_code, item_name,
-           product_id, stock_qty, retail_price, avg_cost, updated_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+           product_id, stock_qty, retail_price, avg_cost, last_purchase_cost, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
          ON CONFLICT (branch_id, item_key) DO UPDATE SET
            manufacturer_barcode = CASE WHEN EXCLUDED.manufacturer_barcode <> '' THEN EXCLUDED.manufacturer_barcode ELSE sahl_branch_items.manufacturer_barcode END,
            internal_code = EXCLUDED.internal_code,
@@ -1379,6 +1395,7 @@ export async function ingestSahlDesktopEvents(sql, events, cfg, explicitBranchId
            stock_qty = EXCLUDED.stock_qty,
            retail_price = COALESCE(EXCLUDED.retail_price, sahl_branch_items.retail_price),
            avg_cost = COALESCE(EXCLUDED.avg_cost, sahl_branch_items.avg_cost),
+           last_purchase_cost = COALESCE(EXCLUDED.last_purchase_cost, sahl_branch_items.last_purchase_cost),
            updated_at = NOW()`,
         [
           branchId,
@@ -1390,6 +1407,7 @@ export async function ingestSahlDesktopEvents(sql, events, cfg, explicitBranchId
           Number.isFinite(Number(payload.stockQuantity)) ? Number(payload.stockQuantity) : 0,
           Number.isFinite(Number(payload.price)) ? Number(payload.price) : null,
           Number.isFinite(Number(payload.avgCost)) ? Number(payload.avgCost) : null,
+          Number.isFinite(Number(payload.lastPurchaseCost)) ? Number(payload.lastPurchaseCost) : null,
         ]
       ).catch(() => {});
     }

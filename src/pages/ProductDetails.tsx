@@ -33,6 +33,7 @@ import {
   ChevronRight,
   ChevronLeft,
   Eye,
+  MessageCircle,
   Award,
   Camera,
   Upload,
@@ -44,6 +45,7 @@ import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { ProductCard } from '../components/ProductCard';
 import { enrichProductData, canPurchaseProduct, productNotice, priceLabel, publicSpecs, getCategoryComparisonRows } from '../utils/amazonEnricher';
+import { generateWhatsAppWebLink } from '../utils/whatsappService';
 import { sortCatalogProducts } from '../utils/productSorting';
 import { neonDb } from '../services/neonDb';
 import {
@@ -385,6 +387,17 @@ export const ProductDetails: React.FC = () => {
 
   const isLiked = isInWishlist(product.id);
   const canPurchase = canPurchaseProduct(product);
+  const isOutOfStock = !(product.stock > 0 && product.in_stock !== false);
+  const outOfStockMode: 'hide' | 'whatsapp_inquiry' =
+    settings?.out_of_stock_mode === 'whatsapp_inquiry' ? 'whatsapp_inquiry' : 'hide';
+  const whatsappInquiryUrl = isOutOfStock
+    ? generateWhatsAppWebLink(
+        settings?.store_whatsapp || '201554826209',
+        language === 'ar'
+          ? `أهلاً، عاوز أستفسر عن توفر المنتج ده في المخزن:\n${product.name_ar || product.name_en}\nكود المنتج: ${product.id}\n${typeof window !== 'undefined' ? window.location.href : ''}`
+          : `Hi, I'd like to check availability for:\n${product.name_en || product.name_ar}\nID: ${product.id}\n${typeof window !== 'undefined' ? window.location.href : ''}`
+      )
+    : '';
   const notice = productNotice(product, language);
   const displayedPrice = priceLabel(product, language, formatPrice);
   const hasWarranty = hasProductWarranty(product);
@@ -962,13 +975,23 @@ export const ProductDetails: React.FC = () => {
 
               {/* Stock status */}
               <div className="space-y-1">
-                <div className="text-emerald-700 font-black text-xs sm:text-sm flex items-center gap-1.5">
+                <div className={`${!isOutOfStock ? 'text-emerald-700' : 'text-amber-700'} font-black text-xs sm:text-sm flex items-center gap-1.5`}>
                   <CheckCircle className="w-4 h-4" />
-                  <span>{product.stock > 0 && product.in_stock !== false ? (language === 'ar' ? 'متوفر في المخزون' : 'In stock') : (language === 'ar' ? 'غير متوفر حالياً' : 'Out of stock')}</span>
+                  <span>
+                    {!isOutOfStock
+                      ? (language === 'ar'
+                          ? `متوفر في المخزون: ${product.stock} قطعة`
+                          : `In stock: ${product.stock} units`)
+                      : outOfStockMode === 'whatsapp_inquiry'
+                        ? (language === 'ar'
+                            ? 'نفد من الفرع حالياً — اسأل عن توفره في المخزن عبر واتساب'
+                            : 'Out of stock in store — ask on WhatsApp for warehouse availability')
+                        : (language === 'ar' ? 'غير متوفر حالياً' : 'Out of stock')}
+                  </span>
                 </div>
                 {product.stock > 0 && product.stock <= 20 && (
                   <p className="text-[11px] text-amber-700 font-bold">
-                    {language === 'ar' ? `متبقي فقط ${product.stock} قطع في المحل - اطلب قريباً!` : `Only ${product.stock} left in store - order soon!`}
+                    {language === 'ar' ? `متبقي فقط ${product.stock} قطع — اطلب قريباً!` : `Only ${product.stock} left — order soon!`}
                   </p>
                 )}
               </div>
@@ -1028,14 +1051,26 @@ export const ProductDetails: React.FC = () => {
                 </button>
 
                 {/* Buy Now (Instant Checkout - Distinct Secondary CTA) */}
-                <button
-                  onClick={handleBuyNow}
-                  disabled={!canPurchase}
-                  className="joe-cta-buy w-full py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-sm flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md cursor-pointer"
-                >
-                  <Zap className="w-4 h-4 fill-current" />
-                  <span>{language === 'ar' ? 'شراء الآن (إتمام فوري)' : 'Buy Now (Instant Checkout)'}</span>
-                </button>
+                {isOutOfStock && outOfStockMode === 'whatsapp_inquiry' ? (
+                  <a
+                    href={whatsappInquiryUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 transition-all shadow-md"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>{language === 'ar' ? 'اسأل على واتساب عن التوفر أو لتوفيره' : 'Ask on WhatsApp for availability'}</span>
+                  </a>
+                ) : (
+                  <button
+                    onClick={handleBuyNow}
+                    disabled={!canPurchase}
+                    className="joe-cta-buy w-full py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-sm flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md cursor-pointer"
+                  >
+                    <Zap className="w-4 h-4 fill-current" />
+                    <span>{language === 'ar' ? 'شراء الآن (إتمام فوري)' : 'Buy Now (Instant Checkout)'}</span>
+                  </button>
+                )}
 
                 <ProductSocialPostButtons product={product} language={language} />
               </div>
@@ -1405,17 +1440,29 @@ export const ProductDetails: React.FC = () => {
               <div className="space-y-1.5">
                 <div
                   className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-black w-full ${
-                    product.stock > 0 && product.in_stock !== false
+                    !isOutOfStock
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                      : outOfStockMode === 'whatsapp_inquiry'
+                        ? 'bg-amber-50 border-amber-200 text-amber-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-700'
                   }`}
                 >
                   <CheckCircle className="w-4 h-4 shrink-0" />
-                  <span>{product.stock > 0 && product.in_stock !== false ? (language === 'ar' ? 'متوفر في المخزون وجاهز للشحن' : 'In stock & ready') : (language === 'ar' ? 'غير متوفر حالياً' : 'Out of stock')}</span>
+                  <span>
+                    {!isOutOfStock
+                      ? (language === 'ar'
+                          ? `متوفر في المخزون: ${product.stock} قطعة — جاهز للشحن`
+                          : `In stock: ${product.stock} units — ready to ship`)
+                      : outOfStockMode === 'whatsapp_inquiry'
+                        ? (language === 'ar'
+                            ? 'نفد من الفرع حالياً — اسأل على واتساب عن التوفر'
+                            : 'Out of stock in store — ask on WhatsApp')
+                        : (language === 'ar' ? 'غير متوفر حالياً' : 'Out of stock')}
+                  </span>
                 </div>
                 {product.stock > 0 && product.stock <= 20 && (
                   <p className="text-[11px] text-amber-700 font-bold px-1">
-                    {language === 'ar' ? `متبقي فقط ${product.stock} قطع في المحل - اطلب قريباً!` : `Only ${product.stock} left in store - order soon!`}
+                    {language === 'ar' ? `متبقي فقط ${product.stock} قطع — اطلب قريباً!` : `Only ${product.stock} left — order soon!`}
                   </p>
                 )}
               </div>
@@ -1475,14 +1522,26 @@ export const ProductDetails: React.FC = () => {
                 </button>
 
                 {/* Buy Now (Instant Checkout - Distinct Secondary Action) */}
-                <button
-                  onClick={handleBuyNow}
-                  disabled={!canPurchase}
-                  className="joe-cta-buy w-full py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md cursor-pointer"
-                >
-                  <Zap className="w-4 h-4 fill-current" />
-                  <span>{language === 'ar' ? 'شراء الآن (إتمام فوري)' : 'Buy Now (Instant Checkout)'}</span>
-                </button>
+                {isOutOfStock && outOfStockMode === 'whatsapp_inquiry' ? (
+                  <a
+                    href={whatsappInquiryUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>{language === 'ar' ? 'اسأل على واتساب عن التوفر أو لتوفيره' : 'Ask on WhatsApp for availability'}</span>
+                  </a>
+                ) : (
+                  <button
+                    onClick={handleBuyNow}
+                    disabled={!canPurchase}
+                    className="joe-cta-buy w-full py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md cursor-pointer"
+                  >
+                    <Zap className="w-4 h-4 fill-current" />
+                    <span>{language === 'ar' ? 'شراء الآن (إتمام فوري)' : 'Buy Now (Instant Checkout)'}</span>
+                  </button>
+                )}
 
                 <ProductSocialPostButtons product={product} language={language} />
               </div>

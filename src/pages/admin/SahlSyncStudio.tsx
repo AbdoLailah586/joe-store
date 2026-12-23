@@ -875,16 +875,44 @@ export const SahlSyncStudio: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs pt-2">
+              <div className="sm:col-span-2 lg:col-span-3 p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold">{ar ? 'التصرف في المنتجات عند نفاد الكمية (stock = 0)' : 'When stock hits 0'}</div>
+                  <div className="text-[11px] text-slate-500">
+                    {ar
+                      ? 'يمكنك إخفاء المنتج عن العميل أو إبقاءه ظاهراً مع زر «اسأل على واتساب» (مع منع الدفع الأونلاين).'
+                      : 'Hide product or keep visible with a WhatsApp availability inquiry button.'}
+                  </div>
+                </div>
+                <select
+                  value={rev.out_of_stock_mode || (rev.hide_when_zero === false ? 'whatsapp_inquiry' : 'hide')}
+                  onChange={(e) => {
+                    const mode = e.target.value === 'whatsapp_inquiry' ? 'whatsapp_inquiry' : 'hide';
+                    setCfgDraft({
+                      ...cfgDraft,
+                      reverse_sync: {
+                        ...rev,
+                        out_of_stock_mode: mode,
+                        hide_when_zero: mode === 'hide',
+                      },
+                    });
+                  }}
+                  className="border rounded-xl px-3 py-1.5 bg-white font-bold"
+                >
+                  <option value="hide">{ar ? 'إخفاء المنتج عن العميل' : 'Hide from storefront'}</option>
+                  <option value="whatsapp_inquiry">{ar ? 'إظهار مع زر «اسأل على واتساب»' : 'Keep visible + Ask on WhatsApp'}</option>
+                </select>
+              </div>
               {[
                 ['enabled', ar ? 'تفعيل المزامنة العكسية' : 'Enable Reverse Sync'],
                 ['watch_items_stock', ar ? 'مراقبة كميات الأصناف' : 'Watch Item Stock'],
-                ['watch_items_price', ar ? 'مراقبة أسعار الأصناف' : 'Watch Item Prices'],
+                ['watch_items_price', ar ? 'مراقبة أسعار البيع' : 'Watch Item Prices'],
+                ['watch_items_cost', ar ? 'مراقبة سعر الجملة / التكلفة (سري للأدمن فقط)' : 'Watch Wholesale Cost (Admin only)'],
                 ['watch_sales_invoices', ar ? 'مراقبة فواتير البيع' : 'Watch Sales Invoices'],
                 ['watch_accounts_balance', ar ? 'مراقبة أرصدة العملاء' : 'Watch Account Balances'],
                 ['watch_treasury_moves', ar ? 'مراقبة حركات الخزينة' : 'Watch Treasury Moves'],
                 ['auto_apply_stock_to_store', ar ? 'تطبيق المخزون تلقائياً على المتجر' : 'Auto-apply Stock'],
                 ['auto_apply_price_to_store', ar ? 'تطبيق السعر تلقائياً على المتجر' : 'Auto-apply Price'],
-                ['hide_when_zero', ar ? 'إخفاء المنتج عند نفاد الكمية (0)' : 'Hide when 0'],
                 ['echo_suppression_enabled', ar ? 'منع الصدى والـ Loops' : 'Echo Suppression'],
               ].map(([k, lbl]) => (
                 <label key={k} className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer font-bold">
@@ -1229,7 +1257,7 @@ export const SahlSyncStudio: React.FC = () => {
             {/* Inter-Branch Transfers ("حساب الشيخ") */}
             <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 text-xs">
               <h3 className="font-black text-base">{ar ? 'سجل التحويلات بين الفروع (حساب الشيخ / صاحب المحل)' : 'Inter-Branch Transfers'}</h3>
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 bg-slate-50 border rounded-2xl p-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 bg-slate-50 border rounded-2xl p-3">
                 <input
                   value={newTransfer.accountName}
                   onChange={(e) => setNewTransfer({ ...newTransfer, accountName: e.target.value })}
@@ -1261,6 +1289,16 @@ export const SahlSyncStudio: React.FC = () => {
                   value={newTransfer.qty}
                   onChange={(e) => setNewTransfer({ ...newTransfer, qty: Number(e.target.value) })}
                   placeholder={ar ? 'الكمية' : 'Qty'}
+                  className="border rounded-xl px-2.5 py-1.5 bg-white"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={newTransfer.unitAmount || ''}
+                  onChange={(e) => setNewTransfer({ ...newTransfer, unitAmount: Number(e.target.value) || 0 })}
+                  placeholder={ar ? 'سعر التحويل الظاهر (اختياري)' : 'Transfer Cost (opt.)'}
+                  title={ar ? 'مثال: التكلفة الحقيقية 1 جنيه وسعر البيع 5 — اكتب 2 ليظهر للفرع الأول بـ 2 فقط' : 'Override transfer unit cost shown to retail branch'}
                   className="border rounded-xl px-2.5 py-1.5 bg-white"
                 />
                 <button
@@ -1336,6 +1374,7 @@ export const SahlSyncStudio: React.FC = () => {
                       <th className="py-2">{ar ? 'الفرع' : 'Branch'}</th>
                       <th>{ar ? 'اسم الصنف / المفتاح' : 'Item'}</th>
                       <th>{ar ? 'كمية الفرع' : 'Branch Qty'}</th>
+                      <th>{ar ? 'سعر الجملة / آخر شراء (سري)' : 'Cost / Last Buy'}</th>
                       <th>{ar ? 'باركود العلبة (EAN)' : 'Box Barcode'}</th>
                       <th>{ar ? 'معرّف Joe Store' : 'Store Product ID'}</th>
                       <th>{ar ? 'حفظ' : 'Save'}</th>
@@ -1356,6 +1395,10 @@ export const SahlSyncStudio: React.FC = () => {
                             <div className="font-mono text-[10px] text-slate-400">{it.item_key}</div>
                           </td>
                           <td className="font-bold">{it.stock_qty}</td>
+                          <td className="font-mono text-[11px] text-slate-700">
+                            <div>{ar ? 'متوسط:' : 'Avg:'} {it.avg_cost != null ? it.avg_cost : '-'}</div>
+                            <div className="text-slate-500">{ar ? 'آخر:' : 'Last:'} {it.last_purchase_cost != null ? it.last_purchase_cost : '-'}</div>
+                          </td>
                           <td>
                             <input
                               dir="ltr"
@@ -1395,7 +1438,7 @@ export const SahlSyncStudio: React.FC = () => {
                       );
                     })}
                     {!branchItems.length && (
-                      <tr><td colSpan={6} className="py-4 text-center text-slate-400">{ar ? 'ستظهر الأصناف هنا بمجرد سحب أول مزامنة عكسية من كل فرع.' : 'No branch items synced yet.'}</td></tr>
+                      <tr><td colSpan={7} className="py-4 text-center text-slate-400">{ar ? 'ستظهر الأصناف هنا بمجرد سحب أول مزامنة عكسية من كل فرع.' : 'No branch items synced yet.'}</td></tr>
                     )}
                   </tbody>
                 </table>

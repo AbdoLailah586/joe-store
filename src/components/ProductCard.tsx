@@ -8,6 +8,7 @@ import {
   Star,
   ArrowUpLeft,
   ArrowUpRight,
+  MessageCircle,
 } from "lucide-react";
 import { Product } from "../types";
 import { useStore } from "../context/StoreContext";
@@ -21,6 +22,7 @@ import { useProductInfo } from "./useProductInfo";
 import { hasProductWarranty, formatProductWarranty } from "../utils/detailModels";
 import { normalizeProductImage, getOptimizedImageUrl, getImageFallbackUrl } from "../utils/imageUrl";
 import { ProductWatermark } from "./ProductWatermark";
+import { generateWhatsAppWebLink } from "../utils/whatsappService";
 
 export const ProductCard: React.FC<{ product: Product; priority?: boolean; highlighted?: boolean }> = React.memo(({ product, priority = false, highlighted = false }) => {
   const {
@@ -41,6 +43,17 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; highl
   const notice = productNotice(product, language);
   const displayedPrice = priceLabel(product, language, formatPrice);
   const stock = product.stock > 0 && product.in_stock !== false;
+  const outOfStockMode: 'hide' | 'whatsapp_inquiry' =
+    settings?.out_of_stock_mode === 'whatsapp_inquiry' ? 'whatsapp_inquiry' : 'hide';
+  if (!stock && outOfStockMode === 'hide') return null;
+  const whatsappInquiryUrl = !stock
+    ? generateWhatsAppWebLink(
+        settings?.store_whatsapp || '201554826209',
+        ar
+          ? `أهلاً، عاوز أستفسر عن توفر المنتج ده في المخزن:\n${name}\nكود المنتج: ${product.id}\n${typeof window !== 'undefined' ? `${window.location.origin}/product/${product.id}` : ''}`
+          : `Hi, I'd like to ask about availability for:\n${name}\nID: ${product.id}\n${typeof window !== 'undefined' ? `${window.location.origin}/product/${product.id}` : ''}`
+      )
+    : '';
   const condition = {
     brand_new: t("brandNew"),
     mint: t("mint"),
@@ -226,24 +239,36 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; highl
           <button type="button" onClick={showStock} className={`joe-product-stock ${stock ? "is-available" : ""}`}>
             {stock
               ? ar
-                ? "متوفر"
-                : "In stock"
-              : ar
-                ? "غير متوفر"
-                : "Out of stock"}
+                ? `متوفر (${product.stock})`
+                : `In stock (${product.stock})`
+              : outOfStockMode === 'whatsapp_inquiry'
+                ? (ar ? "متاح بالاستعلام" : "Ask on WhatsApp")
+                : (ar ? "غير متوفر" : "Out of stock")}
           </button>
         </div>
         <div className="joe-product-actions">
-          <button
-            onClick={() => {
-              if (purchasable) addToCart(product, 1);
-            }}
-            disabled={!purchasable}
-          >
-            <ShoppingBag size={15} />
-            <span>{t("addToCart")}</span>
-            <Arrow size={15} />
-          </button>
+          {!stock && outOfStockMode === 'whatsapp_inquiry' ? (
+            <a
+              href={whatsappInquiryUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 px-3 transition"
+            >
+              <MessageCircle size={15} />
+              <span>{ar ? "اسأل على واتساب" : "Ask on WhatsApp"}</span>
+            </a>
+          ) : (
+            <button
+              onClick={() => {
+                if (purchasable) addToCart(product, 1);
+              }}
+              disabled={!purchasable}
+            >
+              <ShoppingBag size={15} />
+              <span>{t("addToCart")}</span>
+              <Arrow size={15} />
+            </button>
+          )}
         </div>
       </div>
     </article>

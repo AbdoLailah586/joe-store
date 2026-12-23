@@ -160,8 +160,14 @@ function safeSettings(settings: any) {
     const ss = { ...copy.sahl_sync_settings };
     const hasSahlToken = Boolean(ss.agent_token);
     delete ss.agent_token;
+    const rev = ss.reverse_sync && typeof ss.reverse_sync === 'object' ? ss.reverse_sync : {};
+    copy.out_of_stock_mode = rev.out_of_stock_mode === 'whatsapp_inquiry' || rev.hide_when_zero === false
+      ? 'whatsapp_inquiry'
+      : 'hide';
     copy.sahl_sync_settings = ss;
     copy.has_sahl_agent_token = hasSahlToken;
+  } else {
+    copy.out_of_stock_mode = 'hide';
   }
   if (hasGatewaySettingsMetadata(settings)) {
     copy.payment_gateway_public = toPublicPaymentGatewayState(settings);
