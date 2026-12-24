@@ -53,8 +53,14 @@ export default function middleware(request) {
   // Allow CORS preflight cleanly
   if (method === 'OPTIONS') return;
 
-  // Preserve authenticated cron jobs & physical thermal print stations
-  if (pathname === '/api/store' && url.searchParams.get('cron') === 'jobs' && request.headers.get('authorization')) {
+  // Preserve authenticated cron jobs, watchdog status probe & physical thermal print stations
+  const cronParam = url.searchParams.get('cron');
+  if (
+    pathname === '/api/store' &&
+    (method === 'GET' || method === 'POST') &&
+    (cronParam === 'jobs' || cronParam === 'watchdog-status') &&
+    request.headers.get('authorization')
+  ) {
     return;
   }
   if (
