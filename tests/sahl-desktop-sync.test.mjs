@@ -23,6 +23,8 @@ import {
   resolveSahlSyncSettings,
   enqueueOrderToSahlDesktop,
   enqueueNewProductsToSahlDesktop,
+  enqueueProductUpdatesToSahlDesktop,
+  enqueueProductDeleteToSahlDesktop,
   splitOrderItemsAcrossBranches,
   enqueueSplitOrderToSahlDesktop,
   enqueueCancelToSahlDesktop,
@@ -828,4 +830,69 @@ test('enqueueNewProductsToSahlDesktop queues create_item before stocktake, skips
   assert.equal(inserted.length, 2);
   assert.equal(inserted[0].items.length, 40);
   assert.equal(inserted[1].items.length, 5);
+});
+
+test('enqueueProductUpdatesToSahlDesktop queues only changed price/name/active fields and preserves -1 when price unchanged', async () => {
+  const inserted = [];
+  const sql = createMockSql((text, params) => {
+    if (text.includes('INSERT INTO sahl_desktop_orders')) {
+      inserted.push({
+        actionType: params[3],
+        branchId: params[5],
+        source: params[6],
+        items: JSON.parse(params[14]),
+      });
+      return [{ id: params[0], order_id: params[1], action_type: params[3], branch_id: params[5] }];
+    }
+    return [];
+  });
+  const cfg = { branches: DEFAULT_SAHL_BRANCHES };
+  const res = await enqueueProductUpdatesToSahlDesktop(sql, [
+    {
+      before: { id: 'p-1', name_ar: 'شاحن قديم', price: 100, is_active: true, specs: { 'الباركود الدولي': '2000000000111' } },
+      after: { id: 'p-1', name_ar: 'شاحن قديم', price: 150, is_active: true, specs: { 'الباركود الدولي': '2000000000111' } },
+    },
+    {
+      before: { id: 'p-2', name_ar: 'جراب X', price: 80, is_active: true, specs: {} },
+      after: { id: 'p-2', name_ar: 'جراب X جديد', price: 80, is_active: false, specs: {} },
+    },
+    {
+      before: { id: 'p-3', name_ar: 'كابل', price: 50, is_active: true, specs: {} },
+      after: { id: 'p-3', name_ar: 'كابل', price: 50, is_active: true, specs: { note: 'desc changed only' } },
+    },
+  ], cfg, { batchTag: '77777777' });
+
+  assert.equal(res.queued, 2);
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0].actionType, 'update_item');
+  assert.equal(inserted[0].items[0].productId, 'p-1');
+  assert.equal(inserted[0].items[0].unitPrice, 150);
+  assert.equal(inserted[0].items[0].newName, undefined);
+  assert.equal(inserted[0].items[1].productId, 'p-2');
+  assert.equal(inserted[0].items[1].unitPrice, -1); // price unchanged -> preserve Sahl price
+  assert.equal(inserted[0].items[1].newName, 'جراب X جديد');
+  assert.equal(inserted[0].items[1].isActive, false);
+});
+
+test('enqueueProductDeleteToSahlDesktop cleans aliases/branch links and queues delete_item on retail_main', async () => {
+  const sql = createMockSql((text, params) => {
+    if (text.includes('INSERT INTO sahl_desktop_orders')) {
+      return [{ id: params[0], order_id: params[1], action_type: params[3], branch_id: params[5] }];
+    }
+    return [];
+  });
+  const cfg = { branches: DEFAULT_SAHL_BRANCHES };
+  const res = await enqueueProductDeleteToSahlDesktop(sql, {
+    id: 'prod-del-1',
+    name_ar: 'سماعة محذوفة',
+    specs: { 'الباركود الدولي': '6941812709999', __product_data: { sku: 'SM-99' } },
+  }, cfg, { batchTag: '88888888' });
+
+  assert.equal(res.queued, true);
+  assert.equal(res.actionType, 'delete_item');
+  assert.equal(res.branchId, 'retail_main');
+  assert.ok(sql.calls.some((c) => c.text.includes('UPDATE sahl_branch_items SET product_id = NULL')));
+  assert.ok(sql.calls.some((c) => c.text.includes('DELETE FROM sahl_item_aliases')));
+  assert.ok(DEFAULT_SAHL_WORKFLOWS.some((w) => w.id === 'update_sahl_item'));
+  assert.ok(DEFAULT_SAHL_WORKFLOWS.some((w) => w.id === 'delete_sahl_item'));
 });

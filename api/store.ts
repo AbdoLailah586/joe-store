@@ -68,6 +68,8 @@ import {
   resolveBranchForAgent,
   enqueueOrderToSahlDesktop,
   enqueueNewProductsToSahlDesktop,
+  enqueueProductUpdatesToSahlDesktop,
+  enqueueProductDeleteToSahlDesktop,
   enqueueSplitOrderToSahlDesktop,
   enqueueCancelToSahlDesktop,
   reconcileSahlDesktopHour,
@@ -3048,6 +3050,29 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         preExistingProductIds = null;
       }
     }
+    let beforeDeleteProductRow: any = null;
+    if (method === 'deleteProduct' && typeof args[0] === 'string' && args[0].trim() && sql?.query) {
+      try {
+        const rows = await sql.query(`SELECT id, name_ar, name_en, price, is_active, specs FROM products WHERE id = $1 LIMIT 1`, [args[0].trim()]);
+        beforeDeleteProductRow = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+      } catch {}
+    }
+    let beforeUpdateProductsMap: Map<string, any> | null = null;
+    if (['updateProduct', 'bulkUpdateProducts', 'toggleProductVisibility'].includes(method) && sql?.query) {
+      try {
+        const updIds = method === 'bulkUpdateProducts' && Array.isArray(args[0])
+          ? args[0].map((x: any) => String(x || '').trim()).filter(Boolean)
+          : typeof args[0] === 'string' && args[0].trim()
+            ? [args[0].trim()]
+            : [];
+        if (updIds.length > 0) {
+          const rows = await sql.query(`SELECT id, name_ar, name_en, price, is_active, specs FROM products WHERE id = ANY($1)`, [updIds]);
+          beforeUpdateProductsMap = new Map((Array.isArray(rows) ? rows : []).map((r: any) => [String(r.id), r]));
+        }
+      } catch {
+        beforeUpdateProductsMap = null;
+      }
+    }
     const result = await store[method](...args);
     if (method === 'updateProductReviewStatus' && args[1] === 'approved' && result?.success) {
       try {
@@ -3143,6 +3168,45 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
             await desktopNewProductSync(sql, newRows, sahlCfg, { excludeIds: preExistingProductIds }).catch(() => {});
           }
         }
+      } catch {}
+    }
+    const desktopProductUpdateSync = deps?.enqueueProductUpdatesToSahlDesktop
+      || (!deps ? enqueueProductUpdatesToSahlDesktop : null);
+    if (
+      desktopProductUpdateSync &&
+      ['updateProduct', 'bulkUpdateProducts', 'toggleProductVisibility'].includes(method) &&
+      result &&
+      result !== false &&
+      result.success !== false &&
+      beforeUpdateProductsMap &&
+      beforeUpdateProductsMap.size > 0 &&
+      sql?.query
+    ) {
+      try {
+        const ids = Array.from(beforeUpdateProductsMap.keys());
+        const afterRows = await sql.query(`SELECT id, name_ar, name_en, price, is_active, specs FROM products WHERE id = ANY($1)`, [ids]);
+        const changes = (Array.isArray(afterRows) ? afterRows : [])
+          .map((after: any) => ({ before: beforeUpdateProductsMap!.get(String(after.id)), after }))
+          .filter((pair: any) => Boolean(pair.before));
+        if (changes.length > 0) {
+          const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => ({})) : {};
+          const sahlCfg = resolveSahlSyncSettings(rawSettings);
+          await desktopProductUpdateSync(sql, changes, sahlCfg).catch(() => {});
+        }
+      } catch {}
+    }
+    const desktopProductDeleteSync = deps?.enqueueProductDeleteToSahlDesktop
+      || (!deps ? enqueueProductDeleteToSahlDesktop : null);
+    if (
+      desktopProductDeleteSync &&
+      method === 'deleteProduct' &&
+      result === true &&
+      beforeDeleteProductRow
+    ) {
+      try {
+        const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => ({})) : {};
+        const sahlCfg = resolveSahlSyncSettings(rawSettings);
+        await desktopProductDeleteSync(sql, beforeDeleteProductRow, sahlCfg).catch(() => {});
       } catch {}
     }
     return result;

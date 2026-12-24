@@ -400,6 +400,36 @@ export const DEFAULT_SAHL_WORKFLOWS = [
     ],
   },
   {
+    id: 'update_sahl_item',
+    name: 'تعديل سعر أو بيانات صنف في سهل (Joe Store → سهل)',
+    description: 'يفتح شاشة البضاعة، يطابق الصنف بالباركود أو الكود أو الاسم، ويعدّل سعر البيع أو الاسم أو حالة التفعيل.',
+    trigger: 'update_item',
+    enabled: true,
+    steps: [
+      { id: 'ui-1', tool: 'ensure_sahl_running', label: 'التأكد من تشغيل سهل', enabled: true, params: { waitSeconds: 20 } },
+      { id: 'ui-2', tool: 'click_trial_button', label: 'الضغط على «تجربة سهل» لو ظاهر', enabled: true, params: { timeout: 10 } },
+      { id: 'ui-3', tool: 'login_sahl', label: 'الدخول من شاشة تسجيل الدخول', enabled: true, params: { username: 'مدير النظام' } },
+      { id: 'ui-4', tool: 'force_focus_sahl', label: 'رفع سهل فوق كل البرامج', enabled: true, params: { makeTopmost: true } },
+      { id: 'ui-5', tool: 'update_item', label: 'تعديل سعر أو بيانات الصنف في بطاقة البضاعة', enabled: true, params: {} },
+      { id: 'ui-6', tool: 'send_server_ack', label: 'إرسال تأكيد التعديل (ACK)', enabled: true, params: {} },
+    ],
+  },
+  {
+    id: 'delete_sahl_item',
+    name: 'حذف صنف من سهل (Joe Store → سهل)',
+    description: 'يفتح شاشة البضاعة ويحذف الصنف المطابق بالضبط؛ لو سهل رفض الحذف يحوّله تلقائياً إلى صنف غير نشط.',
+    trigger: 'delete_item',
+    enabled: true,
+    steps: [
+      { id: 'di-1', tool: 'ensure_sahl_running', label: 'التأكد من تشغيل سهل', enabled: true, params: { waitSeconds: 20 } },
+      { id: 'di-2', tool: 'click_trial_button', label: 'الضغط على «تجربة سهل» لو ظاهر', enabled: true, params: { timeout: 10 } },
+      { id: 'di-3', tool: 'login_sahl', label: 'الدخول من شاشة تسجيل الدخول', enabled: true, params: { username: 'مدير النظام' } },
+      { id: 'di-4', tool: 'force_focus_sahl', label: 'رفع سهل فوق كل البرامج', enabled: true, params: { makeTopmost: true } },
+      { id: 'di-5', tool: 'delete_item', label: 'حذف الصنف (أو تعطيله لو مرتبط بفواتير)', enabled: true, params: {} },
+      { id: 'di-6', tool: 'send_server_ack', label: 'إرسال تأكيد الحذف (ACK)', enabled: true, params: {} },
+    ],
+  },
+  {
     id: 'reverse_sahl_to_server',
     name: 'مزامنة عكسية (سهل → Joe Store)',
     description: 'يقرأ تغييرات البضاعة والفواتير والحسابات والخزينة من سهل ويرسلها لـ Joe Store بدون أي Loop.',
@@ -1038,13 +1068,16 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
       quantity: String(input.actionType || '') === 'stocktake'
         ? Math.max(0, Number(line?.quantity ?? 0))
         : Math.max(0.001, Number(line?.quantity || 1)),
-      unitPrice: String(input.actionType || '') === 'stocktake' && Number(line?.unitPrice) === -1
+      unitPrice: ['stocktake', 'update_item'].includes(String(input.actionType || '')) && Number(line?.unitPrice) === -1
         ? -1
         : Math.max(0, Number(line?.unitPrice ?? line?.price ?? p?.price ?? 0)),
+      ...(line?.oldName ? { oldName: String(line.oldName).trim() } : {}),
+      ...(line?.newName ? { newName: String(line.newName).trim() } : {}),
+      ...(line?.isActive !== undefined ? { isActive: Boolean(line.isActive) } : {}),
     };
   }).filter((l) => Boolean(l.barcode || l.productId));
 
-  const validActions = new Set(['sale', 'cancel_sale', 'sales_return', 'purchase', 'purchase_return', 'stock_adjust', 'stocktake', 'create_item']);
+  const validActions = new Set(['sale', 'cancel_sale', 'sales_return', 'purchase', 'purchase_return', 'stock_adjust', 'stocktake', 'create_item', 'update_item', 'delete_item']);
   const actionType = validActions.has(String(input.actionType || '')) ? String(input.actionType) : 'sale';
   const targetSahlInvoice = input.targetSahlInvoice ? String(input.targetSahlInvoice).trim().slice(0, 64) : null;
   const branchId = String(input.branchId || input.branch_id || 'retail_main').trim().slice(0, 48) || 'retail_main';
@@ -1193,6 +1226,117 @@ export async function enqueueNewProductsToSahlDesktop(sql, products, cfg = null,
   }
 
   return { queued, stockQueued, branchId, jobs };
+}
+
+export async function enqueueProductUpdatesToSahlDesktop(sql, changes, cfg = null, options = {}) {
+  const list = Array.isArray(changes) ? changes : [];
+  if (!list.length) return { queued: 0, branchId: null, jobs: [] };
+
+  const branchId = String(options.branchId || resolvePrimaryOnlineBranchId(cfg || {}) || 'retail_main').trim() || 'retail_main';
+  const batchTag = String(options.batchTag || Date.now()).slice(-8);
+  const chunkSize = Math.max(1, Math.min(80, Number(options.chunkSize) || 40));
+
+  const items = [];
+  for (const ch of list) {
+    if (!ch || typeof ch !== 'object') continue;
+    const before = ch.before && typeof ch.before === 'object' ? ch.before : {};
+    const after = ch.after && typeof ch.after === 'object' ? ch.after : {};
+    const pid = String(after.id || before.id || '').trim();
+    if (!pid) continue;
+
+    const priceChanged = after.price != null && Number.isFinite(Number(after.price)) && Number(after.price) !== Number(before.price);
+    const oldName = String(before.name_ar || before.name_en || '').trim();
+    const afterName = String(after.name_ar || after.name_en || oldName || pid).trim();
+    const nameChanged = Boolean(afterName && oldName && afterName !== oldName);
+    const activeChanged = after.is_active !== undefined && before.is_active !== undefined && Boolean(after.is_active) !== Boolean(before.is_active);
+    if (!priceChanged && !nameChanged && !activeChanged) continue;
+
+    const specs = (after.specs && typeof after.specs === 'object') ? after.specs : (before.specs && typeof before.specs === 'object' ? before.specs : {});
+    const pData = specs.__product_data && typeof specs.__product_data === 'object' ? specs.__product_data : {};
+    const intlBc = String(specs['الباركود الدولي'] || '').trim();
+    const sku = String(pData.sku || '').trim();
+    const code = String(pData.source_item_code || specs['كود الصنف'] || sku || '').trim();
+    const barcode = String(intlBc || sku || code || pid).trim();
+    const barcodes = Array.from(new Set([barcode, intlBc, sku, code, pid].filter(Boolean)));
+    items.push({
+      barcode,
+      barcodes,
+      code,
+      productId: pid,
+      name: oldName || afterName,
+      oldName: oldName || afterName,
+      ...(nameChanged ? { newName: afterName } : {}),
+      quantity: 1,
+      unitPrice: priceChanged ? Math.max(0, Number(after.price)) : -1,
+      ...(activeChanged ? { isActive: Boolean(after.is_active) } : {}),
+    });
+  }
+
+  if (!items.length) return { queued: 0, branchId, jobs: [] };
+
+  let queued = 0;
+  const jobs = [];
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const chunk = items.slice(i, i + chunkSize);
+    const suffix = items.length > chunkSize ? `-${Math.floor(i / chunkSize) + 1}` : '';
+    const orderId = chunk.length === 1
+      ? `UPD-AUTO-${chunk[0].productId}-${batchTag}`
+      : `UPD-AUTO-BATCH-${batchTag}${suffix}`;
+    const res = await enqueueOrderToSahlDesktop(sql, {
+      orderId,
+      orderNumber: `UPD-${batchTag}${suffix}`,
+      actionType: 'update_item',
+      branchId,
+      source: 'auto_product_update',
+      notes: chunk.length === 1
+        ? `تعديل تلقائي من Joe Store: ${chunk[0].newName || chunk[0].name}`
+        : `تعديل أسعار/بيانات ${chunk.length} أصناف تلقائياً من Joe Store`,
+      items: chunk,
+    });
+    if (res?.queued) queued += chunk.length;
+    jobs.push(res);
+  }
+  return { queued, branchId, jobs };
+}
+
+export async function enqueueProductDeleteToSahlDesktop(sql, productRow, cfg = null, options = {}) {
+  const pid = String(productRow?.id || '').trim();
+  if (!pid) return { queued: false, branchId: null };
+
+  const branchId = String(options.branchId || resolvePrimaryOnlineBranchId(cfg || {}) || 'retail_main').trim() || 'retail_main';
+  const batchTag = String(options.batchTag || Date.now()).slice(-8);
+  const specs = productRow?.specs && typeof productRow.specs === 'object' ? productRow.specs : {};
+  const pData = specs.__product_data && typeof specs.__product_data === 'object' ? specs.__product_data : {};
+  const intlBc = String(specs['الباركود الدولي'] || '').trim();
+  const sku = String(pData.sku || '').trim();
+  const code = String(pData.source_item_code || specs['كود الصنف'] || sku || '').trim();
+  const barcode = String(intlBc || sku || code || pid).trim();
+  const barcodes = Array.from(new Set([barcode, intlBc, sku, code, pid].filter(Boolean)));
+  const name = String(productRow?.name_ar || productRow?.name_en || pid).trim();
+
+  await ensureSahlDesktopTables(sql);
+  // Clean orphaned links in Joe Store so deleted products never linger in branch mappings
+  await sql.query(`UPDATE sahl_branch_items SET product_id = NULL, updated_at = NOW() WHERE product_id = $1`, [pid]).catch(() => {});
+  await sql.query(`DELETE FROM sahl_item_aliases WHERE product_id = $1`, [pid]).catch(() => {});
+
+  const res = await enqueueOrderToSahlDesktop(sql, {
+    orderId: `DEL-AUTO-${pid}-${batchTag}`,
+    orderNumber: `DEL-${batchTag}`,
+    actionType: 'delete_item',
+    branchId,
+    source: 'auto_product_delete',
+    notes: `حذف تلقائي من Joe Store: ${name} (مع تحويله لغير نشط لو مرتبط بفواتير)`,
+    items: [{
+      barcode,
+      barcodes,
+      code,
+      productId: pid,
+      name,
+      quantity: 1,
+      unitPrice: 0,
+    }],
+  });
+  return res;
 }
 
 function normalizeQueueLine(line, actionType = 'sale') {

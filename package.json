@@ -19,6 +19,7 @@
     "fflate": "^0.8.3",
     "google-auth-library": "^11.2.0",
     "googleapis": "^190.0.0",
+    "jsqr": "^1.4.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.475.0",
     "nodemailer": "^10.0.13",
@@ -26,6 +27,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "read-excel-file": "^9.3.20",
+    "tesseract.js": "^7.0.0",
     "write-excel-file": "^4.1.1"
   },
   "devDependencies": {

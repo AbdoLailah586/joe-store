@@ -56,6 +56,8 @@ const ACTION_LABELS: Record<string, { label: string; cls: string }> = {
   stock_adjust: { label: 'تسوية مخزن', cls: 'bg-amber-100 text-amber-800' },
   stocktake: { label: 'جرد مخزن', cls: 'bg-teal-100 text-teal-800' },
   create_item: { label: 'إضافة صنف جديد', cls: 'bg-indigo-100 text-indigo-800' },
+  update_item: { label: 'تعديل سعر / صنف', cls: 'bg-amber-100 text-amber-800' },
+  delete_item: { label: 'حذف / تعطيل صنف', cls: 'bg-rose-100 text-rose-800' },
 };
 
 const ENTITY_LABELS: Record<string, string> = {
