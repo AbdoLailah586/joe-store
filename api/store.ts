@@ -3295,6 +3295,7 @@ export default async function handler(req:any,res:any,deps?:any) {
         sahlFailedOrders,
         sahlUnappliedEvents,
         sahlLatestEvent,
+        sahlHeartbeat,
         sahlAudits,
         sahlFailedCmds,
         negativeStock,
@@ -3304,9 +3305,10 @@ export default async function handler(req:any,res:any,deps?:any) {
       ] = await Promise.all([
         safeQuery(`SELECT id, severity, source, message, order_number, metadata, created_at FROM system_alerts WHERE resolved = false ORDER BY created_at DESC LIMIT 40`),
         safeQuery(`SELECT status, COUNT(*)::int AS cnt FROM sahl_desktop_orders GROUP BY status`),
-        safeQuery(`SELECT id, order_number, branch_id, action_type, attempts, last_error, updated_at FROM sahl_desktop_orders WHERE status = 'failed' OR (status IN ('pending','claimed') AND updated_at < NOW() - INTERVAL '30 minutes') ORDER BY updated_at DESC LIMIT 25`),
+        safeQuery(`SELECT s.id, s.order_number, s.branch_id, s.action_type, s.attempts, s.last_error, s.updated_at, COALESCE(o.status, '') AS order_status FROM sahl_desktop_orders s LEFT JOIN orders o ON o.id = s.order_id OR o.order_number = s.order_number WHERE s.status = 'failed' OR (s.status IN ('pending','claimed') AND s.updated_at < NOW() - INTERVAL '30 minutes') ORDER BY s.updated_at DESC LIMIT 25`),
         safeQuery(`SELECT COUNT(*)::int AS cnt FROM sahl_desktop_events WHERE applied_to_store = false`),
         safeQuery(`SELECT MAX(created_at) AS latest_event_at FROM sahl_desktop_events`),
+        safeQuery(`SELECT settings->'sahl_sync_settings'->'agent_heartbeat'->>'agent_id' AS agent_id, settings->'sahl_sync_settings'->'agent_heartbeat'->>'branch_id' AS branch_id, settings->'sahl_sync_settings'->'agent_heartbeat'->>'sahl_state' AS sahl_state, settings->'sahl_sync_settings'->'agent_heartbeat'->>'last_seen_at' AS last_seen_at, settings->'sahl_sync_settings'->'agent_heartbeat'->'last_run'->>'status' AS last_run_status, LEFT(COALESCE(settings->'sahl_sync_settings'->'agent_heartbeat'->'last_run'->>'error', ''), 200) AS last_run_error FROM store_settings WHERE id = 'main' LIMIT 1`),
         safeQuery(`SELECT id, run_type, still_pending, still_failed, requeued_stuck, summary, created_at FROM sahl_desktop_audits ORDER BY created_at DESC LIMIT 5`),
         safeQuery(`SELECT id, branch_id, kind, status, result_text, created_at FROM sahl_desktop_commands WHERE status = 'failed' ORDER BY created_at DESC LIMIT 10`),
         safeQuery(`SELECT COUNT(*)::int AS cnt FROM sahl_branch_items WHERE stock_qty < 0`),
@@ -3314,6 +3316,7 @@ export default async function handler(req:any,res:any,deps?:any) {
         safeQuery(`SELECT job_type, status, COUNT(*)::int AS cnt FROM background_jobs GROUP BY job_type, status`),
         safeQuery(`SELECT COUNT(*)::int AS cnt FROM data_breach_reports WHERE status = 'open'`)
       ]);
+      const hbRow = Array.isArray(sahlHeartbeat) && sahlHeartbeat[0] ? sahlHeartbeat[0] : null;
       return res.status(200).json({
         ok: true,
         timestamp: new Date().toISOString(),
@@ -3324,6 +3327,14 @@ export default async function handler(req:any,res:any,deps?:any) {
           problemOrders: sahlFailedOrders,
           unappliedEventsCount: Number(sahlUnappliedEvents?.[0]?.cnt || 0),
           latestEventAt: sahlLatestEvent?.[0]?.latest_event_at || null,
+          agentHeartbeat: hbRow ? {
+            agentId: hbRow.agent_id || null,
+            branchId: hbRow.branch_id || null,
+            sahlState: hbRow.sahl_state || null,
+            lastSeenAt: hbRow.last_seen_at || null,
+            lastRunStatus: hbRow.last_run_status || null,
+            lastRunError: hbRow.last_run_error || null
+          } : null,
           recentAudits: sahlAudits,
           failedCommands: sahlFailedCmds,
           negativeBranchStockCount: Number(negativeStock?.[0]?.cnt || 0)
