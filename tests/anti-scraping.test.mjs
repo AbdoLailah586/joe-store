@@ -129,6 +129,25 @@ test('Edge middleware blocks AI crawlers & spoofed API scrapers with Amazon-styl
   // 7. Cron & payment webhook safety: payment-callback excluded from matcher; robots.txt excluded
   assert.match(middlewareConfig.matcher[0], /api\/payment-callback/);
   assert.match(middlewareConfig.matcher[0], /robots/);
+
+  // 8. Authenticated cron=watchdog-status & cron=jobs pass middleware even with CLI/Node UA; missing auth is blocked
+  const watchdogAuth = middleware(mkEdgeReq('https://www.joestore-eg.com/api/store?cron=watchdog-status', {
+    headers: { 'user-agent': 'curl/8.4.0', authorization: 'Bearer test-cron-secret' }
+  }));
+  assert.equal(watchdogAuth, undefined);
+  const watchdogNoAuth = middleware(mkEdgeReq('https://www.joestore-eg.com/api/store?cron=watchdog-status', {
+    headers: { 'user-agent': 'curl/8.4.0' }
+  }));
+  assert.equal(watchdogNoAuth.status, 403);
+  const watchdogNoAuthBrowserUa = middleware(mkEdgeReq('https://www.joestore-eg.com/api/store?cron=watchdog-status', {
+    headers: { 'user-agent': realUa, host: 'www.joestore-eg.com' }
+  }));
+  assert.equal(watchdogNoAuthBrowserUa.status, 403);
+  const jobsAuth = middleware(mkEdgeReq('https://www.joestore-eg.com/api/store?cron=jobs', {
+    method: 'POST',
+    headers: { 'user-agent': 'node', authorization: 'Bearer test-cron-secret' }
+  }));
+  assert.equal(jobsAuth, undefined);
 });
 
 test('api/store blocks scraper User-Agents and rate-limits excessive catalog polling with 429 BOT_CHECK_DETECTED', async () => {
