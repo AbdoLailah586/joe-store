@@ -39,6 +39,18 @@ export function BrandGlyph({ kind, className = 'w-4 h-4' }: { kind: SocialKey; c
   );
 }
 
+function safeSocialHref(raw: string | undefined, expectedHost: string, fallback: string): string {
+  const value = String(raw || '').trim();
+  if (!value) return fallback;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return fallback;
+    const host = parsed.hostname.toLowerCase();
+    if (host === expectedHost || host.endsWith(`.${expectedHost}`)) return parsed.toString();
+  } catch {}
+  return fallback;
+}
+
 export const SocialIconLinks: React.FC = () => {
   const { settings } = useStore();
   const { language } = useLanguage();
@@ -50,17 +62,17 @@ export const SocialIconLinks: React.FC = () => {
     {
       key: 'tiktok',
       label: 'TikTok',
-      href: settings.tiktok_url?.includes('tiktok.com') ? settings.tiktok_url : 'https://www.tiktok.com/@joestore2026'
+      href: safeSocialHref(settings.tiktok_url, 'tiktok.com', 'https://www.tiktok.com/@joestore2026')
     },
     {
       key: 'instagram',
       label: 'Instagram',
-      href: settings.instagram_url?.startsWith('http') ? settings.instagram_url : 'https://www.instagram.com/joestorejoe/'
+      href: safeSocialHref(settings.instagram_url, 'instagram.com', 'https://www.instagram.com/joestorejoe/')
     },
     {
       key: 'facebook',
       label: 'Facebook',
-      href: settings.facebook_url?.startsWith('http') ? settings.facebook_url : 'https://www.facebook.com/JOESTORE2022'
+      href: safeSocialHref(settings.facebook_url, 'facebook.com', 'https://www.facebook.com/JOESTORE2022')
     }
   ];
 

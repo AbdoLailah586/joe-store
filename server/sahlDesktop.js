@@ -1715,9 +1715,20 @@ export async function reconcileSahlDesktopHour(sql, cfg, opts = {}) {
   const cMap = new Map(countsRows.map((r) => [r.status, r.cnt]));
   const alreadySynced = Number(cMap.get('synced') || 0);
   const stillPending = Number(cMap.get('pending') || 0) + Number(cMap.get('claimed') || 0);
-  const stillFailed = Number(cMap.get('failed') || 0);
+  const totalFailed = Number(cMap.get('failed') || 0);
+  // Count only active, non-cancelled, non-legacy-admin failed orders so old cancelled/test rows do not spam critical alerts.
+  const activeFailedRows = await sql.query(
+    `SELECT COUNT(*)::int AS cnt
+     FROM sahl_desktop_orders s
+     LEFT JOIN orders o ON o.id = s.order_id OR o.order_number = s.order_number
+     WHERE s.status = 'failed'
+       AND s.order_id NOT LIKE 'ADMIN-%'
+       AND COALESCE(o.status, '') NOT IN ('cancelled', 'refunded')`
+  ).catch(() => [{ cnt: totalFailed }]);
+  const stillFailed = Number(activeFailedRows?.[0]?.cnt ?? totalFailed);
+  const legacyOrCancelledFailed = Math.max(0, totalFailed - stillFailed);
 
-  const summary = `فحص ${ordRows.length} طلب | ناقص أُضيف: ${queuedMissing} | معلق أُعيد: ${stuck.length} | فاشل أُعيد: ${failed.length} | مكتمل: ${alreadySynced} | انتظار: ${stillPending}`;
+  const summary = `فحص ${ordRows.length} طلب | ناقص أُضيف: ${queuedMissing} | معلق أُعيد: ${stuck.length} | فاشل أُعيد: ${failed.length} | مكتمل: ${alreadySynced} | انتظار: ${stillPending} | فاشل نشط: ${stillFailed}${legacyOrCancelledFailed ? ` (ملغي/قديم: ${legacyOrCancelledFailed})` : ''}`;
   const auditId = `sa-${randomUUID().slice(0, 14)}`;
   const inserted = await sql.query(
     `INSERT INTO sahl_desktop_audits (
@@ -1729,7 +1740,12 @@ export async function reconcileSahlDesktopHour(sql, cfg, opts = {}) {
       auditId, runType, windowStart.toISOString(), windowEnd.toISOString(),
       ordRows.length, queuedMissing, stuck.length, failed.length,
       alreadySynced, stillPending, stillFailed, summary,
-      JSON.stringify({ stuckIds: stuck.map((r) => r.order_id), failedIds: failed.map((r) => r.order_id) }),
+      JSON.stringify({
+        stuckIds: stuck.map((r) => r.order_id),
+        failedIds: failed.map((r) => r.order_id),
+        totalFailed,
+        legacyOrCancelledFailed,
+      }),
     ]
   );
 

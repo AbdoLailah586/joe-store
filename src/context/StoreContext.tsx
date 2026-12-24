@@ -348,7 +348,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [sessionId] = useState<string>(() => {
     let sid = readStorage('joe_session_id');
     if (!sid) {
-      sid = `sess_${Math.random().toString(36).substring(2, 9)}_${Date.now()}`;
+      const rand = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+        : Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+      sid = `sess_${rand}_${Date.now()}`;
       writeStorage('joe_session_id', sid);
     }
     return sid;

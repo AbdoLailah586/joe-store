@@ -65,7 +65,10 @@ function getClientSessionId(): string {
   try {
     let sid = localStorage.getItem('joe_session_id');
     if (!sid) {
-      sid = `ses-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      const rand = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+        : Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+      sid = `ses-${Date.now()}-${rand}`;
       localStorage.setItem('joe_session_id', sid);
     }
     return sid;
