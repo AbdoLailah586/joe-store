@@ -213,21 +213,59 @@ export async function recordOperationalAlert(
     }
   } catch {}
 
+const HUMAN_ALERT_LABELS: Record<string, { badge: string; title: string; hint: string }> = {
+  'sahl.orderSyncFailed': { badge: '🔴 مهم', title: 'طلب ما اتسجلش في برنامج سهل', hint: 'افتح برنامج سهل أو راجع الطلب من لوحة التحكم.' },
+  'sahl.commandFailed': { badge: '🟡 تنبيه بسيط', title: 'أمر ما اتنفذش على جهاز سهل', hint: 'تأكد إن جهاز سهل شغّال والبرنامج مفتوح.' },
+  'sahl.reconcileIssues': { badge: '🟡 متابعة', title: 'في طلبات نشطة متأخرة مع برنامج سهل', hint: 'راجع الطلبات المعلّقة في قسم سهل.' },
+  'client.react_crash': { badge: '🔴 مهم', title: 'صفحة قفلت بخطأ عند عميل', hint: 'المراقب الساعي هيراجعها ويبعتلك لو محتاجة تعديل.' },
+  'client.js_error': { badge: '🟡 تنبيه بسيط', title: 'خطأ صغير ظهر في متصفح عميل', hint: 'لو اتكرر هنبعتلك ملخص بالحل.' },
+  'client.unhandled_rejection': { badge: '🟡 تنبيه بسيط', title: 'عملية اتعطلت عند عميل', hint: 'مش مؤثرة على كل المتجر غالباً.' },
+  'client.slow_page': { badge: '🟡 تنبيه بسيط', title: 'صفحة فتحت ببطء', hint: 'تابع لو اتكررت تاني.' },
+  'perf.slowApi': { badge: '🟡 تنبيه بسيط', title: 'استجابة المتجر كانت بطيئة لحظياً', hint: 'غالباً ضغط أو استيقاظ السيرفر.' },
+  'auth.bruteForceBlocked': { badge: '🔴 أمان', title: 'محاولة دخول فاشلة متكررة اتوقفت', hint: 'الحساب اتقفل مؤقتاً تلقائياً للحماية.' },
+  'security.agentAuthFailed': { badge: '🔴 أمان', title: 'محاولة دخول غير مصرح بها على رابط سهل/الطباعة', hint: 'الطلب اترفض تلقائياً والحماية شغالة.' },
+  'security.csrfBlocked': { badge: '🟡 أمان', title: 'طلب خارجي غريب اترفض تلقائياً', hint: 'الحماية شغالة ومفيش حاجة اتنفذت.' },
+  'security.botBlocked': { badge: '🟢 حماية', title: 'بوت أو برنامج سحب بيانات اتمنع', hint: 'حاجة روتينية — مفيش خطر.' },
+  'legal.dataBreachReport': { badge: '🚨 عاجل', title: 'وصل بلاغ خصوصية أو أمان جديد', hint: 'محتاج مراجعتك خلال 48 ساعة.' },
+  'api.unhandledError': { badge: '🚨 عاجل', title: 'خطأ مفاجئ في الموقع', hint: 'المراقب الساعي هيتابع ويبلغك بالنتيجة.' },
+};
+
+function formatHumanWhatsAppAlert(params: {
+  severity: AlertSeverity;
+  source: string;
+  message: string;
+  orderNumber?: string;
+  gatewayTxnId?: string;
+  metadata?: Record<string, any>;
+}): string {
+  const mapped = HUMAN_ALERT_LABELS[params.source];
+  const fallbackBadge = params.severity === 'critical'
+    ? '🚨 عاجل'
+    : params.severity === 'error'
+      ? '🔴 مهم'
+      : params.severity === 'warn'
+        ? '🟡 تنبيه بسيط'
+        : '🟢 معلومة';
+  const badge = mapped?.badge || fallbackBadge;
+  const title = mapped?.title || 'تنبيه من متجر JOE Store';
+  const pagePath = params.metadata?.path ? `الصفحة: ${String(params.metadata.path).slice(0, 120)}` : '';
+  const sourceNote = params.metadata?.ip ? `المصدر: ${String(params.metadata.ip).slice(0, 64)}` : '';
+  return [
+    `${badge} — *${title}*`,
+    params.orderNumber ? `رقم الطلب: #${params.orderNumber}` : '',
+    params.gatewayTxnId ? `مرجع الدفع: ${params.gatewayTxnId}` : '',
+    pagePath,
+    sourceNote,
+    `التفاصيل: ${String(params.message || '').slice(0, 320)}`,
+    mapped?.hint ? `المطلوب: ${mapped.hint}` : ''
+  ].filter(Boolean).join('\n');
+}
+
   if (params.notifyAdmin) {
     try {
       const crm = resolveCrmConfig(params.settings);
       if (crm.configured && crm.adminAlertRecipients.length > 0) {
-        const sourceIp = params.metadata?.ip ? `المصدر/IP: ${String(params.metadata.ip).slice(0, 64)}` : '';
-        const pagePath = params.metadata?.path ? `الصفحة/المسار: ${String(params.metadata.path).slice(0, 140)}` : '';
-        const alertText = [
-          `🚨 *تنبيه تشغيلي عاجل (${params.severity.toUpperCase()}) - JOE Store*`,
-          `المصدر: ${params.source}`,
-          params.orderNumber ? `رقم الطلب: #${params.orderNumber}` : '',
-          params.gatewayTxnId ? `مرجع البوابة: ${params.gatewayTxnId}` : '',
-          pagePath,
-          sourceIp,
-          `التفاصيل: ${params.message}`
-        ].filter(Boolean).join('\n');
+        const alertText = formatHumanWhatsAppAlert(params);
 
         await Promise.allSettled(
           crm.adminAlertRecipients.map((recipient: string) =>

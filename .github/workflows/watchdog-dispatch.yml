@@ -58,7 +58,8 @@ jobs:
           import { sendWhatsAppNotification } from './scripts/neon_backup_helpers.mjs';
 
           const started = Date.now();
-          let healthLine = 'غير معروف';
+          let siteOk = false;
+          let siteStatusText = 'جاري التحقق من حالة الموقع';
           let alertCount = 0;
           let sahlFailed = 0;
 
@@ -69,13 +70,16 @@ jobs:
                 signal: AbortSignal.timeout(12000)
               });
               const data = await res.json().catch(() => null);
-              healthLine = `HTTP ${res.status} (${Date.now() - started}ms, DB: ${data?.dbLatencyMs ?? '?'}ms)`;
               if (res.ok && data?.ok) {
+                siteOk = true;
+                siteStatusText = 'المتجر وقاعدة البيانات شغالين تمام ✅';
                 alertCount = Array.isArray(data.openAlerts) ? data.openAlerts.length : 0;
                 sahlFailed = Array.isArray(data.sahl?.problemOrders) ? data.sahl.problemOrders.length : 0;
+              } else {
+                siteStatusText = 'في مشكلة محتاجة فحص في الموقع أو قاعدة البيانات ⚠️';
               }
-            } catch (err) {
-              healthLine = `فشل الاتصال بـ watchdog-status: ${err?.message || err}`;
+            } catch {
+              siteStatusText = 'الموقع بطيء أو ماردش في الوقت المحدد ⚠️';
             }
           } else if (process.env.DATABASE_URL) {
             const sql = neon(process.env.DATABASE_URL);
@@ -83,17 +87,29 @@ jobs:
             const [s] = await sql`SELECT COUNT(*)::int AS cnt FROM sahl_desktop_orders WHERE status = 'failed'`.catch(() => [{ cnt: 0 }]);
             alertCount = Number(a?.cnt || 0);
             sahlFailed = Number(s?.cnt || 0);
-            healthLine = `فحص مباشر عبر DB (${Date.now() - started}ms)`;
+            siteOk = true;
+            siteStatusText = 'تم الفحص مباشرة من قاعدة البيانات';
           }
 
+          const srcRaw = String(process.env.EVENT_SOURCE || 'manual');
+          const friendlySource = {
+            'sahl.reconcileIssues': 'متابعة طلبات برنامج سهل',
+            'sahl.orderSyncFailed': 'فشل تسجيل طلب في سهل',
+            'api.unhandledError': 'خطأ مفاجئ في الموقع',
+            'auth.bruteForceBlocked': 'محاولة دخول فاشلة متكررة اتوقفت',
+            'security.agentAuthFailed': 'محاولة دخول غير مصرح بها اتمنعت',
+            'legal.dataBreachReport': 'بلاغ خصوصية أو أمان جديد'
+          }[srcRaw] || 'تنبيه مهم في المتجر';
+
+          const badge = siteOk ? '🟡 *متابعة فورية — JOE Store*' : '🚨 *خطر عاجل — JOE Store*';
           const lines = [
-            `⚡ *تشغيل طوارئ فوري — JOE Store Watchdog*`,
-            `المصدر: ${process.env.EVENT_SOURCE || 'manual'} (${process.env.EVENT_SEVERITY || 'critical'})`,
-            process.env.EVENT_ALERT_ID ? `معرّف التنبيه: ${process.env.EVENT_ALERT_ID}` : '',
-            process.env.EVENT_SUMMARY ? `الملخص: ${process.env.EVENT_SUMMARY}` : '',
-            `فحص الموقع الحي: ${healthLine}`,
-            `تنبيهات مفتوحة (آخر ساعة): ${alertCount}`,
-            `طلبات Sahl فاشلة حالياً: ${sahlFailed}`,
+            badge,
+            `*السبب:* ${friendlySource}`,
+            process.env.EVENT_SUMMARY ? `*التفاصيل:* ${process.env.EVENT_SUMMARY}` : '',
+            `*حالة المتجر الآن:* ${siteStatusText}`,
+            sahlFailed > 0 ? `*طلبات محتاجة مراجعة مع سهل:* ${sahlFailed}` : '*طلبات سهل:* مفيش تراكم جديد',
+            alertCount > 0 ? `*تنبيهات مفتوحة حالياً:* ${alertCount}` : '*تنبيهات مفتوحة:* مفيش',
+            `*الخطوة الجاية:* المراقب الساعي هيتابع ويقولك لو محتاج تتدخل.`
           ].filter(Boolean);
 
           console.log(lines.join('\n'));
