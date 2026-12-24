@@ -1,0 +1,323 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
+import { createRequire } from 'node:module';
+import * as botShield from '../lib/botShield.js';
+import * as access from '../lib/access.js';
+import * as totp from '../lib/totp.js';
+import { passwordHash, passwordMatches } from '../lib/session.js';
+
+const require = createRequire(import.meta.url);
+
+function compile(file, mocks = {}) {
+  const source = fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  const code = ts.transpileModule(source, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2020,
+      module: ts.ModuleKind.CommonJS,
+      jsx: ts.JsxEmit.ReactJSX,
+      esModuleInterop: true
+    }
+  }).outputText;
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', code)((id) => mocks[id] || require(id), module, module.exports);
+  return module.exports;
+}
+
+const address = compile('src/utils/deliveryAddress.ts');
+
+test('whatsappCrm normalizes bare Railway hostname and resolves WHATSAPP_CRM_TO / ADMIN_WHATSAPP_TO recipients', () => {
+  const prevCrmUrl = process.env.WHATSAPP_CRM_URL;
+  const prevCrmTo = process.env.WHATSAPP_CRM_TO;
+  const prevAdminAlert = process.env.ADMIN_ALERT_WHATSAPP;
+  const prevAdminTo = process.env.ADMIN_WHATSAPP_TO;
+  try {
+    delete process.env.ADMIN_ALERT_WHATSAPP;
+    delete process.env.ADMIN_WHATSAPP_TO;
+    process.env.WHATSAPP_CRM_URL = 'whatsapp-pro-crm-production-613b.up.railway.app/';
+    process.env.WHATSAPP_CRM_TO = '01554826209';
+
+    const crm = compile('server/whatsappCrm.ts', {
+      '../src/utils/deliveryAddress.js': address,
+      './monitoring.js': { fetchWithTimeout: fetch, logStructured() {}, recordOperationalAlert: async () => {} }
+    });
+    assert.equal(crm.normalizeCrmBaseUrl('whatsapp-pro-crm-production-613b.up.railway.app/'), 'https://whatsapp-pro-crm-production-613b.up.railway.app');
+    assert.equal(crm.normalizeCrmBaseUrl('http://127.0.0.1:5000/'), 'http://127.0.0.1:5000');
+
+    const cfg = crm.resolveCrmConfig({});
+    assert.equal(cfg.baseUrl, 'https://whatsapp-pro-crm-production-613b.up.railway.app');
+    assert.deepEqual(cfg.adminAlertRecipients, ['201554826209']);
+
+    delete process.env.WHATSAPP_CRM_TO;
+    process.env.ADMIN_WHATSAPP_TO = '201001234567';
+    assert.deepEqual(crm.resolveAdminAlertRecipients({}), ['201001234567']);
+  } finally {
+    if (prevCrmUrl === undefined) delete process.env.WHATSAPP_CRM_URL; else process.env.WHATSAPP_CRM_URL = prevCrmUrl;
+    if (prevCrmTo === undefined) delete process.env.WHATSAPP_CRM_TO; else process.env.WHATSAPP_CRM_TO = prevCrmTo;
+    if (prevAdminAlert === undefined) delete process.env.ADMIN_ALERT_WHATSAPP; else process.env.ADMIN_ALERT_WHATSAPP = prevAdminAlert;
+    if (prevAdminTo === undefined) delete process.env.ADMIN_WHATSAPP_TO; else process.env.ADMIN_WHATSAPP_TO = prevAdminTo;
+  }
+});
+
+test('monitoring deduplicates repeated alerts in memory and DB and dispatches critical workflow once', async () => {
+  const inserted = [];
+  const sentWa = [];
+  const dispatched = [];
+  const prevFetch = globalThis.fetch;
+  const prevGhToken = process.env.GITHUB_WATCHDOG_TOKEN;
+
+  globalThis.fetch = async (url, init) => {
+    dispatched.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null });
+    return new Response(null, { status: 204 });
+  };
+  process.env.GITHUB_WATCHDOG_TOKEN = 'test-gh-token';
+
+  try {
+    const mon = compile('server/monitoring.ts', {
+      './whatsappCrm.js': {
+        resolveCrmConfig: () => ({ configured: true, adminAlertRecipients: ['201554826209'] }),
+        dispatchWhatsAppViaCrm: async (_sql, params) => { sentWa.push(params); return { success: true }; }
+      }
+    });
+    mon.clearAlertCooldownCache();
+
+    let dbHasRecent = false;
+    const sql = Object.assign(
+      async (strings, ...vals) => {
+        const q = strings.join('?');
+        if (/SELECT id FROM system_alerts/i.test(q)) return dbHasRecent ? [{ id: 'alt-existing' }] : [];
+        if (/INSERT INTO system_alerts/i.test(q)) { inserted.push(vals); return []; }
+        return [];
+      },
+      { query: async () => [] }
+    );
+
+    // First critical alert inserts, sends WhatsApp, dispatches workflow
+    await mon.recordOperationalAlert(sql, {
+      severity: 'critical',
+      source: 'sahl.orderSyncFailed',
+      message: 'Sahl crashed',
+      dedupeKey: 'sahl-fail:j1:sale:crit',
+      dedupeWindowSeconds: 600,
+      notifyAdmin: true
+    });
+    // Immediate duplicate blocked by L1 cooldown
+    await mon.recordOperationalAlert(sql, {
+      severity: 'critical',
+      source: 'sahl.orderSyncFailed',
+      message: 'Sahl crashed again',
+      dedupeKey: 'sahl-fail:j1:sale:crit',
+      dedupeWindowSeconds: 600,
+      notifyAdmin: true
+    });
+    assert.equal(inserted.length, 1);
+    assert.equal(sentWa.length, 1);
+    assert.equal(dispatched.length, 1);
+    assert.match(dispatched[0].url, /watchdog-dispatch\.yml\/dispatches/);
+
+    // Clear L1 cache -> DB dedupe still prevents duplicate insert & WhatsApp
+    mon.clearAlertCooldownCache();
+    dbHasRecent = true;
+    await mon.recordOperationalAlert(sql, {
+      severity: 'critical',
+      source: 'sahl.orderSyncFailed',
+      message: 'Sahl crashed cross-instance',
+      dedupeKey: 'sahl-fail:j1:sale:crit',
+      dedupeWindowSeconds: 600,
+      notifyAdmin: true
+    });
+    assert.equal(inserted.length, 1);
+    assert.equal(sentWa.length, 1);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevGhToken === undefined) delete process.env.GITHUB_WATCHDOG_TOKEN; else process.env.GITHUB_WATCHDOG_TOKEN = prevGhToken;
+  }
+});
+
+test('api/store handles reportClientIncident, Sahl failure alerts, invalid agent tokens, CSRF, and 500 alerts', async () => {
+  const alerts = [];
+  let rateAllowed = true;
+  const mon = {
+    fetchWithTimeout: fetch,
+    logStructured() {},
+    recordOperationalAlert: async (_sql, p) => { alerts.push(p); }
+  };
+  const sahlCfg = { agent_token: 'valid-sahl-token-1234567890', branches: [] };
+  const governorates = compile('src/data/governorates.ts');
+  const pricing = compile('server/pricing.ts', {
+    '../src/data/governorates.js': governorates,
+    '../src/utils/deliveryAddress.js': address
+  });
+  const whatsappCrm = compile('server/whatsappCrm.ts', {
+    '../src/utils/deliveryAddress.js': address,
+    './monitoring.js': mon
+  });
+  const gw = compile('server/paymentGateway.ts', {
+    './whatsappCrm.js': whatsappCrm,
+    './monitoring.js': mon,
+    './metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) }
+  });
+  const storeMod = compile('api/store.ts', {
+    '../server/store.js': {
+      neonDb: { getStoreSettings: async () => ({ sahl_sync_settings: sahlCfg }) },
+      mapRowToOrder: (r) => r,
+      logAudit: async () => {}
+    },
+    '../server/whatsappCrm.js': whatsappCrm,
+    '../server/paymentGateway.js': gw,
+    '../server/monitoring.js': mon,
+    '../server/pricing.js': pricing,
+    '../server/rateLimit.js': {
+      extractClientIp: () => '41.42.43.44',
+      checkRateLimit: async () => ({ allowed: rateAllowed, remaining: rateAllowed ? 5 : 0, retryAfterSeconds: rateAllowed ? 0 : 60 }),
+      clearRateLimit: async () => {}
+    },
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }), processPendingBackgroundJobs: async () => ({}) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+    '../server/erpSync.js': { mapDbProductToErpSync: () => null, notifySahlErp: async () => ({ ok: true }) },
+    '../server/sahlDesktop.js': {
+      ensureSahlDesktopTables: async () => {},
+      resolveSahlSyncSettings: () => sahlCfg,
+      resolveBranchForAgent: () => 'retail_main',
+      syncOrderActionToBranchStockAndReplay: async () => null,
+      reconcileSahlDesktopHour: async () => ({ ok: true, audit: { id: 'sa-1', still_failed: 2, requeued_stuck: 1, still_pending: 3, summary: '2 failed' } }),
+      ingestSahlDesktopEvents: async () => ({ ok: true }),
+      enqueueOrderToSahlDesktop: async () => ({ queued: true }),
+      enqueueSplitOrderToSahlDesktop: async () => ({ queued: true }),
+      enqueueCancelToSahlDesktop: async () => ({ action: 'noop' }),
+      saveSahlItemAlias: async () => ({ ok: true }),
+      resolveSahlCustomerAlias: async () => ({ ok: true }),
+      createSahlBranchTransfer: async () => ({ ok: true }),
+      confirmSahlBranchTransfer: async () => ({ ok: true }),
+      getSahlSyncDashboardData: async () => ({}),
+      DEFAULT_SAHL_WORKFLOWS: [],
+      SAHL_TOOL_CATALOG: []
+    },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../lib/botShield.js': botShield,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': { saveOrder: async () => true, cancelOrder: async () => ({ success: true }) },
+    '../lib/totp.js': totp,
+    '../lib/session.js': {
+      database: () => sql,
+      currentUser: () => null,
+      applyCors: () => {},
+      sameOrigin: (r) => r.headers?.origin !== 'https://evil.example',
+      passwordMatches,
+      passwordHash,
+      pendingSecondFactor: async () => null,
+      issueSession: async () => {},
+      endSession: async () => {},
+      endAllSessions: async () => {}
+    }
+  });
+
+  const sql = Object.assign(
+    async () => [],
+    {
+      query: async (text) => {
+        if (/SELECT \* FROM sahl_desktop_orders/i.test(text)) {
+          return [{ id: 'j-1', order_id: 'o-1', order_number: 'JOE-101', action_type: 'sale', branch_id: 'retail_main', attempts: 3, status: 'claimed' }];
+        }
+        return [];
+      }
+    }
+  );
+  const deps = {
+    sql,
+    store: { getStoreSettings: async () => ({ sahl_sync_settings: sahlCfg }) },
+    user: null
+  };
+
+  // 1. reportClientIncident validates and sends WhatsApp critical alert
+  const incRes = await storeMod.execute(
+    { headers: { 'user-agent': 'Mozilla/5.0 Chrome/131.0' } },
+    {},
+    { method: 'reportClientIncident', args: [{ kind: 'react_crash', message: 'Boom in Checkout', path: '/checkout?x=1', durationMs: 2500 }] },
+    deps
+  );
+  assert.equal(incRes.ok, true);
+  assert.equal(alerts[0].source, 'client.react_crash');
+  assert.equal(alerts[0].severity, 'critical');
+  assert.equal(alerts[0].notifyAdmin, true);
+  assert.equal(alerts[0].metadata.path, '/checkoutx1');
+
+  // Invalid kind rejected
+  await assert.rejects(
+    () => storeMod.execute({ headers: {} }, {}, { method: 'reportClientIncident', args: [{ kind: 'xss', message: 'bad' }] }, deps),
+    /بيانات التقرير غير مكتملة/
+  );
+
+  // Rate limit gracefully throttles
+  rateAllowed = false;
+  const throttled = await storeMod.execute(
+    { headers: {} },
+    {},
+    { method: 'reportClientIncident', args: [{ kind: 'slow_page', message: 'Too slow', path: '/' }] },
+    deps
+  );
+  assert.equal(throttled.throttled, true);
+  rateAllowed = true;
+
+  // 2. Sahl order sync failure (attempts=3 -> critical + notifyAdmin)
+  await storeMod.execute(
+    { headers: { 'x-sahl-agent-token': 'valid-sahl-token-1234567890' } },
+    {},
+    { method: 'sahlAgentAck', args: [{ jobId: 'j-1', orderId: 'o-1', actionType: 'sale', status: 'failed', error: 'Sahl window closed' }] },
+    deps
+  );
+  const sahlFailAlert = alerts.find((a) => a.source === 'sahl.orderSyncFailed');
+  assert.ok(sahlFailAlert);
+  assert.equal(sahlFailAlert.severity, 'critical');
+  assert.equal(sahlFailAlert.orderNumber, 'JOE-101');
+  assert.equal(sahlFailAlert.notifyAdmin, true);
+
+  // 3. Sahl command failure
+  await storeMod.execute(
+    { headers: { 'x-sahl-agent-token': 'valid-sahl-token-1234567890' } },
+    {},
+    { method: 'sahlAgentCommandAck', args: ['cmd-9', 'failed', 'Login timeout'] },
+    deps
+  );
+  assert.ok(alerts.some((a) => a.source === 'sahl.commandFailed' && a.notifyAdmin === true));
+
+  // 4. Sahl reconcile with still_failed > 0
+  await storeMod.execute(
+    { headers: { 'x-sahl-agent-token': 'valid-sahl-token-1234567890' } },
+    {},
+    { method: 'sahlAgentReconcile', args: [{}] },
+    deps
+  );
+  assert.ok(alerts.some((a) => a.source === 'sahl.reconcileIssues' && a.notifyAdmin === true));
+
+  // 5. Invalid Sahl agent token triggers security.agentAuthFailed
+  await assert.rejects(
+    () => storeMod.execute(
+      { headers: { 'x-sahl-agent-token': 'wrong-token-0000000000000000' } },
+      {},
+      { method: 'sahlAgentPoll', args: [{}] },
+      deps
+    )
+  );
+  assert.ok(alerts.some((a) => a.source === 'security.agentAuthFailed' && a.severity === 'critical' && a.notifyAdmin === true));
+
+  // 6. Cross-origin CSRF block triggers security.csrfBlocked alert via handler
+  const makeRes = () => {
+    const out = { headers: {}, statusCode: 200, body: null };
+    return {
+      out,
+      setHeader: (k, v) => { out.headers[k] = v; },
+      status: (c) => { out.statusCode = c; return { json: (b) => { out.body = b; return out; }, end: () => out }; }
+    };
+  };
+  const csrfRes = makeRes();
+  await storeMod.default(
+    { method: 'POST', url: '/api/store', headers: { origin: 'https://evil.example', 'user-agent': 'Mozilla/5.0 Chrome/131.0' }, body: { method: 'getProducts', args: [] } },
+    csrfRes,
+    deps
+  );
+  assert.equal(csrfRes.out.statusCode, 403);
+  assert.ok(alerts.some((a) => a.source === 'security.csrfBlocked' && a.notifyAdmin === true));
+});

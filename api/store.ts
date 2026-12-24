@@ -626,10 +626,17 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       const attemptState = await checkRateLimit(sql, { key: `login-email:${cleanEmail}:${ip}`, maxHits: 5, windowSeconds: 900, blockSeconds: 900, increment: true });
       if (!attemptState.allowed) {
         void recordOperationalAlert(sql, {
-          severity: 'warn',
+          severity: 'critical',
           source: 'auth.bruteForceBlocked',
           message: `تم حظر IP (${ip}) مؤقتاً بعد 5 محاولات دخول فاشلة للحساب ${cleanEmail}.`,
-          metadata: { ip, email: cleanEmail }
+          metadata: {
+            ip,
+            email: cleanEmail,
+            userAgent: String(req?.headers?.['user-agent'] || '').slice(0, 200)
+          },
+          dedupeKey: `bf:${ip}:${cleanEmail}`,
+          dedupeWindowSeconds: 900,
+          notifyAdmin: true
         });
       }
       throw fail(401,'البريد الإلكتروني أو كلمة المرور غير صحيحة. استخدم Google أو كود البريد إذا لم تكن لديك كلمة مرور.');
@@ -663,7 +670,25 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const expectedToken = String(rawSettings?.print_settings?.print_station_token || '').trim();
     const tokenOk = safeTokenMatches(headerToken, expectedToken);
     const adminOk = hasAny(user, ['orders', 'fulfillment', 'settings']);
-    if (!tokenOk && !adminOk) throw forbidden();
+    if (!tokenOk && !adminOk) {
+      if (headerToken) {
+        void recordOperationalAlert(sql, {
+          severity: 'critical',
+          source: 'security.agentAuthFailed',
+          message: `محاولة وصول غير مصرح بها بتوكن طباعة غير صالح إلى ${method}.`,
+          metadata: {
+            method,
+            ip: extractClientIp(req),
+            userAgent: String(req?.headers?.['user-agent'] || '').slice(0, 200)
+          },
+          settings: rawSettings,
+          dedupeKey: `agent-auth:print:${extractClientIp(req)}`,
+          dedupeWindowSeconds: 900,
+          notifyAdmin: true
+        });
+      }
+      throw forbidden();
+    }
     if (method === 'getPendingPrintOrders') {
       const cleanedSettings = safeSettings(rawSettings);
       const pushConfig = !deps ? getPrintPushClientConfig() : null;
@@ -698,7 +723,25 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const headerToken = String(req?.headers?.['x-sahl-agent-token'] || '').trim();
     const tokenOk = safeTokenMatches(headerToken, cfg.agent_token) || safeTokenMatches(headerToken, String(process.env.SAHL_AGENT_TOKEN || ''));
     const adminOk = hasAny(user, ['sahl', 'settings']);
-    if (!tokenOk && !adminOk) throw forbidden();
+    if (!tokenOk && !adminOk) {
+      if (headerToken) {
+        void recordOperationalAlert(sql, {
+          severity: 'critical',
+          source: 'security.agentAuthFailed',
+          message: `محاولة وصول غير مصرح بها بتوكن Sahl Agent غير صالح إلى ${method}.`,
+          metadata: {
+            method,
+            ip: extractClientIp(req),
+            userAgent: String(req?.headers?.['user-agent'] || '').slice(0, 200)
+          },
+          settings: rawSettings,
+          dedupeKey: `agent-auth:sahl:${extractClientIp(req)}`,
+          dedupeWindowSeconds: 900,
+          notifyAdmin: true
+        });
+      }
+      throw forbidden();
+    }
     await ensureSahlDesktopTables(sql);
 
     if (method === 'sahlAgentPoll') {
@@ -826,6 +869,28 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           cfg
         ).catch(() => null);
       }
+      if (status === 'failed') {
+        const attempts = Number(prevJob?.attempts || 1);
+        const orderNo = String(prevJob?.order_number || orderId || jobId).slice(0, 120);
+        const errDetail = String(ack.error || 'فشل غير محدد من Sahl Desktop Agent').slice(0, 500);
+        void recordOperationalAlert(sql, {
+          severity: attempts >= 3 ? 'critical' : 'error',
+          source: 'sahl.orderSyncFailed',
+          message: `فشل مزامنة عملية سهل (${actionType}) — المحاولة #${attempts}: ${errDetail}`,
+          orderNumber: orderNo,
+          metadata: {
+            jobId: jobId || prevJob?.id || '',
+            branchId: String(prevJob?.branch_id || ack.branchId || 'retail_main'),
+            actionType,
+            attempts,
+            error: errDetail
+          },
+          settings: rawSettings,
+          dedupeKey: `sahl-fail:${jobId || orderNo}:${actionType}:${attempts >= 3 ? 'crit' : 'err'}`,
+          dedupeWindowSeconds: 600,
+          notifyAdmin: true
+        });
+      }
       return { ok: true, orderId, actionType, status, ...(branchSync ? { branchSync } : {}) };
     }
 
@@ -837,7 +902,27 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
 
     if (method === 'sahlAgentReconcile') {
       const opts = args[0] && typeof args[0] === 'object' ? args[0] : {};
-      return reconcileSahlDesktopHour(sql, cfg, opts);
+      const result = await reconcileSahlDesktopHour(sql, cfg, opts);
+      const audit = result?.audit;
+      if (audit && (Number(audit.still_failed || 0) > 0 || Number(audit.requeued_stuck || 0) > 0)) {
+        const stillFailed = Number(audit.still_failed || 0);
+        void recordOperationalAlert(sql, {
+          severity: stillFailed >= 3 ? 'critical' : stillFailed > 0 ? 'error' : 'warn',
+          source: 'sahl.reconcileIssues',
+          message: String(audit.summary || `مراجعة سهل الساعية رصدت ${stillFailed} طلب فاشل و${Number(audit.requeued_stuck || 0)} معلق.`),
+          metadata: {
+            auditId: audit.id,
+            stillFailed,
+            requeuedStuck: Number(audit.requeued_stuck || 0),
+            stillPending: Number(audit.still_pending || 0)
+          },
+          settings: rawSettings,
+          dedupeKey: `sahl-reconcile:${stillFailed > 0 ? 'failed' : 'stuck'}`,
+          dedupeWindowSeconds: 1800,
+          notifyAdmin: stillFailed > 0
+        });
+      }
+      return result;
     }
 
     if (method === 'sahlAgentCommandAck') {
@@ -848,6 +933,18 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         `UPDATE sahl_desktop_commands SET status=$2, result_text=$3, completed_at=NOW() WHERE id=$1`,
         [cmdId, status, resultText]
       );
+      if (status === 'failed') {
+        void recordOperationalAlert(sql, {
+          severity: 'error',
+          source: 'sahl.commandFailed',
+          message: `فشل تنفيذ أمر عن بُعد على جهاز سهل (${cmdId}): ${resultText || 'بدون تفاصيل'}`,
+          metadata: { cmdId, resultText },
+          settings: rawSettings,
+          dedupeKey: `sahl-cmd:${cmdId}`,
+          dedupeWindowSeconds: 600,
+          notifyAdmin: true
+        });
+      }
       return { ok: true };
     }
   }
@@ -2832,6 +2929,35 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     });
     return { success: true, id: reportId, report_deadline_at: deadlineAt };
   }
+  if(method==='reportClientIncident') {
+    const payload = args[0] && typeof args[0] === 'object' ? args[0] : {};
+    const allowedKinds = new Set(['react_crash', 'js_error', 'unhandled_rejection', 'slow_page']);
+    const kind = allowedKinds.has(String(payload.kind || '')) ? String(payload.kind) : '';
+    const message = String(payload.message || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 320);
+    if (!kind || !message) throw fail(400, 'بيانات التقرير غير مكتملة.');
+    const path = String(payload.path || '/').replace(/[^a-zA-Z0-9/_-]/g, '').slice(0, 140) || '/';
+    const detail = payload.detail ? String(payload.detail).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ').trim().slice(0, 600) : '';
+    const durationMs = Number.isFinite(Number(payload.durationMs)) ? Math.max(0, Math.min(600_000, Math.round(Number(payload.durationMs)))) : undefined;
+    const ip = extractClientIp(req);
+    const minGate = await checkRateLimit(sql, { key: `client-inc-m:${ip}`, maxHits: 8, windowSeconds: 60, blockSeconds: 300, increment: true });
+    const hrGate = await checkRateLimit(sql, { key: `client-inc-h:${ip}`, maxHits: 30, windowSeconds: 3600, blockSeconds: 3600, increment: true });
+    if (!minGate.allowed || !hrGate.allowed) return { ok: false, throttled: true };
+    const alertSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
+    const severity = kind === 'slow_page' ? 'warn' : 'critical';
+    const userAgent = String(req?.headers?.['user-agent'] || '').slice(0, 180);
+    const dedupeKey = `client:${kind}:${path}:${message.slice(0, 60).toLowerCase()}`;
+    await recordOperationalAlert(sql, {
+      severity,
+      source: `client.${kind}`,
+      message: durationMs ? `${message} (${durationMs}ms)` : message,
+      metadata: { kind, path, durationMs, detail, userAgent, ip },
+      settings: alertSettings,
+      dedupeKey,
+      dedupeWindowSeconds: 600,
+      notifyAdmin: true
+    });
+    return { ok: true };
+  }
   if(policies[method]||['trackActivity','syncActiveCart','getPersonalizedRecommendations','getRecentlyViewedProductIds'].includes(method)) {
     if(typeof store[method]!=='function') throw fail(400,'الإجراء غير مدعوم.');
     if(method==='trackActivity'&&args[0]&&typeof args[0]==='object') {
@@ -2984,6 +3110,24 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
 }
 const PUBLIC_GET_METHODS = new Set(['getProducts', 'getProductById', 'getStoreSettings']);
 const PUBLIC_CACHE_HEADER = 'public, max-age=30, s-maxage=300, stale-while-revalidate=1200';
+const securityBlockCooldown = new Map<string, number>();
+
+function shouldRecordTransientSecurityAlert(key: string, ttlMs = 900_000): boolean {
+  const now = Date.now();
+  const expiresAt = securityBlockCooldown.get(key) || 0;
+  if (expiresAt > now) return false;
+  if (securityBlockCooldown.size >= 300) {
+    for (const [k, exp] of securityBlockCooldown.entries()) {
+      if (exp <= now) securityBlockCooldown.delete(k);
+    }
+    if (securityBlockCooldown.size >= 300) {
+      const firstKey = securityBlockCooldown.keys().next().value;
+      if (firstKey) securityBlockCooldown.delete(firstKey);
+    }
+  }
+  securityBlockCooldown.set(key, now + ttlMs);
+  return true;
+}
 
 function parsePublicGetRequest(rawUrl: string) {
   const url = new URL(rawUrl || '/api/store', 'http://localhost');
@@ -3055,13 +3199,57 @@ export default async function handler(req:any,res:any,deps?:any) {
   const incomingUa = String(req.headers?.['user-agent'] || '').trim();
   const secFetchMode = String(req.headers?.['sec-fetch-mode'] || '').toLowerCase();
   if (!isTrustedAgentPost && ((incomingUa && classifyIncomingBot(incomingUa).blocked) || secFetchMode === 'navigate')) {
-    const challenge = buildBotChallengeJson(
-      secFetchMode === 'navigate' ? 'direct_api_navigation_blocked' : 'bot_user_agent',
-      403
-    );
+    const blockReason = secFetchMode === 'navigate' ? 'direct_api_navigation_blocked' : 'bot_user_agent';
+    const ip = extractClientIp(req);
+    if (shouldRecordTransientSecurityAlert(`bot:${blockReason}:${ip}`, 900_000)) {
+      const secSql = deps?.sql || (typeof database === 'function' ? database() : null);
+      if (secSql) {
+        void recordOperationalAlert(secSql, {
+          severity: secFetchMode === 'navigate' ? 'warn' : 'info',
+          source: 'security.botBlocked',
+          message: `تم حظر وصول مشبوه (${blockReason}) إلى ${String(req.url || '/api/store').slice(0, 120)}`,
+          metadata: {
+            ip,
+            reason: blockReason,
+            path: String(req.url || '/api/store').slice(0, 140),
+            method: String(req.method || 'GET'),
+            userAgent: incomingUa.slice(0, 200)
+          },
+          dedupeKey: `bot:${blockReason}:${ip}`,
+          dedupeWindowSeconds: 900,
+          notifyAdmin: false,
+          dispatchWorkflow: false
+        }).catch(() => {});
+      }
+    }
+    const challenge = buildBotChallengeJson(blockReason, 403);
     return res.status(challenge.status).json(challenge.body);
   }
-  if(!sameOrigin(req) && !isTrustedAgentPost) return res.status(403).json({error:'الطلب يجب أن يأتي من المتجر نفسه.'});
+  if(!sameOrigin(req) && !isTrustedAgentPost) {
+    const ip = extractClientIp(req);
+    if (shouldRecordTransientSecurityAlert(`csrf:${ip}`, 900_000)) {
+      const secSql = deps?.sql || (typeof database === 'function' ? database() : null);
+      if (secSql) {
+        void recordOperationalAlert(secSql, {
+          severity: 'warn',
+          source: 'security.csrfBlocked',
+          message: `تم حظر طلب من مصدر خارجي غير مطابق (Same-Origin) على ${String(req.url || '/api/store').slice(0, 120)}`,
+          metadata: {
+            ip,
+            origin: String(req.headers?.origin || req.headers?.referer || '').slice(0, 180),
+            path: String(req.url || '/api/store').slice(0, 140),
+            method: String(req.method || 'POST'),
+            userAgent: incomingUa.slice(0, 200)
+          },
+          dedupeKey: `csrf:${ip}`,
+          dedupeWindowSeconds: 900,
+          notifyAdmin: true,
+          dispatchWorkflow: false
+        }).catch(() => {});
+      }
+    }
+    return res.status(403).json({error:'الطلب يجب أن يأتي من المتجر نفسه.'});
+  }
   if(req.method==='GET') {
     const parsed=parsePublicGetRequest(req.url);
     if(!parsed) return res.status(405).json({error:'Method Not Allowed'});
@@ -3071,6 +3259,20 @@ export default async function handler(req:any,res:any,deps?:any) {
       const elapsed = Date.now() - startedAt;
       res.setHeader('X-Response-Time', `${elapsed}ms`);
       if (elapsed > 2000) console.warn(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', event: 'slow_get', method: parsed.method, elapsedMs: elapsed }));
+      if (elapsed > 8000) {
+        const perfSql = deps?.sql || (typeof database === 'function' ? database() : null);
+        if (perfSql) {
+          void recordOperationalAlert(perfSql, {
+            severity: elapsed > 15000 ? 'error' : 'warn',
+            source: 'perf.slowApi',
+            message: `بطء شديد في استجابة GET (${parsed.method}): ${(elapsed / 1000).toFixed(1)} ثانية`,
+            metadata: { method: parsed.method, httpMethod: 'GET', elapsedMs: elapsed, path: String(req.url || '/api/store').slice(0, 140) },
+            dedupeKey: `slow-api:GET:${parsed.method}`,
+            dedupeWindowSeconds: 900,
+            notifyAdmin: elapsed > 15000
+          }).catch(() => {});
+        }
+      }
       const cacheable=parsed.method==='getProducts'
         ? Boolean(result&&typeof result.total==='number'&&result.total>0)
         : parsed.method==='getProductById'
@@ -3082,21 +3284,65 @@ export default async function handler(req:any,res:any,deps?:any) {
       res.setHeader('Cache-Control','no-store');
       if (error.status === 429 && error.retryAfterSeconds) res.setHeader('Retry-After', String(error.retryAfterSeconds));
       console.error('[store]',error.status||500,error.code||error.message?.slice(0,100));
+      if (!error.status || error.status >= 500) {
+        const errSql = deps?.sql || (typeof database === 'function' ? database() : null);
+        if (errSql) {
+          void recordOperationalAlert(errSql, {
+            severity: 'critical',
+            source: 'api.unhandledError',
+            message: `خطأ خادم غير متوقع في GET (${parsed.method}): ${String(error?.message || error).slice(0, 300)}`,
+            metadata: { method: parsed.method, httpMethod: 'GET', code: error?.code || '', status: error?.status || 500 },
+            dedupeKey: `api-500:GET:${parsed.method}`,
+            dedupeWindowSeconds: 600,
+            notifyAdmin: true
+          }).catch(() => {});
+        }
+      }
       return res.status(error.status||500).json({error:error.status?error.message:'تعذر تنفيذ الطلب في الخادم. حاول مرة أخرى.',code:error.status?error.code:undefined});
     }
   }
   if(req.method!=='POST') return res.status(405).json({error:'Method Not Allowed'});
+  let postMethod = 'unknown';
   try {
     const body=typeof req.body==='string'?JSON.parse(req.body):req.body;
+    postMethod = String(body?.method || 'unknown').slice(0, 80);
     if(JSON.stringify(body).length>3_000_000) return res.status(413).json({error:'حجم الطلب أكبر من المسموح.'});
     const out = (await execute(req,res,body,deps))??null;
     const elapsed = Date.now() - startedAt;
     res.setHeader('X-Response-Time', `${elapsed}ms`);
     if (elapsed > 2000) console.warn(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', event: 'slow_post', method: body?.method, elapsedMs: elapsed }));
+    if (elapsed > 8000) {
+      const perfSql = deps?.sql || (typeof database === 'function' ? database() : null);
+      if (perfSql) {
+        void recordOperationalAlert(perfSql, {
+          severity: elapsed > 15000 ? 'error' : 'warn',
+          source: 'perf.slowApi',
+          message: `بطء شديد في استجابة POST (${postMethod}): ${(elapsed / 1000).toFixed(1)} ثانية`,
+          metadata: { method: postMethod, httpMethod: 'POST', elapsedMs: elapsed, path: String(req.url || '/api/store').slice(0, 140) },
+          dedupeKey: `slow-api:POST:${postMethod}`,
+          dedupeWindowSeconds: 900,
+          notifyAdmin: elapsed > 15000
+        }).catch(() => {});
+      }
+    }
     return res.status(200).json({result: out});
   } catch(error:any) {
     if (error.status === 429 && error.retryAfterSeconds) res.setHeader('Retry-After', String(error.retryAfterSeconds));
     console.error('[store]',error.status||500,error.code||error.message?.slice(0,100));
+    if (!error.status || error.status >= 500) {
+      const errSql = deps?.sql || (typeof database === 'function' ? database() : null);
+      if (errSql) {
+        void recordOperationalAlert(errSql, {
+          severity: 'critical',
+          source: 'api.unhandledError',
+          message: `خطأ خادم غير متوقع في POST (${postMethod}): ${String(error?.message || error).slice(0, 300)}`,
+          metadata: { method: postMethod, httpMethod: 'POST', code: error?.code || '', status: error?.status || 500 },
+          dedupeKey: `api-500:POST:${postMethod}`,
+          dedupeWindowSeconds: 600,
+          notifyAdmin: true
+        }).catch(() => {});
+      }
+    }
     return res.status(error.status||500).json({error:error.status?error.message:'تعذر تنفيذ الطلب في الخادم. حاول مرة أخرى.',code:error.status?error.code:undefined});
   }
 }

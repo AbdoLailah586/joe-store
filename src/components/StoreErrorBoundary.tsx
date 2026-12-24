@@ -1,4 +1,5 @@
 import React from 'react';
+import { reportBoundaryCrash } from '../utils/clientWatchdog';
 
 export class StoreErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -12,6 +13,7 @@ export class StoreErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error('Store rendering failed', error, info.componentStack);
+    reportBoundaryCrash(error, info.componentStack);
   }
 
   render() {

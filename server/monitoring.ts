@@ -44,6 +44,84 @@ export function logStructured(level: AlertSeverity, event: string, details: Reco
   }
 }
 
+const alertCooldownCache = new Map<string, number>();
+const MAX_COOLDOWN_ENTRIES = 500;
+let lastWorkflowDispatchAt = 0;
+
+export function clearAlertCooldownCache(): void {
+  alertCooldownCache.clear();
+  lastWorkflowDispatchAt = 0;
+}
+
+function claimCooldownSlot(key: string, windowSeconds: number): boolean {
+  if (!key || windowSeconds <= 0) return true;
+  const now = Date.now();
+  const expiresAt = alertCooldownCache.get(key) || 0;
+  if (expiresAt > now) return false;
+  if (alertCooldownCache.size >= MAX_COOLDOWN_ENTRIES) {
+    for (const [k, exp] of alertCooldownCache.entries()) {
+      if (exp <= now) alertCooldownCache.delete(k);
+    }
+    if (alertCooldownCache.size >= MAX_COOLDOWN_ENTRIES) {
+      const oldestKey = alertCooldownCache.keys().next().value;
+      if (oldestKey) alertCooldownCache.delete(oldestKey);
+    }
+  }
+  alertCooldownCache.set(key, now + windowSeconds * 1000);
+  return true;
+}
+
+/**
+ * Optionally wakes up the emergency GitHub Actions watchdog workflow for critical incidents.
+ * Guarded by a 15-minute cooldown so alert bursts never exhaust Actions minutes.
+ */
+export async function triggerInstantAiWorkflow(params: {
+  severity: AlertSeverity;
+  source: string;
+  message: string;
+  alertId?: string;
+}): Promise<{ triggered: boolean; skipped?: string }> {
+  if (params.severity !== 'critical') return { triggered: false, skipped: 'non_critical' };
+  const token = String(process.env.GITHUB_WATCHDOG_TOKEN || process.env.GH_WATCHDOG_TOKEN || '').trim();
+  if (!token) return { triggered: false, skipped: 'token_not_configured' };
+  const repo = String(process.env.GITHUB_WATCHDOG_REPO || 'AbdoLailah586/joe-store').trim();
+  const workflowFile = String(process.env.GITHUB_WATCHDOG_WORKFLOW || 'watchdog-dispatch.yml').trim();
+  const ref = String(process.env.GITHUB_WATCHDOG_REF || 'main').trim();
+  const cooldownMs = Math.max(60_000, Number(process.env.WATCHDOG_DISPATCH_COOLDOWN_MS || 15 * 60_000));
+  const now = Date.now();
+  if (lastWorkflowDispatchAt && now - lastWorkflowDispatchAt < cooldownMs) {
+    return { triggered: false, skipped: 'cooldown' };
+  }
+  lastWorkflowDispatchAt = now;
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.github.com/repos/${repo}/actions/workflows/${encodeURIComponent(workflowFile)}/dispatches`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          'User-Agent': 'joe-store-watchdog'
+        },
+        body: JSON.stringify({
+          ref,
+          inputs: {
+            source: String(params.source).slice(0, 80),
+            severity: params.severity,
+            summary: String(params.message).slice(0, 240),
+            alert_id: String(params.alertId || '').slice(0, 100)
+          }
+        })
+      },
+      5000
+    );
+    return { triggered: res.status === 204 || res.ok, ...(res.ok || res.status === 204 ? {} : { skipped: `http_${res.status}` }) };
+  } catch (err: any) {
+    return { triggered: false, skipped: String(err?.message || 'dispatch_error').slice(0, 80) };
+  }
+}
+
 export async function ensureSystemAlertsTable(sql: any): Promise<void> {
   if (!sql?.query) return;
   await sql.query(`
@@ -63,6 +141,7 @@ export async function ensureSystemAlertsTable(sql: any): Promise<void> {
 
 /**
  * Records an operational alert in structured logs and DB, and optionally notifies admins via WhatsApp.
+ * Supports L1 memory + DB deduplication via `dedupeKey` and `dedupeWindowSeconds`.
  */
 export async function recordOperationalAlert(
   sql: any,
@@ -75,8 +154,22 @@ export async function recordOperationalAlert(
     metadata?: Record<string, any>;
     settings?: any;
     notifyAdmin?: boolean;
+    dedupeKey?: string;
+    dedupeWindowSeconds?: number;
+    dispatchWorkflow?: boolean;
   }
 ): Promise<void> {
+  const dedupeWindowSec = Math.max(0, Number(params.dedupeWindowSeconds || 0));
+  const dedupeKey = params.dedupeKey
+    ? String(params.dedupeKey).slice(0, 180)
+    : dedupeWindowSec > 0
+      ? `${params.source}:${params.severity}`
+      : '';
+
+  if (dedupeWindowSec > 0 && dedupeKey && !claimCooldownSlot(dedupeKey, dedupeWindowSec)) {
+    return;
+  }
+
   logStructured(params.severity, params.source, {
     message: params.message,
     orderNumber: params.orderNumber,
@@ -84,10 +177,27 @@ export async function recordOperationalAlert(
     metadata: params.metadata
   });
 
+  const enrichedMeta = dedupeKey
+    ? { ...(params.metadata || {}), dedupeKey }
+    : (params.metadata || {});
+  const id = `alt-${Date.now()}-${randomBytes(4).toString('hex')}`;
+
   try {
     if (typeof sql === 'function') {
       await ensureSystemAlertsTable(sql).catch(() => {});
-      const id = `alt-${Date.now()}-${randomBytes(4).toString('hex')}`;
+      if (dedupeWindowSec > 0 && dedupeKey) {
+        const recentRows = await sql`
+          SELECT id FROM system_alerts
+          WHERE resolved = false
+            AND source = ${String(params.source).slice(0, 100)}
+            AND metadata->>'dedupeKey' = ${dedupeKey}
+            AND created_at >= NOW() - (${String(dedupeWindowSec)} || ' seconds')::interval
+          LIMIT 1;
+        `.catch(() => []);
+        if (Array.isArray(recentRows) && recentRows.length > 0) {
+          return;
+        }
+      }
       await sql`
         INSERT INTO system_alerts (id, severity, source, message, order_number, gateway_txn_id, metadata)
         VALUES (
@@ -97,7 +207,7 @@ export async function recordOperationalAlert(
           ${String(params.message).slice(0, 2000)},
           ${params.orderNumber ? String(params.orderNumber).slice(0, 120) : null},
           ${params.gatewayTxnId ? String(params.gatewayTxnId).slice(0, 160) : null},
-          ${JSON.stringify(params.metadata || {})}::jsonb
+          ${JSON.stringify(enrichedMeta)}::jsonb
         );
       `.catch(() => {});
     }
@@ -107,11 +217,15 @@ export async function recordOperationalAlert(
     try {
       const crm = resolveCrmConfig(params.settings);
       if (crm.configured && crm.adminAlertRecipients.length > 0) {
+        const sourceIp = params.metadata?.ip ? `المصدر/IP: ${String(params.metadata.ip).slice(0, 64)}` : '';
+        const pagePath = params.metadata?.path ? `الصفحة/المسار: ${String(params.metadata.path).slice(0, 140)}` : '';
         const alertText = [
           `🚨 *تنبيه تشغيلي عاجل (${params.severity.toUpperCase()}) - JOE Store*`,
           `المصدر: ${params.source}`,
           params.orderNumber ? `رقم الطلب: #${params.orderNumber}` : '',
           params.gatewayTxnId ? `مرجع البوابة: ${params.gatewayTxnId}` : '',
+          pagePath,
+          sourceIp,
           `التفاصيل: ${params.message}`
         ].filter(Boolean).join('\n');
 
@@ -128,5 +242,14 @@ export async function recordOperationalAlert(
         );
       }
     } catch {}
+  }
+
+  if (params.dispatchWorkflow !== false && params.severity === 'critical') {
+    await triggerInstantAiWorkflow({
+      severity: params.severity,
+      source: params.source,
+      message: params.message,
+      alertId: id
+    }).catch(() => {});
   }
 }

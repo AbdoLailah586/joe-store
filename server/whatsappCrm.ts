@@ -264,6 +264,8 @@ export function resolveAdminAlertRecipients(settings?: any): string[] {
   const raw = String(
     (typeof settings?.admin_alert_whatsapp_number === 'string' && settings.admin_alert_whatsapp_number.trim()) ||
       process.env.ADMIN_ALERT_WHATSAPP ||
+      process.env.ADMIN_WHATSAPP_TO ||
+      process.env.WHATSAPP_CRM_TO ||
       settings?.store_whatsapp ||
       ''
   ).trim();
@@ -275,10 +277,17 @@ export function resolveAdminAlertRecipients(settings?: any): string[] {
   return Array.from(new Set(list));
 }
 
+export function normalizeCrmBaseUrl(rawUrl: unknown): string {
+  const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
 export function resolveCrmConfig(settings?: any) {
-  const baseUrl = String(settings?.whatsapp_automation_url || process.env.WHATSAPP_CRM_URL || '').trim().replace(/\/+$/, '');
-  const email = String(settings?.whatsapp_automation_email || process.env.WHATSAPP_CRM_EMAIL || '').trim();
-  const password = String(settings?.whatsapp_automation_pass || process.env.WHATSAPP_CRM_PASSWORD || '');
+  const baseUrl = normalizeCrmBaseUrl(settings?.whatsapp_automation_url || process.env.WHATSAPP_CRM_URL || process.env.WHATSAPP_PRO_URL || '');
+  const email = String(settings?.whatsapp_automation_email || process.env.WHATSAPP_CRM_EMAIL || process.env.WHATSAPP_PRO_EMAIL || '').trim();
+  const password = String(settings?.whatsapp_automation_pass || process.env.WHATSAPP_CRM_PASSWORD || process.env.WHATSAPP_PRO_PASSWORD || '');
   const triggers = resolveWhatsAppAutoTriggers(settings);
   return {
     baseUrl,

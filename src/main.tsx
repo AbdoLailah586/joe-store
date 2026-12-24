@@ -5,6 +5,7 @@ import { StoreProvider } from './context/StoreContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { AuthProvider } from './context/AuthContext';
 import { StoreErrorBoundary } from './components/StoreErrorBoundary';
+import { initClientWatchdog } from './utils/clientWatchdog';
 import './index.css';
 import './storefront.css';
 import { initPwa } from './services/pwa';
@@ -14,6 +15,7 @@ import './themes.css';
 
 // Disable offline worker caching and unregister all legacy service workers & caches
 initPwa(false);
+initClientWatchdog();
 
 if (typeof window !== 'undefined') {
   if ('serviceWorker' in navigator) {
