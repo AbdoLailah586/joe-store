@@ -67,10 +67,13 @@ import {
   resolveBranches,
   resolveBranchForAgent,
   enqueueOrderToSahlDesktop,
+  enqueueSplitOrderToSahlDesktop,
   enqueueCancelToSahlDesktop,
   reconcileSahlDesktopHour,
   ingestSahlDesktopEvents,
   applySingleReverseEventToStore,
+  recomputeProductStockFromBranches,
+  syncOrderActionToBranchStockAndReplay,
   saveSahlItemAlias,
   resolveSahlCustomerAlias,
   createSahlBranchTransfer,
@@ -762,10 +765,16 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       const ack = args[0] && typeof args[0] === 'object' ? args[0] : {};
       const jobId = String(ack.jobId || '').trim();
       const orderId = String(ack.orderId || '').trim();
-      const actionType = ['sale', 'cancel_sale', 'sales_return', 'purchase', 'stock_adjust', 'stocktake', 'create_item'].includes(String(ack.actionType || ''))
+      const actionType = ['sale', 'cancel_sale', 'sales_return', 'purchase', 'purchase_return', 'stock_adjust', 'stocktake', 'create_item'].includes(String(ack.actionType || ''))
         ? String(ack.actionType)
         : 'sale';
       const status = ['synced', 'failed', 'skipped', 'pending'].includes(ack.status) ? ack.status : 'failed';
+      const prevRows = jobId
+        ? await sql.query(`SELECT * FROM sahl_desktop_orders WHERE id=$1::text LIMIT 1`, [jobId]).catch(() => [])
+        : await sql.query(`SELECT * FROM sahl_desktop_orders WHERE order_id=$1::text AND COALESCE(action_type, 'sale')=$2::text LIMIT 1`, [orderId, actionType]).catch(() => []);
+      const prevJob = prevRows?.[0] || null;
+      const wasAlreadySynced = prevJob?.status === 'synced';
+
       if (jobId) {
         await sql.query(
           `UPDATE sahl_desktop_orders
@@ -792,20 +801,32 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         );
       }
       if (actionType === 'sale' && status === 'synced' && ack.sahlInvoiceNumber) {
+        const jobBranch = String(prevJob?.branch_id || ack.branchId || 'retail_main').trim() || 'retail_main';
         await sql.query(
           `UPDATE sahl_desktop_orders
            SET target_sahl_invoice=$2::text, updated_at=NOW()
            WHERE COALESCE(action_type, 'sale')='cancel_sale'
+             AND COALESCE(branch_id, 'retail_main')=$4::text
              AND (target_sahl_invoice IS NULL OR target_sahl_invoice='')
              AND (order_id=$1::text OR id IN (
                SELECT c.id FROM sahl_desktop_orders c
-               JOIN sahl_desktop_orders s ON s.order_id = c.order_id AND COALESCE(s.action_type, 'sale') = 'sale'
+               JOIN sahl_desktop_orders s ON s.order_id = c.order_id AND COALESCE(s.action_type, 'sale') = 'sale' AND COALESCE(s.branch_id, 'retail_main') = COALESCE(c.branch_id, 'retail_main')
                WHERE s.id = $3::text
              ))`,
-          [orderId, String(ack.sahlInvoiceNumber).trim().slice(0, 64), jobId]
+          [orderId, String(ack.sahlInvoiceNumber).trim().slice(0, 64), jobId, jobBranch]
         ).catch(() => {});
       }
-      return { ok: true, orderId, actionType, status };
+      let branchSync = null;
+      if (prevJob && status !== 'pending' && !(wasAlreadySynced && status === 'synced')) {
+        branchSync = await syncOrderActionToBranchStockAndReplay(
+          sql,
+          prevJob,
+          status,
+          ack.sahlInvoiceNumber ? String(ack.sahlInvoiceNumber).trim() : '',
+          cfg
+        ).catch(() => null);
+      }
+      return { ok: true, orderId, actionType, status, ...(branchSync ? { branchSync } : {}) };
     }
 
     if (method === 'sahlAgentPushEvents') {
@@ -1032,7 +1053,32 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       const barcode = String(entry?.barcode || specs['الباركود الدولي'] || pData.sku || p.id).trim();
       const code = String(pData.source_item_code || pData.sku || '').trim();
 
-      if (hideZero) {
+      const existingBranchRow = await sql.query(
+        `SELECT item_key FROM sahl_branch_items WHERE branch_id = $1 AND product_id = $2 LIMIT 1`,
+        [branchId, pid]
+      ).catch(() => []);
+      const targetItemKey = existingBranchRow?.[0]?.item_key ? String(existingBranchRow[0].item_key) : barcode;
+      await sql.query(
+        `INSERT INTO sahl_branch_items (
+           branch_id, item_key, manufacturer_barcode, internal_code, item_name,
+           product_id, stock_qty, retail_price, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
+         ON CONFLICT (branch_id, item_key) DO UPDATE SET
+           stock_qty = EXCLUDED.stock_qty,
+           product_id = COALESCE(EXCLUDED.product_id, sahl_branch_items.product_id),
+           updated_at = NOW()`,
+        [branchId, targetItemKey, barcode, code, String(p.name_ar || p.name_en || p.id), pid, countedQty, Number(p.price || 0)]
+      ).catch(() => {});
+      if (cfg.stock_merge_mode === 'sum_enabled') {
+        const merged = await recomputeProductStockFromBranches(sql, pid, cfg).catch(() => ({ applied: false }));
+        if (!merged?.applied) {
+          if (hideZero) {
+            await sql.query(`UPDATE products SET stock_quantity = $2, is_active = ($2 > 0), updated_at = NOW() WHERE id = $1`, [pid, countedQty]);
+          } else {
+            await sql.query(`UPDATE products SET stock_quantity = $2, updated_at = NOW() WHERE id = $1`, [pid, countedQty]);
+          }
+        }
+      } else if (hideZero) {
         await sql.query(`UPDATE products SET stock_quantity = $2, is_active = ($2 > 0), updated_at = NOW() WHERE id = $1`, [pid, countedQty]);
       } else {
         await sql.query(`UPDATE products SET stock_quantity = $2, updated_at = NOW() WHERE id = $1`, [pid, countedQty]);
@@ -2530,7 +2576,8 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       }
       if (!deps) {
         const itemsSumGw = authoritativeItems.reduce((s: number, it: any) => s + Number(it?.quantity || 0) * Number(it?.product?.price || 0), 0);
-        await enqueueOrderToSahlDesktop(sql, {
+        const sahlCfgGw = resolveSahlSyncSettings(orderSettings);
+        await enqueueSplitOrderToSahlDesktop(sql, {
           orderId: safeOrderId,
           orderNumber: safeOrderNumber,
           source: 'joe_store_gateway',
@@ -2543,7 +2590,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           remainingAmount: itemsSumGw,
           notes: 'في انتظار تأكيد Paymob',
           items: authoritativeItems,
-        }).catch(() => {});
+        }, sahlCfgGw).catch(() => {});
       }
       return {
         success: true,
@@ -2670,7 +2717,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       const itemsSum = authoritativeItems.reduce((s: number, it: any) => s + Number(it?.quantity || 0) * Number(it?.product?.price || 0), 0);
       const sahlCfg = resolveSahlSyncSettings(orderSettings);
       const paidAmt = sahlCfg.unpaid_policy === 'paid_to_treasury' ? itemsSum : 0;
-      await enqueueOrderToSahlDesktop(sql, {
+      await enqueueSplitOrderToSahlDesktop(sql, {
         orderId: safeOrderId,
         orderNumber: safeOrderNumber,
         source: 'joe_store_checkout',
@@ -2683,7 +2730,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         remainingAmount: Math.max(0, itemsSum - paidAmt),
         notes: String(order.notes || ''),
         items: authoritativeItems,
-      }).catch(() => {});
+      }, sahlCfg).catch(() => {});
     }
     return {
       success: true,

@@ -416,6 +416,83 @@ export const DEFAULT_SAHL_WORKFLOWS = [
     ],
   },
   {
+    id: 'purchase_return',
+    name: 'مرتجع شراء لمورد (الجملة أو القطاعي)',
+    description: 'يفتح فاتورة «مرتجع شراء | جديد» لرد بضاعة تالفة أو زائدة للمورد وخصمها من مخزون الفرع.',
+    trigger: 'purchase_return',
+    enabled: true,
+    steps: [
+      { id: 'pr-1', tool: 'ensure_sahl_running', label: 'التأكد من تشغيل سهل', enabled: true, params: { waitSeconds: 20 } },
+      { id: 'pr-2', tool: 'click_trial_button', label: 'الضغط على «تجربة سهل» لو ظاهر', enabled: true, params: { timeout: 10 } },
+      { id: 'pr-3', tool: 'login_sahl', label: 'الدخول من شاشة تسجيل الدخول', enabled: true, params: { username: 'مدير النظام' } },
+      { id: 'pr-4', tool: 'force_focus_sahl', label: 'رفع سهل فوق كل البرامج', enabled: true, params: { makeTopmost: true } },
+      { id: 'pr-5', tool: 'open_tab', label: 'فتح تبويب مرتجع شراء | جديد', enabled: true, params: { tab: 'purchase_return' } },
+      { id: 'pr-6', tool: 'add_order_items', label: 'إضافة الأصناف المرتجعة للمورد', enabled: true, params: {} },
+      { id: 'pr-7', tool: 'set_invoice_notes', label: 'كتابة ملاحظات مرتجع الشراء', enabled: true, params: { template: 'JoeStore PUR-RETURN #{{orderNumber}} | {{notes}}' } },
+      { id: 'pr-8', tool: 'save_invoice_f9', label: 'حفظ مرتجع الشراء بدون طباعة (F9)', enabled: true, params: { withoutPrint: true } },
+      { id: 'pr-9', tool: 'new_invoice_f10', label: 'إغلاق / تجهيز شاشة جديدة (F10)', enabled: true, params: {} },
+      { id: 'pr-10', tool: 'send_server_ack', label: 'إرسال تأكيد مرتجع الشراء (ACK)', enabled: true, params: {} },
+    ],
+  },
+  {
+    id: 'stock_adjust',
+    name: 'تسوية مخزن (عجز / تالف / هدية / زيادة)',
+    description: 'يفتح تبويب «تسوية مخزن | جديد» لتسجيل فرق كميات (عجز أو زيادة) دون تغيير أسعار الشراء.',
+    trigger: 'stock_adjust',
+    enabled: true,
+    steps: [
+      { id: 'sa-1', tool: 'ensure_sahl_running', label: 'التأكد من تشغيل سهل', enabled: true, params: { waitSeconds: 20 } },
+      { id: 'sa-2', tool: 'click_trial_button', label: 'الضغط على «تجربة سهل» لو ظاهر', enabled: true, params: { timeout: 10 } },
+      { id: 'sa-3', tool: 'login_sahl', label: 'الدخول من شاشة تسجيل الدخول', enabled: true, params: { username: 'مدير النظام' } },
+      { id: 'sa-4', tool: 'force_focus_sahl', label: 'رفع سهل فوق كل البرامج', enabled: true, params: { makeTopmost: true } },
+      { id: 'sa-5', tool: 'open_tab', label: 'فتح تبويب تسوية مخزن | جديد', enabled: true, params: { tab: 'stock_adjust' } },
+      { id: 'sa-6', tool: 'add_order_items', label: 'إدخال الأصناف والكمية للتسوية', enabled: true, params: {} },
+      { id: 'sa-7', tool: 'set_invoice_notes', label: 'كتابة سبب التسوية', enabled: true, params: { template: 'JoeStore ADJUST #{{orderNumber}} | {{notes}}' } },
+      { id: 'sa-8', tool: 'save_invoice_f9', label: 'حفظ التسوية بدون طباعة (F9)', enabled: true, params: { withoutPrint: true } },
+      { id: 'sa-9', tool: 'new_invoice_f10', label: 'إغلاق / تجهيز شاشة جديدة (F10)', enabled: true, params: {} },
+      { id: 'sa-10', tool: 'send_server_ack', label: 'إرسال تأكيد التسوية (ACK)', enabled: true, params: {} },
+    ],
+  },
+  {
+    id: 'transfer_out_wholesale',
+    name: 'صرف تحويل داخلي من الجملة للقطاعي (حساب الشيخ)',
+    description: 'يفتح فاتورة بيع في فرع الجملة على «حساب الشيخ» لخصم البضاعة المحوّلة للقطاعي (اختياري لو مش بتخصمها يدوياً).',
+    trigger: 'transfer_out',
+    enabled: true,
+    steps: [
+      { id: 'to-1', tool: 'ensure_sahl_running', label: 'التأكد من تشغيل سهل الجملة', enabled: true, params: { waitSeconds: 20 } },
+      { id: 'to-2', tool: 'click_trial_button', label: 'الضغط على «تجربة سهل» لو ظاهر', enabled: true, params: { timeout: 10 } },
+      { id: 'to-3', tool: 'login_sahl', label: 'الدخول من شاشة تسجيل الدخول', enabled: true, params: { username: 'مدير النظام' } },
+      { id: 'to-4', tool: 'force_focus_sahl', label: 'رفع سهل فوق كل البرامج', enabled: true, params: { makeTopmost: true } },
+      { id: 'to-5', tool: 'open_tab', label: 'فتح تبويب بيع | جديد (صرف تحويل)', enabled: true, params: { tab: 'sale' } },
+      { id: 'to-6', tool: 'add_order_items', label: 'إضافة الأصناف المحوّلة بالباركود', enabled: true, params: {} },
+      { id: 'to-7', tool: 'set_invoice_account', label: 'اختيار حساب التحويل الداخلي', enabled: true, params: { name: '{{customerName}}' } },
+      { id: 'to-8', tool: 'set_invoice_notes', label: 'توثيق رقم التحويل الداخلي', enabled: true, params: { template: 'JoeStore TRANSFER-OUT #{{orderNumber}} | {{notes}}' } },
+      { id: 'to-9', tool: 'save_invoice_f9', label: 'حفظ فاتورة الصرف بدون طباعة (F9)', enabled: true, params: { withoutPrint: true } },
+      { id: 'to-10', tool: 'new_invoice_f10', label: 'تجهيز فاتورة جديدة (F10)', enabled: true, params: {} },
+      { id: 'to-11', tool: 'send_server_ack', label: 'إرسال تأكيد صرف التحويل (ACK)', enabled: true, params: {} },
+    ],
+  },
+  {
+    id: 'transfer_in_retail',
+    name: 'استلام تحويل داخلي في القطاعي من الجملة',
+    description: 'يفتح فاتورة «شراء | جديد» في الفرع الأساسي لإضافة البضاعة المحوّلة من الجملة دون المساس بأسعار الجملة.',
+    trigger: 'transfer_in',
+    enabled: true,
+    steps: [
+      { id: 'ti-1', tool: 'ensure_sahl_running', label: 'التأكد من تشغيل سهل القطاعي', enabled: true, params: { waitSeconds: 20 } },
+      { id: 'ti-2', tool: 'click_trial_button', label: 'الضغط على «تجربة سهل» لو ظاهر', enabled: true, params: { timeout: 10 } },
+      { id: 'ti-3', tool: 'login_sahl', label: 'الدخول من شاشة تسجيل الدخول', enabled: true, params: { username: 'مدير النظام' } },
+      { id: 'ti-4', tool: 'force_focus_sahl', label: 'رفع سهل فوق كل البرامج', enabled: true, params: { makeTopmost: true } },
+      { id: 'ti-5', tool: 'open_tab', label: 'فتح تبويب شراء | جديد (استلام تحويل)', enabled: true, params: { tab: 'purchase' } },
+      { id: 'ti-6', tool: 'add_order_items', label: 'إضافة الأصناف المستلمة بالباركود', enabled: true, params: {} },
+      { id: 'ti-7', tool: 'set_invoice_notes', label: 'توثيق مصدر التحويل الداخلي', enabled: true, params: { template: 'JoeStore TRANSFER-IN #{{orderNumber}} | {{notes}}' } },
+      { id: 'ti-8', tool: 'save_invoice_f9', label: 'حفظ فاتورة الاستلام بدون طباعة (F9)', enabled: true, params: { withoutPrint: true } },
+      { id: 'ti-9', tool: 'new_invoice_f10', label: 'إغلاق / تجهيز شاشة جديدة (F10)', enabled: true, params: {} },
+      { id: 'ti-10', tool: 'send_server_ack', label: 'إرسال تأكيد الاستلام (ACK)', enabled: true, params: {} },
+    ],
+  },
+  {
     id: 'hourly_reconcile',
     name: 'المراجعة التلقائية كل ساعة (Supervisor)',
     description: 'يراجع كل أوردرات Joe Store خلال الساعة الماضية ويكتشف ويعيد جدولة أي عملية ناقصة أو متوقفة.',
@@ -445,7 +522,7 @@ export const DEFAULT_SAHL_BRANCHES = [
     name: 'فرع الجملة (جملة وقطاعي)',
     role: 'inventory_only',
     allow_online_orders: false,
-    merge_stock_to_store: false,
+    merge_stock_to_store: true,
     merge_price_to_store: false,
     merge_customers: true,
     internal_accounts: ['حساب الشيخ', 'صاحب المحل', 'تحويل الفرع الأساسي', 'تحويل بين الفروع'],
@@ -649,7 +726,7 @@ export function buildDefaultSahlConfig() {
     lock_mode: 'll_hook',
     max_lock_seconds: 90,
     show_lock_banner: true,
-    stock_merge_mode: 'primary_only',
+    stock_merge_mode: 'sum_enabled',
     internal_transfer_accounts: ['حساب الشيخ', 'صاحب المحل', 'تحويل بين الفروع'],
     branches: DEFAULT_SAHL_BRANCHES,
     agent_heartbeats: {},
@@ -725,7 +802,8 @@ export async function ensureSahlDesktopTables(sql) {
       await sql.query(`ALTER TABLE sahl_desktop_orders ADD COLUMN IF NOT EXISTS target_sahl_invoice VARCHAR(64);`).catch(() => {});
       await sql.query(`ALTER TABLE sahl_desktop_orders ADD COLUMN IF NOT EXISTS branch_id VARCHAR(48) NOT NULL DEFAULT 'retail_main';`).catch(() => {});
       await sql.query(`DROP INDEX IF EXISTS idx_sahl_d_orders_order_id;`).catch(() => {});
-      await sql.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sahl_d_orders_order_action ON sahl_desktop_orders (order_id, action_type);`);
+      await sql.query(`DROP INDEX IF EXISTS idx_sahl_d_orders_order_action;`).catch(() => {});
+      await sql.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sahl_d_orders_order_action_branch ON sahl_desktop_orders (order_id, action_type, branch_id);`);
       await sql.query(`CREATE INDEX IF NOT EXISTS idx_sahl_d_orders_status ON sahl_desktop_orders (status, created_at);`);
       await sql.query(`CREATE INDEX IF NOT EXISTS idx_sahl_d_orders_branch ON sahl_desktop_orders (branch_id, status, created_at);`).catch(() => {});
 
@@ -964,7 +1042,7 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
     };
   }).filter((l) => Boolean(l.barcode || l.productId));
 
-  const validActions = new Set(['sale', 'cancel_sale', 'sales_return', 'purchase', 'stock_adjust', 'stocktake', 'create_item']);
+  const validActions = new Set(['sale', 'cancel_sale', 'sales_return', 'purchase', 'purchase_return', 'stock_adjust', 'stocktake', 'create_item']);
   const actionType = validActions.has(String(input.actionType || '')) ? String(input.actionType) : 'sale';
   const targetSahlInvoice = input.targetSahlInvoice ? String(input.targetSahlInvoice).trim().slice(0, 64) : null;
   const branchId = String(input.branchId || input.branch_id || 'retail_main').trim().slice(0, 48) || 'retail_main';
@@ -992,7 +1070,7 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
        id, order_id, order_number, action_type, target_sahl_invoice, branch_id, source, customer_name, customer_phone, customer_address,
        payment_method, total_amount, paid_amount, remaining_amount, items_json, notes, status
      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16,'pending')
-     ON CONFLICT (order_id, action_type) DO NOTHING
+     ON CONFLICT (order_id, action_type, branch_id) DO NOTHING
      RETURNING id, order_id, action_type, branch_id`,
     [
       id,
@@ -1017,11 +1095,221 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
   return { queued: false, duplicate: true, actionType, branchId };
 }
 
+function normalizeQueueLine(line, actionType = 'sale') {
+  const p = line?.product && typeof line.product === 'object' ? line.product : {};
+  const specs = p?.specs && typeof p.specs === 'object' ? p.specs : {};
+  const pData = specs?.__product_data && typeof specs.__product_data === 'object' ? specs.__product_data : {};
+  const pId = String(line?.productId || line?.product_id || p?.id || '').trim();
+  const intlBc = String(specs['الباركود الدولي'] || '').trim();
+  const sku = String(pData.sku || '').trim();
+  const code = String(line?.code || pData.source_item_code || specs['كود الصنف'] || sku || '').trim();
+  const barcode = String(line?.barcode || intlBc || sku || code || pId).trim();
+  const barcodes = Array.from(new Set([barcode, ...(Array.isArray(line?.barcodes) ? line.barcodes : []), intlBc, sku, code, pId].filter(Boolean)));
+  return {
+    barcode,
+    barcodes,
+    code,
+    productId: pId,
+    name: String(line?.name || p?.name_ar || p?.name_en || pId).trim(),
+    quantity: actionType === 'stocktake'
+      ? Math.max(0, Number(line?.quantity ?? 0))
+      : Math.max(0.001, Number(line?.quantity || 1)),
+    unitPrice: Math.max(0, Number(line?.unitPrice ?? line?.price ?? p?.price ?? 0)),
+  };
+}
+
+/**
+ * Splits a customer sale order across retail_main first, overflowing only the
+ * shortage to wholesale (and any other enabled stock branches) when retail_main
+ * does not have enough available units (snapshot minus pending/claimed sales).
+ */
+export async function splitOrderItemsAcrossBranches(sql, rawItems, cfg) {
+  const primaryBranchId = resolvePrimaryOnlineBranchId(cfg);
+  const items = (Array.isArray(rawItems) ? rawItems : [])
+    .map((l) => normalizeQueueLine(l, 'sale'))
+    .filter((l) => Boolean(l.barcode || l.productId));
+  if (!items.length) return [];
+
+  const branches = resolveBranches(cfg?.branches);
+  const mode = String(cfg?.stock_merge_mode || 'sum_enabled');
+  const overflowBranchIds = mode === 'sum_enabled'
+    ? branches.filter((b) => b.id !== primaryBranchId && b.merge_stock_to_store !== false).map((b) => b.id)
+    : [];
+  if (!overflowBranchIds.length) {
+    return [{ branchId: primaryBranchId, items }];
+  }
+
+  const allBranches = [primaryBranchId, ...overflowBranchIds];
+  const candSet = new Set();
+  for (const it of items) {
+    for (const k of [it.productId, it.barcode, it.code, ...(it.barcodes || [])]) {
+      const s = String(k || '').trim();
+      if (s) candSet.add(s);
+    }
+  }
+  const allKeys = Array.from(candSet);
+
+  const branchSnapRows = allKeys.length
+    ? await sql.query(
+      `SELECT branch_id, item_key, manufacturer_barcode, internal_code, product_id, stock_qty
+       FROM sahl_branch_items
+       WHERE branch_id = ANY($1::text[])
+         AND (
+           product_id = ANY($2::text[])
+           OR item_key = ANY($2::text[])
+           OR (manufacturer_barcode <> '' AND manufacturer_barcode = ANY($2::text[]))
+           OR (internal_code <> '' AND internal_code = ANY($2::text[]))
+         )`,
+      [allBranches, allKeys]
+    ).catch(() => [])
+    : [];
+
+  const pendingSaleRows = await sql.query(
+    `SELECT branch_id, items_json
+     FROM sahl_desktop_orders
+     WHERE action_type = 'sale' AND status IN ('pending', 'claimed')
+       AND COALESCE(branch_id, 'retail_main') = ANY($1::text[])`,
+    [allBranches]
+  ).catch(() => []);
+
+  const matchesLine = (row, line) => {
+    const keys = new Set([line.productId, line.barcode, line.code, ...(line.barcodes || [])].filter(Boolean));
+    return [row.product_id, row.item_key, row.manufacturer_barcode, row.internal_code]
+      .map((v) => String(v || '').trim())
+      .some((v) => v && keys.has(v));
+  };
+
+  const getPendingQty = (branchId, line) => {
+    const keys = new Set([line.productId, line.barcode, line.code, ...(line.barcodes || [])].filter(Boolean));
+    let reserved = 0;
+    for (const ord of Array.isArray(pendingSaleRows) ? pendingSaleRows : []) {
+      if (String(ord.branch_id || 'retail_main') !== branchId) continue;
+      const ordItems = Array.isArray(ord.items_json) ? ord.items_json : [];
+      for (const oit of ordItems) {
+        const match = [oit?.productId, oit?.barcode, oit?.code, ...(Array.isArray(oit?.barcodes) ? oit.barcodes : [])]
+          .map((v) => String(v || '').trim())
+          .some((v) => v && keys.has(v));
+        if (match) reserved += Math.max(0, Number(oit?.quantity || 0));
+      }
+    }
+    return reserved;
+  };
+
+  const buckets = new Map();
+  const pushTo = (bId, line, qty) => {
+    if (qty <= 1e-6) return;
+    if (!buckets.has(bId)) buckets.set(bId, []);
+    buckets.get(bId).push({ ...line, quantity: Math.round(qty * 1000) / 1000 });
+  };
+
+  for (const line of items) {
+    const availByBranch = new Map();
+    let hasAnySnapshot = false;
+    for (const bId of allBranches) {
+      const matched = (Array.isArray(branchSnapRows) ? branchSnapRows : [])
+        .find((r) => String(r.branch_id) === bId && matchesLine(r, line));
+      if (matched) {
+        hasAnySnapshot = true;
+        const rawQty = Math.max(0, Number(matched.stock_qty || 0));
+        const reserved = getPendingQty(bId, line);
+        availByBranch.set(bId, Math.max(0, rawQty - reserved));
+      } else {
+        availByBranch.set(bId, null);
+      }
+    }
+
+    if (!hasAnySnapshot) {
+      pushTo(primaryBranchId, line, line.quantity);
+      continue;
+    }
+
+    let remaining = Number(line.quantity || 0);
+    for (const bId of allBranches) {
+      if (remaining <= 1e-6) break;
+      const avail = availByBranch.get(bId);
+      if (avail == null || avail <= 0) continue;
+      const take = Math.min(remaining, avail);
+      pushTo(bId, line, take);
+      remaining = Math.round((remaining - take) * 1000) / 1000;
+    }
+    if (remaining > 1e-6) {
+      // Fallback: keep uncovered remainder on primary branch so no paid item is dropped
+      const existingPrimary = buckets.get(primaryBranchId);
+      const sameLine = existingPrimary?.find((x) => x.barcode === line.barcode && x.productId === line.productId);
+      if (sameLine) sameLine.quantity = Math.round((sameLine.quantity + remaining) * 1000) / 1000;
+      else pushTo(primaryBranchId, line, remaining);
+    }
+  }
+
+  return allBranches
+    .filter((bId) => buckets.has(bId) && buckets.get(bId).length > 0)
+    .map((bId) => ({ branchId: bId, items: buckets.get(bId) }));
+}
+
+export async function enqueueSplitOrderToSahlDesktop(sql, input, cfg) {
+  await ensureSahlDesktopTables(sql);
+  const actionType = String(input?.actionType || 'sale').trim();
+  if (actionType !== 'sale' || (input?.branchId && input.branchId !== 'auto')) {
+    const single = await enqueueOrderToSahlDesktop(sql, input);
+    return { ...single, split: false, jobs: [single] };
+  }
+
+  const allocations = await splitOrderItemsAcrossBranches(sql, input.items || [], cfg);
+  if (!allocations.length) return { queued: false, duplicate: false, split: false, jobs: [] };
+  if (allocations.length === 1) {
+    const one = await enqueueOrderToSahlDesktop(sql, { ...input, branchId: allocations[0].branchId, items: allocations[0].items });
+    return { ...one, split: false, jobs: [one] };
+  }
+
+  const totalItemsSum = round2(
+    allocations.reduce((s, a) => s + a.items.reduce((ls, l) => ls + l.quantity * l.unitPrice, 0), 0)
+  );
+  const totalAmount = input.totalAmount != null ? round2(Number(input.totalAmount)) : totalItemsSum;
+  let leftToPay = input.paidAmount != null
+    ? round2(Math.min(Math.max(0, Number(input.paidAmount)), totalAmount))
+    : input.paymentMethod === 'credit'
+      ? 0
+      : input.remainingAmount != null
+        ? round2(Math.max(0, totalAmount - Math.min(totalAmount, Number(input.remainingAmount))))
+        : totalAmount;
+
+  const summaryParts = allocations.map((a) => {
+    const qtySum = Math.round(a.items.reduce((s, l) => s + l.quantity, 0) * 1000) / 1000;
+    return `${a.branchId === 'wholesale' ? 'الجملة' : 'القطاعي'} (${qtySum})`;
+  });
+  const splitNote = `توزيع تلقائي: ${summaryParts.join(' + ')}`;
+
+  const jobs = [];
+  for (let i = 0; i < allocations.length; i++) {
+    const alloc = allocations[i];
+    const branchTotal = round2(alloc.items.reduce((s, l) => s + l.quantity * l.unitPrice, 0));
+    const paidAmount = round2(Math.min(leftToPay, branchTotal));
+    leftToPay = round2(Math.max(0, leftToPay - paidAmount));
+    const remainingAmount = round2(Math.max(0, branchTotal - paidAmount));
+    const job = await enqueueOrderToSahlDesktop(sql, {
+      ...input,
+      branchId: alloc.branchId,
+      items: alloc.items,
+      totalAmount: branchTotal,
+      paidAmount,
+      remainingAmount,
+      notes: [String(input.notes || '').trim(), splitNote].filter(Boolean).join(' | '),
+    });
+    jobs.push({ ...job, totalAmount: branchTotal, paidAmount, remainingAmount });
+  }
+  return {
+    queued: jobs.some((j) => j.queued),
+    duplicate: jobs.every((j) => j.duplicate),
+    split: true,
+    jobs,
+  };
+}
+
 /**
  * Called whenever an order is cancelled on Joe Store (by customer, WhatsApp, admin, or delivery refusal):
- * - If the sale never reached Sahl (pending / failed), marks it 'skipped' immediately.
- * - If the sale was already synced to Sahl (or is currently claimed mid-flight), queues a 'cancel_sale' job
- *   so the Sahl Desktop Agent deletes that invoice in Sahl and restores its inventory automatically.
+ * Handles both single-branch and split multi-branch orders across retail_main and wholesale!
+ * - Pending / failed branch sales are marked 'skipped' immediately.
+ * - Synced / claimed branch sales get a branch-scoped 'cancel_sale' job with their own Sahl invoice number.
  */
 export async function enqueueCancelToSahlDesktop(sql, input) {
   await ensureSahlDesktopTables(sql);
@@ -1032,50 +1320,62 @@ export async function enqueueCancelToSahlDesktop(sql, input) {
   const saleRows = await sql.query(
     `SELECT * FROM sahl_desktop_orders
      WHERE action_type = 'sale' AND (order_id = $1 OR order_number = $2)
-     ORDER BY created_at DESC LIMIT 1`,
+     ORDER BY created_at DESC`,
     [rawOrderId || rawOrderNumber, rawOrderNumber || rawOrderId]
   );
   if (!saleRows.length) return { action: 'not_queued_yet' };
-  const sale = saleRows[0];
 
-  if (sale.status === 'pending' || sale.status === 'failed') {
-    await sql.query(
-      `UPDATE sahl_desktop_orders
-       SET status='skipped', last_error=$2, updated_at=NOW()
-       WHERE id=$1 AND status IN ('pending', 'failed')`,
-      [sale.id, `تم إلغاء الطلب على الموقع قبل تسجيله في سهل (${String(input?.reason || 'إلغاء')})`.slice(0, 400)]
-    );
-    return { action: 'skipped_unsynced', orderId: sale.order_id };
+  const results = [];
+  for (const sale of saleRows) {
+    if (sale.status === 'pending' || sale.status === 'failed') {
+      await sql.query(
+        `UPDATE sahl_desktop_orders
+         SET status='skipped', last_error=$2, updated_at=NOW()
+         WHERE id=$1 AND status IN ('pending', 'failed')`,
+        [sale.id, `تم إلغاء الطلب على الموقع قبل تسجيله في سهل (${String(input?.reason || 'إلغاء')})`.slice(0, 400)]
+      );
+      results.push({ action: 'skipped_unsynced', orderId: sale.order_id, branchId: sale.branch_id || 'retail_main' });
+      continue;
+    }
+
+    if (sale.status === 'skipped') {
+      results.push({ action: 'already_skipped', orderId: sale.order_id, branchId: sale.branch_id || 'retail_main' });
+      continue;
+    }
+
+    const targetInv = sale.sahl_invoice_number ? String(sale.sahl_invoice_number).trim() : null;
+    const items = Array.isArray(sale.items_json) && sale.items_json.length
+      ? sale.items_json
+      : (Array.isArray(input?.items) ? input.items : []);
+
+    const queued = await enqueueOrderToSahlDesktop(sql, {
+      orderId: sale.order_id,
+      orderNumber: sale.order_number,
+      actionType: 'cancel_sale',
+      targetSahlInvoice: targetInv,
+      branchId: sale.branch_id || 'retail_main',
+      source: input?.source || 'joe_store_cancel',
+      customerName: input?.customerName || sale.customer_name || '',
+      customerPhone: input?.customerPhone || sale.customer_phone || '',
+      customerAddress: sale.customer_address || '',
+      paymentMethod: sale.payment_method || 'credit',
+      totalAmount: Number(sale.total_amount || 0),
+      paidAmount: Number(sale.paid_amount || 0),
+      remainingAmount: Number(sale.remaining_amount || 0),
+      notes: String(input?.reason || 'إلغاء الطلب من موقع Joe Store').slice(0, 400),
+      items,
+    });
+    results.push({ action: queued.queued ? 'queued_cancel' : 'cancel_already_queued', targetSahlInvoice: targetInv, ...queued });
   }
 
-  if (sale.status === 'skipped') {
-    return { action: 'already_skipped', orderId: sale.order_id };
-  }
-
-  // Sale is 'synced' (has sahl_invoice_number) or 'claimed' (in progress right now) -> queue cancel_sale
-  const targetInv = sale.sahl_invoice_number ? String(sale.sahl_invoice_number).trim() : null;
-  const items = Array.isArray(input?.items) && input.items.length
-    ? input.items
-    : (Array.isArray(sale.items_json) ? sale.items_json : []);
-
-  const queued = await enqueueOrderToSahlDesktop(sql, {
-    orderId: sale.order_id,
-    orderNumber: sale.order_number,
-    actionType: 'cancel_sale',
-    targetSahlInvoice: targetInv,
-    branchId: sale.branch_id || 'retail_main',
-    source: input?.source || 'joe_store_cancel',
-    customerName: input?.customerName || sale.customer_name || '',
-    customerPhone: input?.customerPhone || sale.customer_phone || '',
-    customerAddress: sale.customer_address || '',
-    paymentMethod: sale.payment_method || 'credit',
-    totalAmount: Number(sale.total_amount || 0),
-    paidAmount: Number(sale.paid_amount || 0),
-    remainingAmount: Number(sale.remaining_amount || 0),
-    notes: String(input?.reason || 'إلغاء الطلب من موقع Joe Store').slice(0, 400),
-    items,
-  });
-  return { action: queued.queued ? 'queued_cancel' : 'cancel_already_queued', targetSahlInvoice: targetInv, ...queued };
+  if (results.length === 1) return results[0];
+  const anyQueued = results.some((r) => r.action === 'queued_cancel');
+  const allSkipped = results.every((r) => r.action === 'skipped_unsynced' || r.action === 'already_skipped');
+  return {
+    action: anyQueued ? 'queued_cancel' : allSkipped ? 'skipped_unsynced' : results[0].action,
+    targetSahlInvoice: results.find((r) => r.targetSahlInvoice)?.targetSahlInvoice || null,
+    results,
+  };
 }
 
 export async function reconcileSahlDesktopHour(sql, cfg, opts = {}) {
@@ -1101,11 +1401,16 @@ export async function reconcileSahlDesktopHour(sql, cfg, opts = {}) {
 
   let queuedMissing = 0;
   for (const ord of ordRows) {
+    const existingSale = await sql.query(
+      `SELECT id FROM sahl_desktop_orders WHERE order_id = $1 AND action_type = 'sale' LIMIT 1`,
+      [String(ord.id)]
+    ).catch(() => []);
+    if (existingSale?.length) continue;
     const rawItems = Array.isArray(ord.items) ? ord.items : [];
     const itemsTotal = round2(rawItems.reduce((s, l) => s + Number(l?.quantity || 0) * Number(l?.product?.price ?? l?.price ?? 0), 0));
     const isPaid = ['paid', 'verified'].includes(String(ord.payment_status || '').toLowerCase());
     const paidAmount = isPaid || cfg?.unpaid_policy === 'paid_to_treasury' ? itemsTotal : 0;
-    const enq = await enqueueOrderToSahlDesktop(sql, {
+    const enq = await enqueueSplitOrderToSahlDesktop(sql, {
       orderId: String(ord.id),
       orderNumber: String(ord.order_number || ord.id),
       source: 'hourly_reconcile',
@@ -1118,8 +1423,8 @@ export async function reconcileSahlDesktopHour(sql, cfg, opts = {}) {
       remainingAmount: Math.max(0, round2(itemsTotal - paidAmount)),
       notes: `حالة الدفع:${ord.payment_status || 'unpaid'}`,
       items: rawItems,
-    });
-    if (enq.queued) queuedMissing++;
+    }, cfg);
+    if (enq.queued) queuedMissing += (Array.isArray(enq.jobs) ? enq.jobs.filter((j) => j.queued).length : 1);
   }
 
   // Also ensure any cancelled orders from this window that were already synced to Sahl have a cancel_sale job!
@@ -1379,6 +1684,190 @@ export async function applySingleReverseEventToStore(sql, eventRow, revCfg, glob
   return { applied: true, note };
 }
 
+export async function autoSettleInTransitTransfers(sql, toBranchId, productId, positiveDelta) {
+  let remaining = Number(positiveDelta || 0);
+  if (!productId || !Number.isFinite(remaining) || remaining <= 0) return { settled: 0, settledQty: 0 };
+
+  const rows = await sql.query(
+    `SELECT id, qty, note FROM sahl_branch_transfers
+     WHERE status = 'in_transit' AND to_branch_id = $1 AND product_id = $2
+     ORDER BY created_at ASC
+     LIMIT 20`,
+    [String(toBranchId || 'retail_main'), String(productId)]
+  ).catch(() => []);
+  if (!Array.isArray(rows) || !rows.length) return { settled: 0, settledQty: 0 };
+
+  let settled = 0;
+  let settledQty = 0;
+  for (const row of rows) {
+    const trQty = Number(row.qty || 0);
+    if (trQty <= 0 || trQty > remaining + 1e-6) continue;
+    const extraNote = ' — تم إغلاق التحويل تلقائياً عند رصد زيادة المخزون في الفرع المستلم (منع مضاعفة الكمية)';
+    const nextNote = String(row.note || '').includes('تم إغلاق التحويل تلقائياً')
+      ? String(row.note || '')
+      : `${String(row.note || '')}${extraNote}`.slice(0, 400);
+    await sql.query(
+      `UPDATE sahl_branch_transfers
+       SET status = 'received', received_at = NOW(), note = $2
+       WHERE id = $1 AND status = 'in_transit'`,
+      [row.id, nextNote]
+    ).catch(() => {});
+    remaining -= trQty;
+    settled++;
+    settledQty += trQty;
+  }
+  return { settled, settledQty };
+}
+
+export async function replayDeferredReverseEventsForJob(sql, job, cfg) {
+  const items = Array.isArray(job?.items_json) ? job.items_json : (Array.isArray(job?.items) ? job.items : []);
+  const skuSet = new Set();
+  for (const it of items) {
+    for (const v of [it?.productId, it?.barcode, it?.code, ...(Array.isArray(it?.barcodes) ? it.barcodes : [])]) {
+      const s = String(v || '').trim();
+      if (s) skuSet.add(s);
+    }
+  }
+  const skuCandidates = Array.from(skuSet);
+  if (!skuCandidates.length) return { replayed: 0, applied: 0 };
+
+  const deferred = await sql.query(
+    `SELECT * FROM sahl_desktop_events
+     WHERE applied_to_store = FALSE
+       AND origin <> 'agent'
+       AND entity_type IN ('item_stock', 'item_price')
+       AND apply_note LIKE 'مؤجّل:%'
+       AND (
+         entity_key = ANY($1::text[])
+         OR (payload_json->>'barcode') = ANY($1::text[])
+         OR (payload_json->>'code') = ANY($1::text[])
+       )
+     ORDER BY created_at ASC
+     LIMIT 30`,
+    [skuCandidates]
+  ).catch(() => []);
+  if (!Array.isArray(deferred) || !deferred.length) return { replayed: 0, applied: 0 };
+
+  let applied = 0;
+  for (const ev of deferred) {
+    const res = await applySingleReverseEventToStore(sql, ev, cfg?.reverse_sync || {}, cfg).catch(() => ({ applied: false }));
+    if (res?.applied) applied++;
+  }
+  return { replayed: deferred.length, applied };
+}
+
+export async function syncOrderActionToBranchStockAndReplay(sql, job, status, sahlInvoiceNumber, cfg) {
+  if (!job) return { branchUpdated: 0, replayed: 0, applied: 0, transfersSettled: 0 };
+  const branchId = String(job.branch_id || job.branchId || 'retail_main').trim() || 'retail_main';
+  const actionType = String(job.action_type || job.actionType || 'sale').trim();
+  const source = String(job.source || '').trim();
+  const orderId = String(job.order_id || job.orderId || '').trim();
+  const items = Array.isArray(job.items_json) ? job.items_json : (Array.isArray(job.items) ? job.items : []);
+  const revCfg = cfg?.reverse_sync || {};
+  let branchUpdated = 0;
+  let transfersSettled = 0;
+
+  if (status === 'synced') {
+    if (source === 'inter_branch_transfer' && actionType === 'purchase' && orderId) {
+      await sql.query(
+        `UPDATE sahl_branch_transfers
+         SET status = 'received', dest_invoice_no = $2, received_at = NOW()
+         WHERE id = $1 AND status = 'in_transit'`,
+        [orderId, String(sahlInvoiceNumber || '')]
+      ).catch(() => {});
+      transfersSettled++;
+    } else if (source === 'inter_branch_transfer_out' && actionType === 'sale' && orderId.endsWith(':out')) {
+      const trId = orderId.slice(0, -4);
+      await sql.query(
+        `UPDATE sahl_branch_transfers
+         SET source_invoice_no = $2
+         WHERE id = $1`,
+        [trId, String(sahlInvoiceNumber || '')]
+      ).catch(() => {});
+    }
+
+    const touchedProductIds = new Set();
+    for (const it of items) {
+      const qty = Number(it?.quantity ?? 0);
+      if (!Number.isFinite(qty) || qty < 0) continue;
+      if (actionType !== 'stocktake' && qty <= 0) continue;
+
+      const resolved = await resolveProductForBranchItem(sql, branchId, {
+        itemKey: String(it?.barcode || it?.code || it?.productId || ''),
+        barcode: String(it?.barcode || ''),
+        code: String(it?.code || ''),
+      }).catch(() => null);
+      const pid = resolved?.product?.id || String(it?.productId || '').trim() || null;
+      const candKeys = Array.from(new Set([
+        String(it?.barcode || '').trim(),
+        String(it?.code || '').trim(),
+        String(it?.productId || '').trim(),
+        ...(Array.isArray(it?.barcodes) ? it.barcodes.map((x) => String(x || '').trim()) : []),
+      ].filter(Boolean)));
+      if (!pid && !candKeys.length) continue;
+
+      const existingRows = await sql.query(
+        `SELECT item_key, stock_qty, product_id FROM sahl_branch_items
+         WHERE branch_id = $1 AND (
+           ($2::text IS NOT NULL AND product_id = $2::text)
+           OR item_key = ANY($3::text[])
+           OR (manufacturer_barcode <> '' AND manufacturer_barcode = ANY($3::text[]))
+           OR (internal_code <> '' AND internal_code = ANY($3::text[]))
+         )
+         LIMIT 1`,
+        [branchId, pid, candKeys]
+      ).catch(() => []);
+
+      if (existingRows?.length) {
+        const row = existingRows[0];
+        const prevQty = Number(row.stock_qty || 0);
+        let nextQty = prevQty;
+        if (actionType === 'stocktake') nextQty = qty;
+        else if (actionType === 'sale' || actionType === 'purchase_return') nextQty = Math.max(0, prevQty - qty);
+        else if (actionType === 'cancel_sale' || actionType === 'sales_return' || actionType === 'purchase') nextQty = prevQty + qty;
+        else continue;
+
+        await sql.query(
+          `UPDATE sahl_branch_items SET stock_qty = $3, updated_at = NOW()
+           WHERE branch_id = $1 AND item_key = $2`,
+          [branchId, row.item_key, nextQty]
+        ).catch(() => {});
+        branchUpdated++;
+
+        const matchedPid = row.product_id || pid;
+        if (matchedPid) {
+          touchedProductIds.add(matchedPid);
+          if (source !== 'inter_branch_transfer' && nextQty > prevQty && (actionType === 'purchase' || actionType === 'stocktake')) {
+            const stRes = await autoSettleInTransitTransfers(sql, branchId, matchedPid, nextQty - prevQty);
+            transfersSettled += stRes.settled;
+          }
+        }
+      }
+    }
+
+    if (cfg?.stock_merge_mode === 'sum_enabled' && revCfg.conflict_policy !== 'manual_review') {
+      for (const pid of touchedProductIds) {
+        const pendingMatch = await sql.query(
+          `SELECT id FROM sahl_desktop_orders
+           WHERE status IN ('pending', 'claimed')
+             AND EXISTS (
+               SELECT 1 FROM jsonb_array_elements(items_json) it
+               WHERE (it->>'productId') = $1
+             )
+           LIMIT 1`,
+          [pid]
+        ).catch(() => []);
+        if (!pendingMatch?.length) {
+          await recomputeProductStockFromBranches(sql, pid, cfg).catch(() => {});
+        }
+      }
+    }
+  }
+
+  const replay = await replayDeferredReverseEventsForJob(sql, job, cfg);
+  return { branchUpdated, transfersSettled, replayed: replay.replayed, applied: replay.applied };
+}
+
 export async function ingestSahlDesktopEvents(sql, events, cfg, explicitBranchId = null) {
   await ensureSahlDesktopTables(sql);
   const revCfg = cfg?.reverse_sync || {};
@@ -1389,6 +1878,7 @@ export async function ingestSahlDesktopEvents(sql, events, cfg, explicitBranchId
   let applied = 0;
   let suppressed = 0;
   let transfersDetected = 0;
+  let transfersSettled = 0;
   let customerConflicts = 0;
 
   for (const ev of (Array.isArray(events) ? events : []).slice(0, 120)) {
@@ -1425,6 +1915,20 @@ export async function ingestSahlDesktopEvents(sql, events, cfg, explicitBranchId
         code: payload.code,
       }).catch(() => null);
       const boxBc = resolved?.manufacturerBarcode || normalizeManufacturerBarcode(payload.barcode);
+      const nextStock = Number.isFinite(Number(payload.stockQuantity)) ? Number(payload.stockQuantity) : 0;
+
+      // Capture previous branch quantity before upserting so we can detect positive arrivals
+      // and auto-close matching in_transit transfers (preventing double counting!)
+      const prevRows = await sql.query(
+        `SELECT stock_qty FROM sahl_branch_items WHERE branch_id = $1 AND item_key = $2 LIMIT 1`,
+        [branchId, entityKey]
+      ).catch(() => []);
+      const prevStock = prevRows?.length
+        ? Number(prevRows[0].stock_qty || 0)
+        : (payload._previous && Number.isFinite(Number(payload._previous.stockQuantity))
+          ? Number(payload._previous.stockQuantity)
+          : nextStock);
+
       await sql.query(
         `INSERT INTO sahl_branch_items (
            branch_id, item_key, manufacturer_barcode, internal_code, item_name,
@@ -1447,35 +1951,122 @@ export async function ingestSahlDesktopEvents(sql, events, cfg, explicitBranchId
           String(payload.code || ''),
           String(payload.name || ''),
           resolved?.product?.id || null,
-          Number.isFinite(Number(payload.stockQuantity)) ? Number(payload.stockQuantity) : 0,
+          nextStock,
           Number.isFinite(Number(payload.price)) ? Number(payload.price) : null,
           Number.isFinite(Number(payload.avgCost)) ? Number(payload.avgCost) : null,
           Number.isFinite(Number(payload.lastPurchaseCost)) ? Number(payload.lastPurchaseCost) : null,
         ]
       ).catch(() => {});
+
+      const positiveDelta = nextStock - prevStock;
+      if (entityType === 'item_stock' && origin !== 'agent' && positiveDelta > 0 && resolved?.product?.id) {
+        const settleRes = await autoSettleInTransitTransfers(sql, branchId, resolved.product.id, positiveDelta);
+        transfersSettled += settleRes.settled;
+      }
     }
 
     // Track inter-branch transfer ledger ("حساب الشيخ") when wholesale sells to internal account
+    if (eventKind === 'internal_transfer_deleted' && payload.invoiceNumber) {
+      const deletedRows = await sql.query(
+        `UPDATE sahl_branch_transfers
+         SET status = 'cancelled', note = 'تم حذف فاتورة التحويل من سهل'
+         WHERE from_branch_id = $1 AND source_invoice_no = $2 AND status = 'in_transit'
+         RETURNING product_id`,
+        [branchId, String(payload.invoiceNumber)]
+      ).catch(() => []);
+      if (cfg?.stock_merge_mode === 'sum_enabled') {
+        for (const r of Array.isArray(deletedRows) ? deletedRows : []) {
+          if (r?.product_id) await recomputeProductStockFromBranches(sql, r.product_id, cfg).catch(() => {});
+        }
+      }
+      continue;
+    }
     if (eventKind === 'internal_transfer' && payload.invoiceNumber) {
       const targetBranch = branches.find((b) => b.id !== branchId)?.id || 'retail_main';
-      await sql.query(
-        `INSERT INTO sahl_branch_transfers (
-           id, from_branch_id, to_branch_id, account_name, source_invoice_no,
-           item_name, qty, unit_amount, status, note
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'in_transit',$9)`,
-        [
-          `sbt-${randomUUID().slice(0, 14)}`,
-          branchId,
-          targetBranch,
-          String(payload.accountName || 'حساب الشيخ'),
-          String(payload.invoiceNumber || ''),
-          `فاتورة تحويل #${payload.invoiceNumber}`,
-          Math.max(0, Number(payload.qty || 0)),
-          Math.max(0, Number(payload.total || 0)),
-          'مرصودة تلقائياً من حساب داخلي — بانتظار تسجيل فاتورة الشراء في الفرع المستلم',
-        ]
-      ).catch(() => {});
-      transfersDetected++;
+      const existingTr = await sql.query(
+        `SELECT id, product_id FROM sahl_branch_transfers WHERE from_branch_id = $1 AND source_invoice_no = $2`,
+        [branchId, String(payload.invoiceNumber)]
+      ).catch(() => []);
+      const lines = Array.isArray(payload.lines) ? payload.lines.filter((ln) => ln && Number(ln.qty || 0) > 0) : [];
+      if (lines.length > 0) {
+        const hasLinkedRows = Array.isArray(existingTr) && existingTr.some((r) => Boolean(r.product_id));
+        if (!hasLinkedRows) {
+          // If an earlier header-only placeholder existed for this invoice, replace it with real SKU lines
+          if (Array.isArray(existingTr) && existingTr.length === 1 && !existingTr[0].product_id) {
+            await sql.query(`DELETE FROM sahl_branch_transfers WHERE id = $1`, [existingTr[0].id]).catch(() => {});
+          }
+          const touchedPids = new Set();
+          for (const ln of lines) {
+            const trResolved = await resolveProductForBranchItem(sql, branchId, {
+              itemKey: String(ln.barcode || ln.code || ln.itemNumber || ''),
+              barcode: ln.barcode,
+              code: ln.code,
+            }).catch(() => null);
+            const trPid = trResolved?.product?.id || null;
+            const trBoxBc = trResolved?.manufacturerBarcode || normalizeManufacturerBarcode(ln.barcode);
+            const trNote = trPid
+              ? 'مقروءة تلقائياً من تفاصيل فاتورة التحويل ومربوطة بالمنتج — ستُغلق تلقائياً عند رصد الزيادة في الفرع المستلم'
+              : 'مقروءة من تفاصيل فاتورة التحويل — اربط الباركود بالمتجر لتُحسب ضمن in_transit';
+            await sql.query(
+              `INSERT INTO sahl_branch_transfers (
+                 id, from_branch_id, to_branch_id, account_name, source_invoice_no,
+                 manufacturer_barcode, product_id, item_name, qty, unit_amount, status, note
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'in_transit',$11)`,
+              [
+                `sbt-${randomUUID().slice(0, 14)}`,
+                branchId,
+                targetBranch,
+                String(payload.accountName || 'حساب الشيخ'),
+                String(payload.invoiceNumber || ''),
+                trBoxBc,
+                trPid,
+                String(ln.name || ln.barcode || ln.code || `صنف من فاتورة #${payload.invoiceNumber}`),
+                Math.max(0, Number(ln.qty || 0)),
+                Math.max(0, Number(ln.unitPrice || ln.lineTotal || 0)),
+                trNote,
+              ]
+            ).catch(() => {});
+            transfersDetected++;
+            if (trPid) touchedPids.add(trPid);
+          }
+          if (cfg?.stock_merge_mode === 'sum_enabled' && revCfg.conflict_policy !== 'manual_review') {
+            for (const pid of touchedPids) {
+              await recomputeProductStockFromBranches(sql, pid, cfg).catch(() => {});
+            }
+          }
+        }
+      } else if (!existingTr?.length) {
+        const trResolved = (payload.barcode || payload.code)
+          ? await resolveProductForBranchItem(sql, branchId, {
+            itemKey: String(payload.barcode || payload.code || ''),
+            barcode: payload.barcode,
+            code: payload.code,
+          }).catch(() => null)
+          : null;
+        const trNote = trResolved?.product?.id
+          ? 'مرصودة تلقائياً من حساب داخلي ومربوطة بالمنتج — ستُغلق تلقائياً عند رصد الزيادة في الفرع المستلم'
+          : 'مرصودة تلقائياً من حساب داخلي (رأس فاتورة بدون باركود صنف) — لا تُجمع كـ in_transit حتى تربطها بصنف لمنع التضارب';
+        await sql.query(
+          `INSERT INTO sahl_branch_transfers (
+             id, from_branch_id, to_branch_id, account_name, source_invoice_no,
+             manufacturer_barcode, product_id, item_name, qty, unit_amount, status, note
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'in_transit',$11)`,
+          [
+            `sbt-${randomUUID().slice(0, 14)}`,
+            branchId,
+            targetBranch,
+            String(payload.accountName || 'حساب الشيخ'),
+            String(payload.invoiceNumber || ''),
+            trResolved?.manufacturerBarcode || normalizeManufacturerBarcode(payload.barcode),
+            trResolved?.product?.id || null,
+            String(payload.itemName || `فاتورة تحويل #${payload.invoiceNumber}`),
+            Math.max(0, Number(payload.qty || 0)),
+            Math.max(0, Number(payload.total || 0)),
+            trNote,
+          ]
+        ).catch(() => {});
+        transfersDetected++;
+      }
       continue;
     }
 
@@ -1533,7 +2124,7 @@ export async function ingestSahlDesktopEvents(sql, events, cfg, explicitBranchId
     }
   }
 
-  return { ok: true, branchId, inserted, applied, suppressed, transfersDetected, customerConflicts };
+  return { ok: true, branchId, inserted, applied, suppressed, transfersDetected, transfersSettled, customerConflicts };
 }
 
 export async function saveSahlItemAlias(sql, input, cfg) {
@@ -1614,8 +2205,32 @@ export async function createSahlBranchTransfer(sql, input) {
       String(input?.note || 'تحويل بضاعة بين الفروع على حساب الشيخ').slice(0, 400),
     ]
   );
+  let deductJob = null;
+  if (input?.queueDeductInSource && (input?.manufacturerBarcode || input?.productId)) {
+    deductJob = await enqueueOrderToSahlDesktop(sql, {
+      orderId: `${id}:out`,
+      orderNumber: `TRFO-${id.slice(-6).toUpperCase()}`,
+      actionType: 'sale',
+      branchId: fromBranchId,
+      source: 'inter_branch_transfer_out',
+      customerName: accountName,
+      paymentMethod: 'credit',
+      totalAmount: round2(qty * unitAmount),
+      paidAmount: 0,
+      remainingAmount: round2(qty * unitAmount),
+      notes: `صرف تحويل داخلي إلى ${toBranchId} عبر ${accountName}`,
+      items: [{
+        barcode: String(input.manufacturerBarcode || input.productId),
+        productId: String(input.productId || ''),
+        name: String(input.itemName || ''),
+        quantity: qty,
+        unitPrice: unitAmount,
+      }],
+    });
+  }
+  let purchaseJob = null;
   if (input?.queuePurchaseInDest && (input?.manufacturerBarcode || input?.productId)) {
-    await enqueueOrderToSahlDesktop(sql, {
+    purchaseJob = await enqueueOrderToSahlDesktop(sql, {
       orderId: id,
       orderNumber: `TRF-${id.slice(-6).toUpperCase()}`,
       actionType: 'purchase',
@@ -1636,7 +2251,7 @@ export async function createSahlBranchTransfer(sql, input) {
       }],
     });
   }
-  return { success: true, transfer: rows[0] };
+  return { success: true, transfer: rows[0], deductJob, purchaseJob };
 }
 
 export async function confirmSahlBranchTransfer(sql, input, cfg) {

@@ -844,6 +844,7 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     qty: number;
     unitAmount?: number;
     note?: string;
+    queueDeductInSource?: boolean;
     queuePurchaseInDest?: boolean;
   }): Promise<any> {
     return await callStore('createSahlBranchTransfer', [payload]);

@@ -52,6 +52,7 @@ const ACTION_LABELS: Record<string, { label: string; cls: string }> = {
   cancel_sale: { label: 'إلغاء فاتورة', cls: 'bg-rose-100 text-rose-800' },
   sales_return: { label: 'مرتجع بيع', cls: 'bg-purple-100 text-purple-800' },
   purchase: { label: 'شراء / توريد', cls: 'bg-blue-100 text-blue-800' },
+  purchase_return: { label: 'مرتجع شراء لمورد', cls: 'bg-pink-100 text-pink-800' },
   stock_adjust: { label: 'تسوية مخزن', cls: 'bg-amber-100 text-amber-800' },
   stocktake: { label: 'جرد مخزن', cls: 'bg-teal-100 text-teal-800' },
   create_item: { label: 'إضافة صنف جديد', cls: 'bg-indigo-100 text-indigo-800' },
@@ -85,6 +86,7 @@ export const SahlSyncStudio: React.FC = () => {
     itemName: '',
     qty: 1,
     unitAmount: 0,
+    queueDeductInSource: false,
     queuePurchaseInDest: true,
   });
 
@@ -98,6 +100,7 @@ export const SahlSyncStudio: React.FC = () => {
   const [auditMinutes, setAuditMinutes] = useState(60);
 
   const [customOrder, setCustomOrder] = useState({
+    branchId: 'retail_main',
     customerName: 'عميل اختبار مخصص',
     customerPhone: '01099887766',
     customerAddress: 'المعادي - القاهرة',
@@ -300,10 +303,75 @@ export const SahlSyncStudio: React.FC = () => {
       },
       purchase_restock: {
         orderId: `ADMIN-PUR-${ts}`, orderNumber: `PUR-${ts}`, actionType: 'purchase', source: 'admin_test',
+        branchId: 'retail_main',
         customerName: '', customerPhone: '', customerAddress: '',
         paymentMethod: 'cash', totalAmount: 900, paidAmount: 900, remainingAmount: 0,
-        notes: 'اختبار فاتورة شراء / توريد بضاعة',
+        notes: 'اختبار فاتورة شراء / توريد بضاعة (قطاعي)',
         items: [{ barcode: 'prod-hunter-pd-25w', code: 'JS-0001', quantity: 5, unitPrice: 180 }],
+      },
+      wholesale_purchase: {
+        orderId: `ADMIN-WPUR-${ts}`, orderNumber: `WPUR-${ts}`, actionType: 'purchase', source: 'admin_test',
+        branchId: 'wholesale',
+        customerName: 'مورد جملة تجريبي', customerPhone: '', customerAddress: '',
+        paymentMethod: 'cash', totalAmount: 1800, paidAmount: 1800, remainingAmount: 0,
+        notes: 'اختبار شراء بضاعة جديدة في فرع الجملة (+10 قطع تُجمع في المخزون الماستر)',
+        items: [{ barcode: 'prod-hunter-pd-25w', code: 'JS-0001', quantity: 10, unitPrice: 180 }],
+      },
+      wholesale_walkin: {
+        orderId: `ADMIN-WSALE-${ts}`, orderNumber: `WSALE-${ts}`, actionType: 'sale', source: 'admin_test',
+        branchId: 'wholesale',
+        customerName: 'زبون قطاعي عابر - الجملة', customerPhone: '01000000009', customerAddress: 'مقر الجملة',
+        paymentMethod: 'cash', totalAmount: 320, paidAmount: 320, remainingAmount: 0,
+        notes: 'اختبار بيع قطاعي من فرع الجملة لزبون عابر',
+        items: [{ barcode: 'prod-hunter-pd-25w', code: 'JS-0001', quantity: 1, unitPrice: 320 }],
+      },
+      wholesale_purchase_return: {
+        orderId: `ADMIN-WPRET-${ts}`, orderNumber: `PRET-${ts}`, actionType: 'purchase_return', source: 'admin_test',
+        branchId: 'wholesale',
+        customerName: 'مورد جملة تجريبي', customerPhone: '', customerAddress: '',
+        paymentMethod: 'credit', totalAmount: 360, paidAmount: 0, remainingAmount: 360,
+        notes: 'اختبار مرتجع شراء لمورد من فرع الجملة',
+        items: [{ barcode: 'prod-hunter-pd-25w', code: 'JS-0001', quantity: 2, unitPrice: 180 }],
+      },
+      transfer_out_wholesale: {
+        orderId: `ADMIN-TRFO-${ts}`, orderNumber: `TRFO-${ts}`, actionType: 'sale', source: 'inter_branch_transfer_out',
+        branchId: 'wholesale',
+        customerName: 'حساب الشيخ', customerPhone: '', customerAddress: '',
+        paymentMethod: 'credit', totalAmount: 400, paidAmount: 0, remainingAmount: 400,
+        notes: 'اختبار صرف تحويل داخلي من الجملة إلى القطاعي على حساب الشيخ',
+        items: [{ barcode: 'prod-hunter-pd-25w', code: 'JS-0001', quantity: 2, unitPrice: 200 }],
+      },
+      transfer_in_retail: {
+        orderId: `ADMIN-TRFI-${ts}`, orderNumber: `TRFI-${ts}`, actionType: 'purchase', source: 'inter_branch_transfer',
+        branchId: 'retail_main',
+        customerName: 'حساب الشيخ', customerPhone: '', customerAddress: '',
+        paymentMethod: 'credit', totalAmount: 400, paidAmount: 0, remainingAmount: 400,
+        notes: 'اختبار استلام تحويل داخلي في القطاعي من الجملة',
+        items: [{ barcode: 'prod-hunter-pd-25w', code: 'JS-0001', quantity: 2, unitPrice: 200 }],
+      },
+      retail_stock_adjust: {
+        orderId: `ADMIN-ADJ-${ts}`, orderNumber: `ADJ-${ts}`, actionType: 'stock_adjust', source: 'admin_test',
+        branchId: 'retail_main',
+        customerName: '', customerPhone: '', customerAddress: '',
+        paymentMethod: 'credit', totalAmount: 0, paidAmount: 0, remainingAmount: 0,
+        notes: 'اختبار تسوية مخزن (عجز / تالف)',
+        items: [{ barcode: 'prod-hunter-pd-25w', code: 'JS-0001', quantity: 1, unitPrice: 0 }],
+      },
+      retail_stocktake: {
+        orderId: `ADMIN-STK-${ts}`, orderNumber: `STK-${ts}`, actionType: 'stocktake', source: 'admin_test',
+        branchId: 'retail_main',
+        customerName: '', customerPhone: '', customerAddress: '',
+        paymentMethod: 'credit', totalAmount: 0, paidAmount: 0, remainingAmount: 0,
+        notes: 'اختبار جرد مخزن فعلي (كمية مطلقة)',
+        items: [{ barcode: 'prod-hunter-pd-25w', code: 'JS-0001', quantity: 5, unitPrice: -1 }],
+      },
+      create_item_test: {
+        orderId: `ADMIN-NEW-${ts}`, orderNumber: `NEW-${ts}`, actionType: 'create_item', source: 'admin_test',
+        branchId: 'retail_main',
+        customerName: '', customerPhone: '', customerAddress: '',
+        paymentMethod: 'credit', totalAmount: 0, paidAmount: 0, remainingAmount: 0,
+        notes: 'اختبار إضافة صنف جديد في سهل',
+        items: [{ barcode: `2000000${ts}1`, code: `JS-${ts}`, name: `صنف اختبار ${ts}`, quantity: 1, unitPrice: 250 }],
       },
     };
     try {
@@ -323,6 +391,7 @@ export const SahlSyncStudio: React.FC = () => {
       await neonDb.enqueueSahlTestOrder({
         orderId: `ADMIN-CUS-${ts}`,
         orderNumber: `CUS-${ts}`,
+        branchId: customOrder.branchId || 'retail_main',
         source: 'admin_custom',
         customerName: customOrder.customerName,
         customerPhone: customOrder.customerPhone,
@@ -675,12 +744,24 @@ export const SahlSyncStudio: React.FC = () => {
               <button onClick={() => void sendScenario('vodafone_full')} className="px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs font-bold">📱 فودافون كاش</button>
               <button onClick={() => void sendScenario('multi_item')} className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">📦 أوردر متعدد الأصناف</button>
               <button onClick={() => void sendScenario('sales_return')} className="px-3.5 py-2 rounded-xl bg-purple-700 text-white text-xs font-bold">↩️ مرتجع بيع</button>
-              <button onClick={() => void sendScenario('purchase_restock')} className="px-3.5 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold">🚚 توريد / شراء بضاعة</button>
+              <button onClick={() => void sendScenario('purchase_restock')} className="px-3.5 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold">🚚 توريد / شراء (قطاعي)</button>
+              <button onClick={() => void sendScenario('wholesale_purchase')} className="px-3.5 py-2 rounded-xl bg-blue-800 text-white text-xs font-bold">🏭 شراء جديد (فرع الجملة)</button>
+              <button onClick={() => void sendScenario('wholesale_walkin')} className="px-3.5 py-2 rounded-xl bg-teal-700 text-white text-xs font-bold">🧍 بيع قطاعي (فرع الجملة)</button>
+              <button onClick={() => void sendScenario('wholesale_purchase_return')} className="px-3.5 py-2 rounded-xl bg-pink-700 text-white text-xs font-bold">↩️ مرتجع شراء لمورد</button>
+              <button onClick={() => void sendScenario('transfer_out_wholesale')} className="px-3.5 py-2 rounded-xl bg-indigo-700 text-white text-xs font-bold">📤 صرف تحويل من الجملة (الشيخ)</button>
+              <button onClick={() => void sendScenario('transfer_in_retail')} className="px-3.5 py-2 rounded-xl bg-cyan-700 text-white text-xs font-bold">📥 استلام تحويل في القطاعي</button>
+              <button onClick={() => void sendScenario('retail_stock_adjust')} className="px-3.5 py-2 rounded-xl bg-amber-700 text-white text-xs font-bold">⚖️ تسوية مخزن</button>
+              <button onClick={() => void sendScenario('retail_stocktake')} className="px-3.5 py-2 rounded-xl bg-emerald-800 text-white text-xs font-bold">📋 جرد مخزن فعلي</button>
+              <button onClick={() => void sendScenario('create_item_test')} className="px-3.5 py-2 rounded-xl bg-violet-700 text-white text-xs font-bold">➕ إضافة صنف جديد</button>
             </div>
 
             <details className="pt-2">
               <summary className="cursor-pointer text-xs font-bold text-emerald-700">{ar ? '+ إرسال أوردر تجريبي مخصص' : '+ Send Custom Test Order'}</summary>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-3 text-xs">
+                <select value={customOrder.branchId} onChange={(e) => setCustomOrder({ ...customOrder, branchId: e.target.value })} className="border rounded-xl px-3 py-2 bg-slate-50">
+                  <option value="retail_main">{ar ? 'الفرع الأساسي (قطاعي)' : 'Retail Main'}</option>
+                  <option value="wholesale">{ar ? 'فرع الجملة' : 'Wholesale'}</option>
+                </select>
                 <input value={customOrder.customerName} onChange={(e) => setCustomOrder({ ...customOrder, customerName: e.target.value })} placeholder="اسم العميل" className="border rounded-xl px-3 py-2 bg-slate-50" />
                 <input value={customOrder.customerPhone} onChange={(e) => setCustomOrder({ ...customOrder, customerPhone: e.target.value })} placeholder="الموبايل" className="border rounded-xl px-3 py-2 bg-slate-50" />
                 <input value={customOrder.barcode} onChange={(e) => setCustomOrder({ ...customOrder, barcode: e.target.value })} placeholder="الباركود" className="border rounded-xl px-3 py-2 bg-slate-50" />
@@ -701,6 +782,7 @@ export const SahlSyncStudio: React.FC = () => {
               <thead>
                 <tr className="border-b bg-slate-50 text-slate-600">
                   <th className="p-2.5 text-start">رقم الأوردر</th>
+                  <th className="p-2.5 text-start">الفرع</th>
                   <th className="p-2.5 text-start">نوع الحركة</th>
                   <th className="p-2.5 text-start">العميل</th>
                   <th className="p-2.5 text-start">الطريقة</th>
@@ -718,6 +800,11 @@ export const SahlSyncStudio: React.FC = () => {
                   return (
                   <tr key={o.id} className="border-b">
                     <td className="p-2.5 font-mono" dir="ltr">{o.order_number}</td>
+                    <td className="p-2.5">
+                      <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${o.branch_id === 'wholesale' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-700'}`}>
+                        {o.branch_id === 'wholesale' ? (ar ? 'الجملة' : 'wholesale') : (ar ? 'القطاعي' : 'retail_main')}
+                      </span>
+                    </td>
                     <td className="p-2.5">
                       <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${actMeta.cls}`}>{actMeta.label}</span>
                     </td>
@@ -1175,12 +1262,12 @@ export const SahlSyncStudio: React.FC = () => {
                 <div>
                   <label className="block font-bold mb-1">{ar ? 'طريقة دمج المخزون مع موقع Joe Store' : 'Stock Merge Mode'}</label>
                   <select
-                    value={cfgDraft.stock_merge_mode || 'primary_only'}
+                    value={cfgDraft.stock_merge_mode || 'sum_enabled'}
                     onChange={(e) => setCfgDraft({ ...cfgDraft, stock_merge_mode: e.target.value })}
                     className="w-full border rounded-xl px-3 py-2 bg-slate-50"
                   >
-                    <option value="primary_only">{ar ? 'الفرع الأساسي فقط (موصى به للبداية — بدون تداخل مع الجملة)' : 'Primary Branch Only'}</option>
-                    <option value="sum_enabled">{ar ? 'جمع مخزون الفروع المفعّلة + البضاعة في الطريق (حساب الشيخ)' : 'Sum Enabled Branches + In-Transit'}</option>
+                    <option value="sum_enabled">{ar ? 'جمع مخزون الفروع المفعّلة + البضاعة في الطريق (موصى به للإنتاج)' : 'Sum Enabled Branches + In-Transit'}</option>
+                    <option value="primary_only">{ar ? 'الفرع الأساسي فقط (بدون دمج مخزون الجملة)' : 'Primary Branch Only'}</option>
                     <option value="manual_review">{ar ? 'مراجعة يدوية فقط (بدون تحديث مخزون تلقائي)' : 'Manual Review Only'}</option>
                   </select>
                 </div>
@@ -1317,6 +1404,24 @@ export const SahlSyncStudio: React.FC = () => {
                 >
                   {ar ? 'تسجيل تحويل' : 'Log Transfer'}
                 </button>
+                <div className="col-span-full flex flex-wrap gap-4 pt-1 text-[11px] font-bold text-slate-700">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(newTransfer.queueDeductInSource)}
+                      onChange={(e) => setNewTransfer({ ...newTransfer, queueDeductInSource: e.target.checked })}
+                    />
+                    <span>{ar ? 'خصم تلقائي من سهل الجملة (سيبها مطفّاة لو بتخصمه يدوياً)' : 'Auto-deduct from wholesale Sahl'}</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(newTransfer.queuePurchaseInDest)}
+                      onChange={(e) => setNewTransfer({ ...newTransfer, queuePurchaseInDest: e.target.checked })}
+                    />
+                    <span>{ar ? 'إضافة تلقائية كفاتورة شراء في سهل القطاعي (لو ضفته يدوياً المزامنة هتقفل التحويل تلقائياً بدون دبل كاونت)' : 'Auto-add purchase invoice in retail Sahl'}</span>
+                  </label>
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-right">

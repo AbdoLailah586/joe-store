@@ -2,7 +2,7 @@ import { database } from '../lib/session.js';
 import { neonDb } from '../server/store.js';
 import { processPaymentGatewayCallback } from '../server/paymentGateway.js';
 import { notifyPrintQueueChanged } from '../server/printPush.js';
-import { ensureSahlDesktopTables, enqueueOrderToSahlDesktop } from '../server/sahlDesktop.js';
+import { ensureSahlDesktopTables, resolveSahlSyncSettings, enqueueSplitOrderToSahlDesktop } from '../server/sahlDesktop.js';
 import { checkRateLimit, extractClientIp } from '../server/rateLimit.js';
 import { notifySahlErp } from '../server/erpSync.js';
 import { enqueueBackgroundJob } from '../server/jobs.js';
@@ -106,7 +106,8 @@ export default async function handler(req: any, res: any, deps?: any) {
         },
         { enqueueJob: enqueueBackgroundJob }
       ).catch(() => {});
-      await enqueueOrderToSahlDesktop(sql, {
+      const sahlCfg = resolveSahlSyncSettings(settings);
+      await enqueueSplitOrderToSahlDesktop(sql, {
         orderId: String(snap.id || result.materializedOrder?.id || ''),
         orderNumber: String(result.orderNumber),
         source: 'joe_store_gateway',
@@ -119,20 +120,37 @@ export default async function handler(req: any, res: any, deps?: any) {
         remainingAmount: Number.isFinite(paidAmt) && paidAmt > 0 ? Math.max(0, (itemsSum || paidAmt) - paidAmt) : 0,
         notes: 'تم تأكيد الدفع الإلكتروني Paymob',
         items
-      }).catch(() => {});
+      }, sahlCfg).catch(() => {});
     }
     try {
       await ensureSahlDesktopTables(sql);
-      await sql.query(
-        `UPDATE sahl_desktop_orders
-         SET paid_amount = CASE WHEN $2::numeric > 0 THEN LEAST(total_amount, $2::numeric) ELSE total_amount END,
-             remaining_amount = CASE WHEN $2::numeric > 0 THEN GREATEST(0, total_amount - $2::numeric) ELSE 0 END,
-             payment_method = $3,
-             notes = CONCAT(notes, ' | تم تأكيد الدفع الإلكتروني'),
-             updated_at = NOW()
-         WHERE order_number = $1 AND COALESCE(action_type, 'sale') = 'sale' AND status IN ('pending', 'failed')`,
-        [String(result.orderNumber), Number.isFinite(paidAmt) && paidAmt > 0 ? paidAmt : 0, configuredProvider || 'paymob']
+      const pendingJobs = await sql.query(
+        `SELECT id, branch_id, total_amount::float8 AS total_amount
+         FROM sahl_desktop_orders
+         WHERE order_number = $1 AND COALESCE(action_type, 'sale') = 'sale' AND status IN ('pending', 'failed')
+         ORDER BY (CASE WHEN COALESCE(branch_id, 'retail_main') = 'retail_main' THEN 0 ELSE 1 END), created_at ASC`,
+        [String(result.orderNumber)]
       );
+      if (Array.isArray(pendingJobs) && pendingJobs.length > 0) {
+        const sumAll = pendingJobs.reduce((s: number, j: any) => s + Number(j.total_amount || 0), 0);
+        let leftToPay = Number.isFinite(paidAmt) && paidAmt > 0 ? Math.min(sumAll || paidAmt, paidAmt) : sumAll;
+        for (const pj of pendingJobs) {
+          const jt = Number(pj.total_amount || 0);
+          const pPaid = Math.round(Math.min(Math.max(0, leftToPay), jt) * 100) / 100;
+          leftToPay = Math.round(Math.max(0, leftToPay - pPaid) * 100) / 100;
+          const pRem = Math.round(Math.max(0, jt - pPaid) * 100) / 100;
+          await sql.query(
+            `UPDATE sahl_desktop_orders
+             SET paid_amount = $2::numeric,
+                 remaining_amount = $3::numeric,
+                 payment_method = $4,
+                 notes = CONCAT(notes, ' | تم تأكيد الدفع الإلكتروني'),
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [String(pj.id), pPaid, pRem, configuredProvider || 'paymob']
+          );
+        }
+      }
     } catch {}
   }
 

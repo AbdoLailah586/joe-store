@@ -15,10 +15,15 @@ import {
   resolveBranchForAgent,
   matchCustomerIdentity,
   recomputeProductStockFromBranches,
+  autoSettleInTransitTransfers,
+  syncOrderActionToBranchStockAndReplay,
+  createSahlBranchTransfer,
   ingestSahlDesktopEvents,
   mergeMissingDefaultWorkflows,
   resolveSahlSyncSettings,
   enqueueOrderToSahlDesktop,
+  splitOrderItemsAcrossBranches,
+  enqueueSplitOrderToSahlDesktop,
   enqueueCancelToSahlDesktop,
   applySingleReverseEventToStore,
 } from '../server/sahlDesktop.js';
@@ -351,4 +356,399 @@ test('enqueueOrderToSahlDesktop preserves exact quantity=0 for stocktake jobs an
   const ins = sql.calls.find((c) => c.text.includes('INSERT INTO sahl_desktop_orders'));
   const savedItems = JSON.parse(ins.params[14]);
   assert.equal(savedItems[0].quantity, 0);
+});
+
+test('default multi-branch config sums retail + wholesale stocks while isolating wholesale prices', () => {
+  const cfg = resolveSahlSyncSettings({});
+  assert.equal(cfg.stock_merge_mode, 'sum_enabled');
+  const retail = cfg.branches.find((b) => b.id === 'retail_main');
+  const wholesale = cfg.branches.find((b) => b.id === 'wholesale');
+  assert.equal(retail?.merge_stock_to_store, true);
+  assert.equal(wholesale?.merge_stock_to_store, true);
+  assert.equal(wholesale?.merge_price_to_store, false);
+  assert.equal(wholesale?.allow_online_orders, false);
+  for (const wfId of ['purchase_return', 'stock_adjust', 'transfer_out_wholesale', 'transfer_in_retail']) {
+    assert.ok(DEFAULT_SAHL_WORKFLOWS.some((w) => w.id === wfId), `missing workflow ${wfId}`);
+  }
+});
+
+test('wholesale purchase updates branch stock and sums with retail; manual transfer auto-settles without double counting', async () => {
+  const cfg = resolveSahlSyncSettings({
+    sahl_sync_settings: {
+      stock_merge_mode: 'sum_enabled',
+      reverse_sync: { auto_apply_stock_to_store: true, auto_apply_price_to_store: false, safety_buffer: 0, hide_when_zero: true },
+    },
+  });
+
+  // Scenario 1: Wholesale purchase invoice raises wholesale 2 -> 12 while retail stays 2 => master becomes 14
+  const state = {
+    branchItems: {
+      'retail_main:6941812701234': { branch_id: 'retail_main', item_key: '6941812701234', product_id: 'prod-x', stock_qty: 2 },
+      'wholesale:6941812701234': { branch_id: 'wholesale', item_key: '6941812701234', product_id: 'prod-x', stock_qty: 2 },
+    },
+    transfers: [],
+    productStock: 4,
+  };
+  const sql = createMockSql((text, params) => {
+    if (text.includes('INSERT INTO sahl_desktop_events')) {
+      return [{ event_id: params[0], branch_id: params[1], entity_type: params[2], entity_key: params[3], event_kind: params[4], origin: params[5], payload_json: JSON.parse(params[6]) }];
+    }
+    if (text.includes('SELECT product_id, manufacturer_barcode FROM sahl_item_aliases')) return [];
+    if (text.includes('FROM products')) return [{ id: 'prod-x', stock_quantity: state.productStock, price: 100, is_active: true }];
+    if (text.includes('SELECT stock_qty FROM sahl_branch_items WHERE branch_id = $1 AND item_key = $2')) {
+      const r = state.branchItems[`${params[0]}:${params[1]}`];
+      return r ? [{ stock_qty: r.stock_qty }] : [];
+    }
+    if (text.includes('INSERT INTO sahl_branch_items')) {
+      state.branchItems[`${params[0]}:${params[1]}`] = { branch_id: params[0], item_key: params[1], product_id: params[5], stock_qty: params[6] };
+      return [];
+    }
+    if (text.includes("FROM sahl_branch_transfers") && text.includes('COALESCE(SUM(qty)')) {
+      const q = state.transfers.filter((t) => t.status === 'in_transit' && t.product_id === params[0]).reduce((s, t) => s + t.qty, 0);
+      return [{ q }];
+    }
+    if (text.includes("SELECT id, qty, note FROM sahl_branch_transfers")) {
+      return state.transfers.filter((t) => t.status === 'in_transit' && t.to_branch_id === params[0] && t.product_id === params[1]);
+    }
+    if (text.includes('UPDATE sahl_branch_transfers') && text.includes("SET status = 'received'")) {
+      const tr = state.transfers.find((t) => t.id === params[0] && t.status === 'in_transit');
+      if (tr) { tr.status = 'received'; tr.note = params[1]; }
+      return tr ? [tr] : [];
+    }
+    if (text.includes("WHERE status IN ('pending', 'claimed')")) return [];
+    if (text.includes('SELECT branch_id, stock_qty FROM sahl_branch_items')) {
+      return Object.values(state.branchItems).filter((r) => r.product_id === params[0] && params[1].includes(r.branch_id));
+    }
+    if (text.includes('UPDATE products SET')) {
+      state.productStock = params[0];
+      return [];
+    }
+    return [];
+  });
+
+  await ingestSahlDesktopEvents(sql, [{
+    eventId: 'ev-wpur-1',
+    entityType: 'item_stock',
+    entityKey: '6941812701234',
+    eventKind: 'updated',
+    payload: { barcode: '6941812701234', name: 'X', stockQuantity: 12, lastPurchaseCost: 50 },
+  }], cfg, 'wholesale');
+  assert.equal(state.productStock, 14); // 2 retail + 12 wholesale
+
+  // Scenario 2: Transfer 2 pcs wholesale -> retail_main (manual deduct in wholesale, in_transit=2)
+  state.branchItems['wholesale:6941812701234'].stock_qty = 10;
+  state.transfers.push({ id: 'trf-1', to_branch_id: 'retail_main', product_id: 'prod-x', qty: 2, status: 'in_transit', note: 'حساب الشيخ' });
+
+  // While on the road, master stock stays 14 (retail 2 + wholesale 10 + in_transit 2)
+  const transitSum = await recomputeProductStockFromBranches(sql, 'prod-x', cfg);
+  assert.equal(transitSum.nextQty, 14);
+
+  // Retail manually adds the 2 pcs (2 -> 4): autoSettleInTransitTransfers closes trf-1 => master STAYS 14 (NOT 16!)
+  const arriveRes = await ingestSahlDesktopEvents(sql, [{
+    eventId: 'ev-rarr-1',
+    entityType: 'item_stock',
+    entityKey: '6941812701234',
+    eventKind: 'updated',
+    payload: { barcode: '6941812701234', name: 'X', stockQuantity: 4 },
+  }], cfg, 'retail_main');
+  assert.equal(arriveRes.transfersSettled, 1);
+  assert.equal(state.transfers[0].status, 'received');
+  assert.equal(state.productStock, 14);
+
+  // Scenario 3: Walk-in retail customer buys 1 pc in wholesale (10 -> 9) => master becomes 13
+  await ingestSahlDesktopEvents(sql, [{
+    eventId: 'ev-wwalk-1',
+    entityType: 'item_stock',
+    entityKey: '6941812701234',
+    eventKind: 'updated',
+    payload: { barcode: '6941812701234', name: 'X', stockQuantity: 9 },
+  }], cfg, 'wholesale');
+  assert.equal(state.productStock, 13);
+});
+
+test('syncOrderActionToBranchStockAndReplay decrements branch stock and replays deferred wholesale event after ack', async () => {
+  const cfg = resolveSahlSyncSettings({
+    sahl_sync_settings: {
+      stock_merge_mode: 'sum_enabled',
+      reverse_sync: { auto_apply_stock_to_store: true, auto_apply_price_to_store: false, safety_buffer: 0, hide_when_zero: true },
+    },
+  });
+  let retailQty = 2;
+  const wholesaleQty = 12;
+  let productStock = 3; // decremented by checkout before wholesale +10 event was deferred
+  const deferredEvent = {
+    event_id: 'ev-def-1',
+    branch_id: 'wholesale',
+    entity_type: 'item_stock',
+    entity_key: '6941812701234',
+    payload_json: { barcode: '6941812701234', code: 'C-X', stockQuantity: wholesaleQty },
+    applied_to_store: false,
+    apply_note: 'مؤجّل: يوجد sale معلق للطلب JOE-50',
+  };
+
+  const sql = createMockSql((text, params) => {
+    if (text.includes('SELECT product_id, manufacturer_barcode FROM sahl_item_aliases')) return [];
+    if (text.includes('FROM products')) return [{ id: 'prod-x', stock_quantity: productStock, price: 100, is_active: true }];
+    if (text.includes('SELECT item_key, stock_qty, product_id FROM sahl_branch_items')) {
+      return [{ item_key: '6941812701234', stock_qty: retailQty, product_id: 'prod-x' }];
+    }
+    if (text.includes('UPDATE sahl_branch_items SET stock_qty')) {
+      retailQty = params[2];
+      return [];
+    }
+    if (text.includes("WHERE status IN ('pending', 'claimed')")) return [];
+    if (text.includes('SELECT branch_id, stock_qty FROM sahl_branch_items')) {
+      return [
+        { branch_id: 'retail_main', stock_qty: retailQty },
+        { branch_id: 'wholesale', stock_qty: wholesaleQty },
+      ];
+    }
+    if (text.includes('COALESCE(SUM(qty)')) return [{ q: 0 }];
+    if (text.includes('UPDATE products SET')) {
+      productStock = params[0];
+      return [];
+    }
+    if (text.includes("apply_note LIKE 'مؤجّل:%'")) {
+      return deferredEvent.applied_to_store ? [] : [deferredEvent];
+    }
+    if (text.includes('UPDATE sahl_desktop_events SET applied_to_store = TRUE')) {
+      deferredEvent.applied_to_store = true;
+      return [];
+    }
+    return [];
+  });
+
+  const job = {
+    order_id: 'ord-50',
+    branch_id: 'retail_main',
+    action_type: 'sale',
+    source: 'joe_store_checkout',
+    items_json: [{ productId: 'prod-x', barcode: '6941812701234', code: 'C-X', quantity: 1, unitPrice: 100 }],
+  };
+
+  const out = await syncOrderActionToBranchStockAndReplay(sql, job, 'synced', 'INV-50', cfg);
+  assert.equal(retailQty, 1);
+  assert.equal(out.branchUpdated, 1);
+  assert.equal(out.replayed, 1);
+  assert.equal(out.applied, 1);
+  assert.equal(deferredEvent.applied_to_store, true);
+  assert.equal(productStock, 13); // 1 retail + 12 wholesale!
+});
+
+test('createSahlBranchTransfer respects manual wholesale deduction vs optional auto deduct and queues purchase_return', async () => {
+  const sql = createMockSql((text, params) => {
+    if (text.includes('INSERT INTO sahl_branch_transfers')) {
+      return [{ id: params[0], from_branch_id: params[1], to_branch_id: params[2], qty: params[8], status: 'in_transit' }];
+    }
+    if (text.includes('INSERT INTO sahl_desktop_orders')) {
+      return [{ id: params[0], order_id: params[1], action_type: params[3], branch_id: params[5] }];
+    }
+    return [];
+  });
+
+  // Default manual wholesale deduct (queueDeductInSource=false, queuePurchaseInDest=true)
+  const trManual = await createSahlBranchTransfer(sql, {
+    fromBranchId: 'wholesale',
+    toBranchId: 'retail_main',
+    accountName: 'حساب الشيخ',
+    manufacturerBarcode: '6941812701234',
+    productId: 'prod-x',
+    qty: 3,
+    unitAmount: 50,
+    queuePurchaseInDest: true,
+  });
+  assert.equal(trManual.deductJob, null);
+  assert.equal(trManual.purchaseJob?.queued, true);
+  assert.equal(trManual.purchaseJob?.branchId, 'retail_main');
+
+  // Explicit auto deduct + purchase
+  const trAuto = await createSahlBranchTransfer(sql, {
+    fromBranchId: 'wholesale',
+    toBranchId: 'retail_main',
+    accountName: 'حساب الشيخ',
+    manufacturerBarcode: '6941812701234',
+    productId: 'prod-x',
+    qty: 2,
+    unitAmount: 50,
+    queueDeductInSource: true,
+    queuePurchaseInDest: true,
+  });
+  assert.equal(trAuto.deductJob?.queued, true);
+  assert.equal(trAuto.deductJob?.branchId, 'wholesale');
+  assert.equal(trAuto.purchaseJob?.queued, true);
+
+  // purchase_return actionType accepted cleanly
+  const pr = await enqueueOrderToSahlDesktop(sql, {
+    orderId: 'PRET-1',
+    orderNumber: 'PRET-1',
+    actionType: 'purchase_return',
+    branchId: 'wholesale',
+    items: [{ barcode: '6941812701234', productId: 'prod-x', quantity: 2, unitPrice: 100 }],
+  });
+  assert.equal(pr.queued, true);
+  assert.equal(pr.actionType, 'purchase_return');
+  assert.equal(pr.branchId, 'wholesale');
+
+  // Direct autoSettleInTransitTransfers ignores transfers larger than positive delta
+  const settleSql = createMockSql((text) => {
+    if (text.includes('SELECT id, qty, note FROM sahl_branch_transfers')) {
+      return [{ id: 'trf-big', qty: 5, note: '' }];
+    }
+    return [];
+  });
+  const noSettle = await autoSettleInTransitTransfers(settleSql, 'retail_main', 'prod-x', 2);
+  assert.equal(noSettle.settled, 0);
+});
+
+test('splitOrderItemsAcrossBranches takes retail_main first, overflows shortage to wholesale, and respects pending sales', async () => {
+  const cfg = resolveSahlSyncSettings({ sahl_sync_settings: { stock_merge_mode: 'sum_enabled' } });
+  const branchRows = [
+    { branch_id: 'retail_main', item_key: '6941812701234', manufacturer_barcode: '6941812701234', internal_code: 'X', product_id: 'prod-x', stock_qty: 2 },
+    { branch_id: 'wholesale', item_key: '6941812701234', manufacturer_barcode: '6941812701234', internal_code: 'X', product_id: 'prod-x', stock_qty: 10 },
+  ];
+  let pendingSales = [];
+  const insertedOrders = [];
+  const sql = createMockSql((text, params) => {
+    if (text.includes('FROM sahl_branch_items')) return branchRows;
+    if (text.includes("WHERE action_type = 'sale' AND status IN ('pending', 'claimed')")) return pendingSales;
+    if (text.includes('INSERT INTO sahl_desktop_orders')) {
+      insertedOrders.push({
+        branchId: params[5],
+        items: JSON.parse(params[14]),
+        total: params[11],
+        paid: params[12],
+        remaining: params[13],
+        notes: params[15],
+      });
+      return [{ id: params[0], order_id: params[1], action_type: params[3], branch_id: params[5] }];
+    }
+    return [];
+  });
+
+  // Case 1: Order qty=1 fits inside retail_main (2) -> single retail job
+  const single = await splitOrderItemsAcrossBranches(sql, [{ productId: 'prod-x', barcode: '6941812701234', quantity: 1, unitPrice: 100 }], cfg);
+  assert.equal(single.length, 1);
+  assert.equal(single[0].branchId, 'retail_main');
+  assert.equal(single[0].items[0].quantity, 1);
+
+  // Case 2: Order qty=5 splits retail=2 + wholesale=3 with exact payment split (paid=350 on 500)
+  const splitRes = await enqueueSplitOrderToSahlDesktop(sql, {
+    orderId: 'ord-split-1',
+    orderNumber: 'JOE-SPLIT-1',
+    paymentMethod: 'paymob',
+    totalAmount: 500,
+    paidAmount: 350,
+    remainingAmount: 150,
+    items: [{ productId: 'prod-x', barcode: '6941812701234', quantity: 5, unitPrice: 100 }],
+  }, cfg);
+  assert.equal(splitRes.split, true);
+  assert.equal(insertedOrders.length, 2);
+  assert.equal(insertedOrders[0].branchId, 'retail_main');
+  assert.equal(insertedOrders[0].items[0].quantity, 2);
+  assert.equal(insertedOrders[0].paid, 200);
+  assert.equal(insertedOrders[0].remaining, 0);
+  assert.equal(insertedOrders[1].branchId, 'wholesale');
+  assert.equal(insertedOrders[1].items[0].quantity, 3);
+  assert.equal(insertedOrders[1].paid, 150);
+  assert.equal(insertedOrders[1].remaining, 150);
+  assert.ok(insertedOrders[0].notes.includes('القطاعي (2)') && insertedOrders[0].notes.includes('الجملة (3)'));
+
+  // Case 3: Back-to-back order sees retail's 2 units already reserved pending -> goes straight to wholesale!
+  pendingSales = [{ branch_id: 'retail_main', items_json: [{ productId: 'prod-x', barcode: '6941812701234', quantity: 2 }] }];
+  const overflowOnly = await splitOrderItemsAcrossBranches(sql, [{ productId: 'prod-x', barcode: '6941812701234', quantity: 2, unitPrice: 100 }], cfg);
+  assert.equal(overflowOnly.length, 1);
+  assert.equal(overflowOnly[0].branchId, 'wholesale');
+  assert.equal(overflowOnly[0].items[0].quantity, 2);
+});
+
+test('enqueueCancelToSahlDesktop cancels BOTH branches of a synced split order with separate invoice numbers', async () => {
+  const cancels = [];
+  const sql = createMockSql((text, params) => {
+    if (text.includes('SELECT * FROM sahl_desktop_orders')) {
+      return [
+        { id: 'sdo-w', order_id: 'ord-s', order_number: 'JOE-S', branch_id: 'wholesale', status: 'synced', sahl_invoice_number: '77', items_json: [{ productId: 'prod-x', quantity: 3, unitPrice: 100 }], total_amount: 300, paid_amount: 300, remaining_amount: 0, payment_method: 'paymob' },
+        { id: 'sdo-r', order_id: 'ord-s', order_number: 'JOE-S', branch_id: 'retail_main', status: 'synced', sahl_invoice_number: '42', items_json: [{ productId: 'prod-x', quantity: 2, unitPrice: 100 }], total_amount: 200, paid_amount: 200, remaining_amount: 0, payment_method: 'paymob' },
+      ];
+    }
+    if (text.includes('INSERT INTO sahl_desktop_orders')) {
+      cancels.push({ branchId: params[5], targetInv: params[4], actionType: params[3] });
+      return [{ id: params[0], order_id: params[1], action_type: params[3], branch_id: params[5] }];
+    }
+    return [];
+  });
+
+  const res = await enqueueCancelToSahlDesktop(sql, { orderId: 'ord-s', orderNumber: 'JOE-S', reason: 'إلغاء عميل' });
+  assert.equal(res.action, 'queued_cancel');
+  assert.equal(cancels.length, 2);
+  assert.deepEqual(cancels.map((c) => [c.branchId, c.targetInv, c.actionType]), [
+    ['wholesale', '77', 'cancel_sale'],
+    ['retail_main', '42', 'cancel_sale'],
+  ]);
+});
+
+test('ingestSahlDesktopEvents creates product-linked in_transit transfer rows from invoice detail lines and cancels on delete', async () => {
+  const cfg = resolveSahlSyncSettings({ sahl_sync_settings: { stock_merge_mode: 'sum_enabled' } });
+  const transfers = [];
+  let productStock = 2; // retail=2, wholesale=0 after transfer invoice #99
+  const sql = createMockSql((text, params) => {
+    if (text.includes('INSERT INTO sahl_desktop_events')) {
+      return [{ event_id: params[0], branch_id: params[1], entity_type: params[2], entity_key: params[3], event_kind: params[4], origin: params[5], payload_json: JSON.parse(params[6]) }];
+    }
+    if (text.includes('SELECT id, product_id FROM sahl_branch_transfers')) return transfers;
+    if (text.includes('SELECT product_id, manufacturer_barcode FROM sahl_item_aliases')) return [];
+    if (text.includes('FROM products')) return [{ id: 'prod-x', stock_quantity: productStock, price: 100, is_active: true }];
+    if (text.includes('INSERT INTO sahl_branch_transfers')) {
+      const tr = { id: params[0], from_branch_id: params[1], source_invoice_no: params[4], manufacturer_barcode: params[5], product_id: params[6], item_name: params[7], qty: params[8], status: 'in_transit' };
+      transfers.push(tr);
+      return [tr];
+    }
+    if (text.includes('SELECT branch_id, stock_qty FROM sahl_branch_items')) {
+      return [{ branch_id: 'retail_main', stock_qty: 2 }, { branch_id: 'wholesale', stock_qty: 0 }];
+    }
+    if (text.includes('COALESCE(SUM(qty)')) {
+      const q = transfers.filter((t) => t.status === 'in_transit' && t.product_id === params[0]).reduce((s, t) => s + t.qty, 0);
+      return [{ q }];
+    }
+    if (text.includes('UPDATE products SET')) {
+      productStock = params[0];
+      return [];
+    }
+    if (text.includes("SET status = 'cancelled'")) {
+      const matched = transfers.filter((t) => t.from_branch_id === params[0] && t.source_invoice_no === params[1] && t.status === 'in_transit');
+      matched.forEach((t) => { t.status = 'cancelled'; });
+      return matched;
+    }
+    return [];
+  });
+
+  const ing = await ingestSahlDesktopEvents(sql, [{
+    eventId: 'ev-trf-lines-99',
+    entityType: 'sales_invoice',
+    entityKey: '99',
+    eventKind: 'created',
+    payload: {
+      invoiceNumber: '99',
+      accountName: 'حساب الشيخ',
+      qty: 2,
+      total: 100,
+      lines: [{ barcode: '6941812701234', code: 'X', name: 'شاحن X', qty: 2, unitPrice: 50, lineTotal: 100 }],
+    },
+  }], cfg, 'wholesale');
+
+  assert.equal(ing.transfersDetected, 1);
+  assert.equal(transfers.length, 1);
+  assert.equal(transfers[0].product_id, 'prod-x');
+  assert.equal(transfers[0].qty, 2);
+  assert.equal(productStock, 4); // 2 retail + 0 wholesale + 2 in_transit!
+
+  await ingestSahlDesktopEvents(sql, [{
+    eventId: 'ev-trf-del-99',
+    entityType: 'sales_invoice',
+    entityKey: '99',
+    eventKind: 'deleted',
+    payload: { invoiceNumber: '99', accountName: 'حساب الشيخ', deleted: true },
+  }], cfg, 'wholesale');
+
+  assert.equal(transfers[0].status, 'cancelled');
+  assert.equal(productStock, 2); // back to 2 once transfer invoice was deleted
 });
