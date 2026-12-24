@@ -93,25 +93,28 @@ export function reportBoundaryCrash(error: Error, componentStack?: string | null
   });
 }
 
-function inspectNavigationTiming(): void {
+const MAX_REALISTIC_TIMING_MS = 60_000;
+
+function inspectNavigationTiming(pageWasHidden: boolean): void {
+  if (pageWasHidden || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return;
   if (typeof performance === 'undefined' || typeof performance.getEntriesByType !== 'function') return;
   try {
     const nav = performance.getEntriesByType('navigation')?.[0] as PerformanceNavigationTiming | undefined;
     if (!nav) return;
     const ttfbMs = nav.responseStart > nav.requestStart ? Math.round(nav.responseStart - nav.requestStart) : 0;
     const totalLoadMs = nav.loadEventEnd > nav.startTime ? Math.round(nav.loadEventEnd - nav.startTime) : 0;
-    if (totalLoadMs >= SLOW_LOAD_THRESHOLD_MS) {
+    if (totalLoadMs >= SLOW_LOAD_THRESHOLD_MS && totalLoadMs <= MAX_REALISTIC_TIMING_MS) {
       reportClientIncident({
         kind: 'slow_page',
-        message: `الصفحة استغرقت ${(totalLoadMs / 1000).toFixed(1)} ثانية للتحميل الكامل`,
+        message: `الصفحة أخدت ${(totalLoadMs / 1000).toFixed(1)} ثانية عشان تفتح كاملة`,
         path: safePath(),
         durationMs: totalLoadMs,
         detail: `ttfbMs=${ttfbMs}, domInteractiveMs=${Math.round(nav.domInteractive || 0)}, totalLoadMs=${totalLoadMs}`
       });
-    } else if (ttfbMs >= SLOW_TTFB_THRESHOLD_MS) {
+    } else if (ttfbMs >= SLOW_TTFB_THRESHOLD_MS && ttfbMs <= MAX_REALISTIC_TIMING_MS) {
       reportClientIncident({
         kind: 'slow_page',
-        message: `استجابة الخادم (TTFB) استغرقت ${(ttfbMs / 1000).toFixed(1)} ثانية`,
+        message: `السيرفر اتأخر ${(ttfbMs / 1000).toFixed(1)} ثانية قبل ما يبدأ يرد`,
         path: safePath(),
         durationMs: ttfbMs,
         detail: `ttfbMs=${ttfbMs}, totalLoadMs=${totalLoadMs}`
@@ -123,6 +126,17 @@ function inspectNavigationTiming(): void {
 export function initClientWatchdog(): () => void {
   if (typeof window === 'undefined' || initialized) return () => {};
   initialized = true;
+
+  // Background tabs, phone lock, or bfcache restores inflate LCP/load timers artificially.
+  let pageWasHidden = typeof document !== 'undefined' && document.visibilityState !== 'visible';
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      pageWasHidden = true;
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
 
   const onError = (event: ErrorEvent) => {
     const msg = String(event?.message || event?.error?.message || '');
@@ -159,10 +173,10 @@ export function initClientWatchdog(): () => void {
   window.addEventListener('unhandledrejection', onRejection);
 
   const onLoad = () => {
-    window.setTimeout(inspectNavigationTiming, 1500);
+    window.setTimeout(() => inspectNavigationTiming(pageWasHidden), 1500);
   };
   if (document.readyState === 'complete') {
-    window.setTimeout(inspectNavigationTiming, 1500);
+    window.setTimeout(() => inspectNavigationTiming(pageWasHidden), 1500);
   } else {
     window.addEventListener('load', onLoad, { once: true });
   }
@@ -171,12 +185,13 @@ export function initClientWatchdog(): () => void {
   if (typeof PerformanceObserver !== 'undefined') {
     try {
       lcpObserver = new PerformanceObserver((list) => {
+        if (pageWasHidden || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return;
         const entries = list.getEntries();
         const last = entries[entries.length - 1];
-        if (last && last.startTime >= SLOW_LCP_THRESHOLD_MS) {
+        if (last && last.startTime >= SLOW_LCP_THRESHOLD_MS && last.startTime <= MAX_REALISTIC_TIMING_MS) {
           reportClientIncident({
             kind: 'slow_page',
-            message: `LCP بطيء جداً: ${(last.startTime / 1000).toFixed(1)} ثانية`,
+            message: `المحتوى الرئيسي للصفحة اتأخر ${(last.startTime / 1000).toFixed(1)} ثانية`,
             path: safePath(),
             durationMs: Math.round(last.startTime),
             detail: `lcpMs=${Math.round(last.startTime)}`
@@ -191,6 +206,9 @@ export function initClientWatchdog(): () => void {
     window.removeEventListener('error', onError);
     window.removeEventListener('unhandledrejection', onRejection);
     window.removeEventListener('load', onLoad);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
     try { lcpObserver?.disconnect(); } catch {}
     initialized = false;
   };
