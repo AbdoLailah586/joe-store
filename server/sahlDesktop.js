@@ -1038,7 +1038,9 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
       quantity: String(input.actionType || '') === 'stocktake'
         ? Math.max(0, Number(line?.quantity ?? 0))
         : Math.max(0.001, Number(line?.quantity || 1)),
-      unitPrice: Math.max(0, Number(line?.unitPrice ?? line?.price ?? p?.price ?? 0)),
+      unitPrice: String(input.actionType || '') === 'stocktake' && Number(line?.unitPrice) === -1
+        ? -1
+        : Math.max(0, Number(line?.unitPrice ?? line?.price ?? p?.price ?? 0)),
     };
   }).filter((l) => Boolean(l.barcode || l.productId));
 
@@ -1051,7 +1053,7 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
     return { queued: false, duplicate: false };
   }
 
-  const computedTotal = round2(items.reduce((s, l) => s + l.quantity * l.unitPrice, 0));
+  const computedTotal = round2(items.reduce((s, l) => s + l.quantity * Math.max(0, l.unitPrice), 0));
   const totalAmount = input.totalAmount != null ? round2(input.totalAmount) : computedTotal;
   const paidAmount = input.paidAmount != null
     ? round2(Math.min(Math.max(0, input.paidAmount), totalAmount))
@@ -1093,6 +1095,104 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
   );
   if (rows.length > 0) return { queued: true, duplicate: false, id: rows[0].id, actionType, branchId };
   return { queued: false, duplicate: true, actionType, branchId };
+}
+
+export async function enqueueNewProductsToSahlDesktop(sql, products, cfg = null, options = {}) {
+  const list = Array.isArray(products) ? products : [];
+  if (!list.length) return { queued: 0, stockQueued: 0, branchId: null, jobs: [] };
+
+  const excludeIds = options.excludeIds instanceof Set
+    ? options.excludeIds
+    : new Set(Array.isArray(options.excludeIds) ? options.excludeIds.map((x) => String(x || '').trim()).filter(Boolean) : []);
+  const branchId = String(options.branchId || resolvePrimaryOnlineBranchId(cfg || {}) || 'retail_main').trim() || 'retail_main';
+  const batchTag = String(options.batchTag || Date.now()).slice(-8);
+  const chunkSize = Math.max(1, Math.min(80, Number(options.chunkSize) || 40));
+
+  const mapped = [];
+  for (const row of list) {
+    if (!row || typeof row !== 'object') continue;
+    const pid = String(row.id || '').trim();
+    if (!pid || excludeIds.has(pid)) continue;
+    const specs = row.specs && typeof row.specs === 'object' ? row.specs : {};
+    const pData = specs.__product_data && typeof specs.__product_data === 'object' ? specs.__product_data : {};
+    const intlBc = String(specs['الباركود الدولي'] || '').trim();
+    const sku = String(pData.sku || '').trim();
+    const code = String(pData.source_item_code || specs['كود الصنف'] || sku || '').trim();
+    const barcode = String(intlBc || sku || code || pid).trim();
+    const barcodes = Array.from(new Set([barcode, intlBc, sku, code, pid].filter(Boolean)));
+    const name = String(row.name_ar || row.name_en || pid).trim();
+    const unitPrice = Math.max(0, Number(row.price ?? 0));
+    const rawQty = Number(row.stock_quantity ?? row.stock ?? 0);
+    const initialStock = Number.isFinite(rawQty) && rawQty > 0 ? Math.floor(rawQty) : 0;
+    mapped.push({
+      barcode,
+      barcodes,
+      code,
+      productId: pid,
+      name,
+      quantity: 1,
+      unitPrice,
+      initialStock,
+    });
+  }
+
+  if (!mapped.length) return { queued: 0, stockQueued: 0, branchId, jobs: [] };
+
+  let queued = 0;
+  let stockQueued = 0;
+  const jobs = [];
+  for (let i = 0; i < mapped.length; i += chunkSize) {
+    const chunk = mapped.slice(i, i + chunkSize);
+    const suffix = mapped.length > chunkSize ? `-${Math.floor(i / chunkSize) + 1}` : '';
+    const createOrderId = chunk.length === 1
+      ? `ITEM-AUTO-${chunk[0].productId}-${batchTag}`
+      : `ITEM-AUTO-BATCH-${batchTag}${suffix}`;
+    const createOrderNum = chunk.length === 1 ? `NEW-${batchTag}` : `NEW-${batchTag}${suffix}`;
+    const createRes = await enqueueOrderToSahlDesktop(sql, {
+      orderId: createOrderId,
+      orderNumber: createOrderNum,
+      actionType: 'create_item',
+      branchId,
+      source: 'auto_new_product',
+      notes: chunk.length === 1
+        ? `إضافة صنف جديد تلقائياً من Joe Store: ${chunk[0].name}`
+        : `إضافة ${chunk.length} أصناف جديدة تلقائياً من Joe Store`,
+      items: chunk.map(({ initialStock: _qty, ...line }) => line),
+    });
+    if (createRes?.queued) queued += chunk.length;
+    jobs.push(createRes);
+
+    const withStock = chunk.filter((x) => x.initialStock > 0);
+    if (withStock.length > 0) {
+      const stkOrderId = withStock.length === 1
+        ? `STK-AUTO-${withStock[0].productId}-${batchTag}`
+        : `STK-AUTO-BATCH-${batchTag}${suffix}`;
+      const stkOrderNum = withStock.length === 1 ? `STK-${batchTag}` : `STK-${batchTag}${suffix}`;
+      const stkRes = await enqueueOrderToSahlDesktop(sql, {
+        orderId: stkOrderId,
+        orderNumber: stkOrderNum,
+        actionType: 'stocktake',
+        branchId,
+        source: 'auto_new_product_stock',
+        notes: withStock.length === 1
+          ? `كمية افتتاحية تلقائية للصنف الجديد: ${withStock[0].name}`
+          : `كميات افتتاحية تلقائية لـ ${withStock.length} أصناف جديدة`,
+        items: withStock.map((x) => ({
+          barcode: x.barcode,
+          barcodes: x.barcodes,
+          code: x.code,
+          productId: x.productId,
+          name: x.name,
+          quantity: x.initialStock,
+          unitPrice: -1,
+        })),
+      });
+      if (stkRes?.queued) stockQueued += withStock.length;
+      jobs.push(stkRes);
+    }
+  }
+
+  return { queued, stockQueued, branchId, jobs };
 }
 
 function normalizeQueueLine(line, actionType = 'sale') {

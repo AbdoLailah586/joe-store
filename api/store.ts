@@ -67,6 +67,7 @@ import {
   resolveBranches,
   resolveBranchForAgent,
   enqueueOrderToSahlDesktop,
+  enqueueNewProductsToSahlDesktop,
   enqueueSplitOrderToSahlDesktop,
   enqueueCancelToSahlDesktop,
   reconcileSahlDesktopHour,
@@ -781,7 +782,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
            SELECT id FROM sahl_desktop_orders
            WHERE COALESCE(branch_id, 'retail_main')=$4
              AND (status='pending' OR (status='claimed' AND attempts<5 AND claimed_at<$2))
-           ORDER BY created_at ASC LIMIT $3
+           ORDER BY created_at ASC, (CASE WHEN COALESCE(action_type, 'sale') = 'create_item' THEN 0 WHEN COALESCE(action_type, 'sale') = 'stocktake' THEN 1 ELSE 2 END) ASC, id ASC LIMIT $3
          )
          RETURNING id, order_id AS "orderId", order_number AS "orderNumber",
            COALESCE(action_type, 'sale') AS "actionType",
@@ -3035,6 +3036,18 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       }
       return rec;
     }
+    let preExistingProductIds: Set<string> | null = null;
+    if (method === 'bulkInsertProducts' && Array.isArray(args[0]) && args[0].length > 0 && sql?.query) {
+      try {
+        const candidateIds = args[0].map((p: any) => String(p?.id || '').trim()).filter(Boolean);
+        if (candidateIds.length > 0) {
+          const existingRows = await sql.query(`SELECT id FROM products WHERE id = ANY($1)`, [candidateIds]);
+          preExistingProductIds = new Set((Array.isArray(existingRows) ? existingRows : []).map((r: any) => String(r.id)));
+        }
+      } catch {
+        preExistingProductIds = null;
+      }
+    }
     const result = await store[method](...args);
     if (method === 'updateProductReviewStatus' && args[1] === 'approved' && result?.success) {
       try {
@@ -3101,6 +3114,33 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
             .filter(Boolean);
           if (mapped.length > 0) {
             await erpProductSync({ event: 'products_sync', products: mapped }).catch(() => {});
+          }
+        }
+      } catch {}
+    }
+    const desktopNewProductSync = deps?.enqueueNewProductsToSahlDesktop
+      || (!deps ? enqueueNewProductsToSahlDesktop : null);
+    if (
+      desktopNewProductSync &&
+      method === 'bulkInsertProducts' &&
+      Array.isArray(args[0]) &&
+      result &&
+      Number(result.inserted || 0) > 0 &&
+      preExistingProductIds !== null
+    ) {
+      try {
+        const newIds = args[0]
+          .map((p: any) => String(p?.id || '').trim())
+          .filter((pid: string) => pid && !preExistingProductIds!.has(pid));
+        if (newIds.length > 0 && sql?.query) {
+          const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => ({})) : {};
+          const sahlCfg = resolveSahlSyncSettings(rawSettings);
+          const newRows = await sql.query(
+            `SELECT id, name_ar, name_en, price, stock_quantity, specs FROM products WHERE id = ANY($1)`,
+            [newIds]
+          );
+          if (Array.isArray(newRows) && newRows.length > 0) {
+            await desktopNewProductSync(sql, newRows, sahlCfg, { excludeIds: preExistingProductIds }).catch(() => {});
           }
         }
       } catch {}

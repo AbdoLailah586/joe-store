@@ -22,6 +22,7 @@ import {
   mergeMissingDefaultWorkflows,
   resolveSahlSyncSettings,
   enqueueOrderToSahlDesktop,
+  enqueueNewProductsToSahlDesktop,
   splitOrderItemsAcrossBranches,
   enqueueSplitOrderToSahlDesktop,
   enqueueCancelToSahlDesktop,
@@ -751,4 +752,80 @@ test('ingestSahlDesktopEvents creates product-linked in_transit transfer rows fr
 
   assert.equal(transfers[0].status, 'cancelled');
   assert.equal(productStock, 2); // back to 2 once transfer invoice was deleted
+});
+
+test('enqueueNewProductsToSahlDesktop queues create_item before stocktake, skips zero stock and existing IDs, and batches', async () => {
+  const inserted = [];
+  const sql = createMockSql((text, params) => {
+    if (text.includes('INSERT INTO sahl_desktop_orders')) {
+      inserted.push({
+        orderId: params[1],
+        actionType: params[3],
+        branchId: params[5],
+        source: params[6],
+        items: JSON.parse(params[14]),
+      });
+      return [{ id: params[0], order_id: params[1], action_type: params[3], branch_id: params[5] }];
+    }
+    return [];
+  });
+
+  const cfg = { branches: DEFAULT_SAHL_BRANCHES };
+  const res = await enqueueNewProductsToSahlDesktop(sql, [
+    {
+      id: 'prod-new-stock',
+      name_ar: 'شاحن جديد',
+      price: 250,
+      stock_quantity: 5,
+      specs: { 'الباركود الدولي': '2000000000999', __product_data: { sku: 'CHG-99' } },
+    },
+    {
+      id: 'prod-new-zero',
+      name_ar: 'جراب بدون كمية',
+      price: 120,
+      stock_quantity: 0,
+      specs: {},
+    },
+    {
+      id: 'prod-existing',
+      name_ar: 'منتج قديم',
+      price: 99,
+      stock_quantity: 50,
+      specs: {},
+    },
+  ], cfg, { excludeIds: new Set(['prod-existing']), batchTag: '12345678' });
+
+  assert.equal(res.branchId, 'retail_main');
+  assert.equal(res.queued, 2);
+  assert.equal(res.stockQueued, 1);
+  assert.equal(inserted.length, 2);
+  // create_item MUST be queued first with both brand-new items (excluding existing)
+  assert.equal(inserted[0].actionType, 'create_item');
+  assert.equal(inserted[0].source, 'auto_new_product');
+  assert.deepEqual(inserted[0].items.map((i) => i.productId), ['prod-new-stock', 'prod-new-zero']);
+  assert.equal(inserted[0].items[0].barcode, '2000000000999');
+  assert.equal(inserted[0].items[0].unitPrice, 250);
+  // stocktake MUST run second ONLY for new items with positive stock, with unitPrice=-1 to preserve Sahl cost
+  assert.equal(inserted[1].actionType, 'stocktake');
+  assert.equal(inserted[1].source, 'auto_new_product_stock');
+  assert.equal(inserted[1].items.length, 1);
+  assert.equal(inserted[1].items[0].productId, 'prod-new-stock');
+  assert.equal(inserted[1].items[0].quantity, 5);
+  assert.equal(inserted[1].items[0].unitPrice, -1);
+
+  // Batching check: 45 new zero-stock items -> 2 create_item jobs (40 + 5)
+  inserted.length = 0;
+  const many = Array.from({ length: 45 }, (_, i) => ({
+    id: `p-${i}`,
+    name_ar: `صنف ${i}`,
+    price: 10,
+    stock_quantity: 0,
+    specs: {},
+  }));
+  const batchRes = await enqueueNewProductsToSahlDesktop(sql, many, cfg, { batchTag: '99999999' });
+  assert.equal(batchRes.queued, 45);
+  assert.equal(batchRes.stockQueued, 0);
+  assert.equal(inserted.length, 2);
+  assert.equal(inserted[0].items.length, 40);
+  assert.equal(inserted[1].items.length, 5);
 });
