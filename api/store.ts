@@ -1774,11 +1774,13 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
   }
   if(method==='listBreachReports') {
     if(!user || !canAccessSection(user, 'security')) throw forbidden();
+    await ensureDataBreachReportsTable(sql);
     const lim = Math.max(1, Math.min(200, Number(args[0]) || 50));
     return sql`SELECT id, reporter_email, reporter_name, incident_type, description, affected_scope, status, report_deadline_at, admin_notes, resolved_at, created_at FROM data_breach_reports ORDER BY created_at DESC LIMIT ${lim}`;
   }
   if(method==='updateBreachReportStatus') {
     if(!user || !canAccessSection(user, 'security')) throw forbidden();
+    await ensureDataBreachReportsTable(sql);
     const [reportId, nextStatus, adminNotes] = args;
     const allowed = ['open', 'investigating', 'reported_to_authority', 'resolved'];
     if(!allowed.includes(String(nextStatus || ''))) throw fail(400, 'حالة البلاغ غير صالحة.');
@@ -2918,6 +2920,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     if (!gate.allowed) throw fail(429, 'تم تجاوز الحد المسموح للبلاغات مؤقتاً. حاول لاحقاً.');
     const reportId = `BR-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const deadlineAt = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    await ensureDataBreachReportsTable(sql);
     await sql`
       INSERT INTO data_breach_reports (id, reporter_email, reporter_name, incident_type, description, status, report_deadline_at)
       VALUES (${reportId}, ${email}, ${reporterName || null}, ${incidentType}, ${description}, 'open', ${deadlineAt})
@@ -3217,6 +3220,44 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
 const PUBLIC_GET_METHODS = new Set(['getProducts', 'getProductById', 'getStoreSettings']);
 const PUBLIC_CACHE_HEADER = 'public, max-age=30, s-maxage=300, stale-while-revalidate=1200';
 const securityBlockCooldown = new Map<string, number>();
+let breachReportsTableReady = false;
+
+async function ensureDataBreachReportsTable(sql: any): Promise<void> {
+  if (breachReportsTableReady || !sql?.query) return;
+  try {
+    await sql.query(`
+      CREATE TABLE IF NOT EXISTS data_breach_reports (
+        id TEXT PRIMARY KEY,
+        reporter_email TEXT,
+        reporter_name TEXT,
+        incident_type TEXT,
+        description TEXT,
+        affected_scope TEXT,
+        status TEXT NOT NULL DEFAULT 'open',
+        report_deadline_at TIMESTAMPTZ,
+        admin_notes TEXT,
+        resolved_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await sql.query(`ALTER TABLE data_breach_reports ADD COLUMN IF NOT EXISTS reporter_email TEXT;`).catch(() => {});
+    await sql.query(`ALTER TABLE data_breach_reports ADD COLUMN IF NOT EXISTS reporter_name TEXT;`).catch(() => {});
+    await sql.query(`ALTER TABLE data_breach_reports ADD COLUMN IF NOT EXISTS incident_type TEXT;`).catch(() => {});
+    await sql.query(`ALTER TABLE data_breach_reports ADD COLUMN IF NOT EXISTS description TEXT;`).catch(() => {});
+    await sql.query(`ALTER TABLE data_breach_reports ADD COLUMN IF NOT EXISTS affected_scope TEXT;`).catch(() => {});
+    await sql.query(`ALTER TABLE data_breach_reports ADD COLUMN IF NOT EXISTS report_deadline_at TIMESTAMPTZ;`).catch(() => {});
+    await sql.query(`ALTER TABLE data_breach_reports ADD COLUMN IF NOT EXISTS admin_notes TEXT;`).catch(() => {});
+    await sql.query(`ALTER TABLE data_breach_reports ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;`).catch(() => {});
+    await sql.query(`ALTER TABLE data_breach_reports ALTER COLUMN reporter_contact DROP NOT NULL;`).catch(() => {});
+    await sql.query(`ALTER TABLE data_breach_reports ALTER COLUMN summary DROP NOT NULL;`).catch(() => {});
+    await sql.query(`ALTER TABLE data_breach_reports ALTER COLUMN notify_deadline_at DROP NOT NULL;`).catch(() => {});
+    await sql.query(`CREATE INDEX IF NOT EXISTS idx_breach_reports_status_created ON data_breach_reports (status, created_at DESC);`).catch(() => {});
+    breachReportsTableReady = true;
+  } catch {
+    breachReportsTableReady = false;
+  }
+}
 
 function shouldRecordTransientSecurityAlert(key: string, ttlMs = 900_000): boolean {
   const now = Date.now();
