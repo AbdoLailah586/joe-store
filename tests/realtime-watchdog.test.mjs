@@ -242,6 +242,8 @@ test('api/store handles reportClientIncident, Sahl failure alerts, invalid agent
   assert.equal(alerts[0].source, 'client.react_crash');
   assert.equal(alerts[0].severity, 'critical');
   assert.equal(alerts[0].notifyAdmin, true);
+  assert.equal(alerts[0].dispatchWorkflow, false);
+  assert.equal(alerts[0].dedupeKey, 'client:react_crash:/checkoutx1');
   assert.equal(alerts[0].metadata.path, '/checkoutx1');
 
   // Invalid kind rejected
@@ -320,4 +322,95 @@ test('api/store handles reportClientIncident, Sahl failure alerts, invalid agent
   );
   assert.equal(csrfRes.out.statusCode, 403);
   assert.ok(alerts.some((a) => a.source === 'security.csrfBlocked' && a.notifyAdmin === true));
+
+  // 7. cron=watchdog-status rejects missing/invalid CRON_SECRET and succeeds with valid Bearer token
+  const prevCronSecret = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = 'watchdog-test-secret-1234567890';
+  try {
+    const unauthRes = makeRes();
+    await storeMod.default(
+      { method: 'GET', url: '/api/store?cron=watchdog-status', headers: { 'user-agent': 'curl/8.4.0' } },
+      unauthRes,
+      deps
+    );
+    assert.equal(unauthRes.out.statusCode, 401);
+
+    const authRes = makeRes();
+    await storeMod.default(
+      { method: 'GET', url: '/api/store?cron=watchdog-status', headers: { 'user-agent': 'curl/8.4.0', authorization: 'Bearer watchdog-test-secret-1234567890' } },
+      authRes,
+      deps
+    );
+    assert.equal(authRes.out.statusCode, 200);
+    assert.equal(authRes.out.body.ok, true);
+    assert.equal(typeof authRes.out.body.dbLatencyMs, 'number');
+    assert.ok(authRes.out.body.sahl);
+    assert.ok(authRes.out.body.security);
+  } finally {
+    if (prevCronSecret === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = prevCronSecret;
+  }
+});
+
+test('server/jobs skips stale (>2h) and already-sent whatsapp_dispatch jobs while sending fresh ones', async () => {
+  const sent = [];
+  const updates = [];
+  const nowMs = Date.parse('2026-12-24T04:00:00Z');
+  const jobsMod = compile('server/jobs.ts', {
+    './whatsappCrm.js': {
+      dispatchWhatsAppViaCrm: async (_sql, params) => { sent.push(params); return { success: true }; }
+    },
+    './monitoring.js': { recordOperationalAlert: async () => {} },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ success: true }) },
+    './erpSync.js': { sendErpWebhookDirect: async () => ({ ok: true }) }
+  });
+
+  const batch = [
+    {
+      id: 'j-stale',
+      job_type: 'whatsapp_dispatch',
+      attempts: 1,
+      max_attempts: 5,
+      created_at: new Date(nowMs - 3 * 3600_000).toISOString(),
+      payload: { orderNumber: 'JOE-OLD', type: 'order_confirmed', recipient: '01554826209', text: 'old' }
+    },
+    {
+      id: 'j-dup',
+      job_type: 'whatsapp_dispatch',
+      attempts: 1,
+      max_attempts: 5,
+      created_at: new Date(nowMs - 10 * 60_000).toISOString(),
+      payload: { orderNumber: 'JOE-ALREADY', type: 'admin_new_order', recipient: '01554826209', text: 'dup' }
+    },
+    {
+      id: 'j-fresh',
+      job_type: 'whatsapp_dispatch',
+      attempts: 1,
+      max_attempts: 5,
+      created_at: new Date(nowMs - 5 * 60_000).toISOString(),
+      payload: { orderNumber: 'JOE-NEW', type: 'order_confirmed', recipient: '01554826209', text: 'fresh' }
+    }
+  ];
+
+  const sql = Object.assign(
+    async (strings, ...vals) => {
+      const q = strings.join('?');
+      if (/WITH next_batch/i.test(q)) return batch;
+      if (/SELECT id FROM whatsapp_notifications/i.test(q)) {
+        return vals[0] === 'JOE-ALREADY' ? [{ id: 'wa-1' }] : [];
+      }
+      if (/UPDATE background_jobs/i.test(q)) {
+        updates.push({ q, vals });
+        return [];
+      }
+      return [];
+    },
+    { query: async () => [] }
+  );
+
+  const stats = await jobsMod.processPendingBackgroundJobs(sql, {}, 20, { nowMs });
+  assert.deepEqual(stats, { processed: 3, succeeded: 1, failed: 0, skipped: 2 });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].orderNumber, 'JOE-NEW');
+  assert.ok(updates.some((u) => /stale_whatsapp_skipped/.test(u.q) && u.vals[0] === 'j-stale'));
+  assert.ok(updates.some((u) => /already_sent_dedupe/.test(u.q) && u.vals[0] === 'j-dup'));
 });

@@ -625,7 +625,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       await checkRateLimit(sql, { key: `login-ip:${ip}`, maxHits: 12, windowSeconds: 900, blockSeconds: 900, increment: true });
       const attemptState = await checkRateLimit(sql, { key: `login-email:${cleanEmail}:${ip}`, maxHits: 5, windowSeconds: 900, blockSeconds: 900, increment: true });
       if (!attemptState.allowed) {
-        void recordOperationalAlert(sql, {
+        await recordOperationalAlert(sql, {
           severity: 'critical',
           source: 'auth.bruteForceBlocked',
           message: `تم حظر IP (${ip}) مؤقتاً بعد 5 محاولات دخول فاشلة للحساب ${cleanEmail}.`,
@@ -637,7 +637,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           dedupeKey: `bf:${ip}:${cleanEmail}`,
           dedupeWindowSeconds: 900,
           notifyAdmin: true
-        });
+        }).catch(() => {});
       }
       throw fail(401,'البريد الإلكتروني أو كلمة المرور غير صحيحة. استخدم Google أو كود البريد إذا لم تكن لديك كلمة مرور.');
     }
@@ -672,7 +672,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const adminOk = hasAny(user, ['orders', 'fulfillment', 'settings']);
     if (!tokenOk && !adminOk) {
       if (headerToken) {
-        void recordOperationalAlert(sql, {
+        await recordOperationalAlert(sql, {
           severity: 'critical',
           source: 'security.agentAuthFailed',
           message: `محاولة وصول غير مصرح بها بتوكن طباعة غير صالح إلى ${method}.`,
@@ -685,7 +685,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           dedupeKey: `agent-auth:print:${extractClientIp(req)}`,
           dedupeWindowSeconds: 900,
           notifyAdmin: true
-        });
+        }).catch(() => {});
       }
       throw forbidden();
     }
@@ -725,7 +725,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const adminOk = hasAny(user, ['sahl', 'settings']);
     if (!tokenOk && !adminOk) {
       if (headerToken) {
-        void recordOperationalAlert(sql, {
+        await recordOperationalAlert(sql, {
           severity: 'critical',
           source: 'security.agentAuthFailed',
           message: `محاولة وصول غير مصرح بها بتوكن Sahl Agent غير صالح إلى ${method}.`,
@@ -738,7 +738,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           dedupeKey: `agent-auth:sahl:${extractClientIp(req)}`,
           dedupeWindowSeconds: 900,
           notifyAdmin: true
-        });
+        }).catch(() => {});
       }
       throw forbidden();
     }
@@ -873,7 +873,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         const attempts = Number(prevJob?.attempts || 1);
         const orderNo = String(prevJob?.order_number || orderId || jobId).slice(0, 120);
         const errDetail = String(ack.error || 'فشل غير محدد من Sahl Desktop Agent').slice(0, 500);
-        void recordOperationalAlert(sql, {
+        await recordOperationalAlert(sql, {
           severity: attempts >= 3 ? 'critical' : 'error',
           source: 'sahl.orderSyncFailed',
           message: `فشل مزامنة عملية سهل (${actionType}) — المحاولة #${attempts}: ${errDetail}`,
@@ -889,7 +889,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           dedupeKey: `sahl-fail:${jobId || orderNo}:${actionType}:${attempts >= 3 ? 'crit' : 'err'}`,
           dedupeWindowSeconds: 600,
           notifyAdmin: true
-        });
+        }).catch(() => {});
       }
       return { ok: true, orderId, actionType, status, ...(branchSync ? { branchSync } : {}) };
     }
@@ -906,7 +906,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       const audit = result?.audit;
       if (audit && (Number(audit.still_failed || 0) > 0 || Number(audit.requeued_stuck || 0) > 0)) {
         const stillFailed = Number(audit.still_failed || 0);
-        void recordOperationalAlert(sql, {
+        await recordOperationalAlert(sql, {
           severity: stillFailed >= 3 ? 'critical' : stillFailed > 0 ? 'error' : 'warn',
           source: 'sahl.reconcileIssues',
           message: String(audit.summary || `مراجعة سهل الساعية رصدت ${stillFailed} طلب فاشل و${Number(audit.requeued_stuck || 0)} معلق.`),
@@ -920,7 +920,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           dedupeKey: `sahl-reconcile:${stillFailed > 0 ? 'failed' : 'stuck'}`,
           dedupeWindowSeconds: 1800,
           notifyAdmin: stillFailed > 0
-        });
+        }).catch(() => {});
       }
       return result;
     }
@@ -934,7 +934,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         [cmdId, status, resultText]
       );
       if (status === 'failed') {
-        void recordOperationalAlert(sql, {
+        await recordOperationalAlert(sql, {
           severity: 'error',
           source: 'sahl.commandFailed',
           message: `فشل تنفيذ أمر عن بُعد على جهاز سهل (${cmdId}): ${resultText || 'بدون تفاصيل'}`,
@@ -943,7 +943,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           dedupeKey: `sahl-cmd:${cmdId}`,
           dedupeWindowSeconds: 600,
           notifyAdmin: true
-        });
+        }).catch(() => {});
       }
       return { ok: true };
     }
@@ -2740,17 +2740,17 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           }
         }
         if (payloads.length) {
-          const dispatchWithFallback = payloads.map(p =>
-            Promise.race([
-              dispatchWhatsAppViaCrm(sql, { ...p, settings: orderSettings }).then(res => {
-                if (!res?.success) return enqueueBackgroundJob(sql, 'whatsapp_dispatch', p);
-              }),
-              new Promise(resolve => setTimeout(() => resolve('timeout'), 3500)).then(flag => {
-                if (flag === 'timeout') return enqueueBackgroundJob(sql, 'whatsapp_dispatch', p);
-              })
-            ]).catch(() => enqueueBackgroundJob(sql, 'whatsapp_dispatch', p))
-          );
-          await Promise.allSettled(dispatchWithFallback);
+          const dispatchDirect = payloads.map(async (p) => {
+            try {
+              const res = await dispatchWhatsAppViaCrm(sql, { ...p, settings: orderSettings });
+              if (!res?.success) {
+                await enqueueBackgroundJob(sql, 'whatsapp_dispatch', p);
+              }
+            } catch {
+              await enqueueBackgroundJob(sql, 'whatsapp_dispatch', p);
+            }
+          });
+          await Promise.allSettled(dispatchDirect);
         }
       }
     } catch (crmErr: any) {
@@ -2945,7 +2945,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const alertSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
     const severity = kind === 'slow_page' ? 'warn' : 'critical';
     const userAgent = String(req?.headers?.['user-agent'] || '').slice(0, 180);
-    const dedupeKey = `client:${kind}:${path}:${message.slice(0, 60).toLowerCase()}`;
+    const dedupeKey = `client:${kind}:${path}`;
     await recordOperationalAlert(sql, {
       severity,
       source: `client.${kind}`,
@@ -2954,7 +2954,8 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       settings: alertSettings,
       dedupeKey,
       dedupeWindowSeconds: 600,
-      notifyAdmin: true
+      notifyAdmin: true,
+      dispatchWorkflow: false
     });
     return { ok: true };
   }
@@ -3163,6 +3164,79 @@ export default async function handler(req:any,res:any,deps?:any) {
   res.setHeader('Cache-Control','no-store');
   if (typeof applyCors === 'function') applyCors(req, res, 'GET, POST, OPTIONS');
   if(req.method==='OPTIONS') return res.status(200).end();
+  if ((req.method === 'GET' || req.method === 'POST') && String(req.url || '').includes('cron=watchdog-status')) {
+    const cronSecret = process.env.CRON_SECRET?.trim() || '';
+    const authHeader = String(req.headers?.authorization || '');
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!cronSecret || !safeTokenMatches(bearerToken, cronSecret)) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const dbStart = Date.now();
+    const sql = deps?.sql || database();
+    try {
+      await sql`SELECT 1;`;
+      const dbLatencyMs = Date.now() - dbStart;
+      const safeQuery = async (text: string, params: any[] = []) => {
+        try {
+          if (sql?.query) return await sql.query(text, params);
+          return [];
+        } catch {
+          return [];
+        }
+      };
+      const [
+        openAlerts,
+        sahlOrderCounts,
+        sahlFailedOrders,
+        sahlUnappliedEvents,
+        sahlLatestEvent,
+        sahlAudits,
+        sahlFailedCmds,
+        negativeStock,
+        topRateLimits,
+        bgJobCounts,
+        openBreaches
+      ] = await Promise.all([
+        safeQuery(`SELECT id, severity, source, message, order_number, metadata, created_at FROM system_alerts WHERE resolved = false ORDER BY created_at DESC LIMIT 40`),
+        safeQuery(`SELECT status, COUNT(*)::int AS cnt FROM sahl_desktop_orders GROUP BY status`),
+        safeQuery(`SELECT id, order_number, branch_id, action_type, attempts, last_error, updated_at FROM sahl_desktop_orders WHERE status = 'failed' OR (status IN ('pending','claimed') AND updated_at < NOW() - INTERVAL '30 minutes') ORDER BY updated_at DESC LIMIT 25`),
+        safeQuery(`SELECT COUNT(*)::int AS cnt FROM sahl_desktop_events WHERE applied_to_store = false`),
+        safeQuery(`SELECT MAX(created_at) AS latest_event_at FROM sahl_desktop_events`),
+        safeQuery(`SELECT id, run_type, still_pending, still_failed, requeued_stuck, summary, created_at FROM sahl_desktop_audits ORDER BY created_at DESC LIMIT 5`),
+        safeQuery(`SELECT id, branch_id, kind, status, result_text, created_at FROM sahl_desktop_commands WHERE status = 'failed' ORDER BY created_at DESC LIMIT 10`),
+        safeQuery(`SELECT COUNT(*)::int AS cnt FROM sahl_branch_items WHERE stock_qty < 0`),
+        safeQuery(`SELECT rate_key, hits, window_start, blocked_until FROM security_rate_limits WHERE blocked_until > NOW() OR hits >= 5 ORDER BY hits DESC LIMIT 20`),
+        safeQuery(`SELECT job_type, status, COUNT(*)::int AS cnt FROM background_jobs GROUP BY job_type, status`),
+        safeQuery(`SELECT COUNT(*)::int AS cnt FROM data_breach_reports WHERE status = 'open'`)
+      ]);
+      return res.status(200).json({
+        ok: true,
+        timestamp: new Date().toISOString(),
+        dbLatencyMs,
+        openAlerts,
+        sahl: {
+          orderCounts: sahlOrderCounts,
+          problemOrders: sahlFailedOrders,
+          unappliedEventsCount: Number(sahlUnappliedEvents?.[0]?.cnt || 0),
+          latestEventAt: sahlLatestEvent?.[0]?.latest_event_at || null,
+          recentAudits: sahlAudits,
+          failedCommands: sahlFailedCmds,
+          negativeBranchStockCount: Number(negativeStock?.[0]?.cnt || 0)
+        },
+        security: {
+          activeRateLimitAlerts: topRateLimits,
+          openBreachReportsCount: Number(openBreaches?.[0]?.cnt || 0)
+        },
+        backgroundJobs: bgJobCounts
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        ok: false,
+        dbLatencyMs: Date.now() - dbStart,
+        error: String(err?.message || err).slice(0, 240)
+      });
+    }
+  }
   if ((req.method === 'GET' || req.method === 'POST') && String(req.url || '').includes('cron=jobs')) {
     const cronSecret = process.env.CRON_SECRET?.trim();
     const authHeader = String(req.headers?.authorization || '');
@@ -3204,7 +3278,7 @@ export default async function handler(req:any,res:any,deps?:any) {
     if (shouldRecordTransientSecurityAlert(`bot:${blockReason}:${ip}`, 900_000)) {
       const secSql = deps?.sql || (typeof database === 'function' ? database() : null);
       if (secSql) {
-        void recordOperationalAlert(secSql, {
+        await recordOperationalAlert(secSql, {
           severity: secFetchMode === 'navigate' ? 'warn' : 'info',
           source: 'security.botBlocked',
           message: `تم حظر وصول مشبوه (${blockReason}) إلى ${String(req.url || '/api/store').slice(0, 120)}`,
@@ -3230,7 +3304,7 @@ export default async function handler(req:any,res:any,deps?:any) {
     if (shouldRecordTransientSecurityAlert(`csrf:${ip}`, 900_000)) {
       const secSql = deps?.sql || (typeof database === 'function' ? database() : null);
       if (secSql) {
-        void recordOperationalAlert(secSql, {
+        await recordOperationalAlert(secSql, {
           severity: 'warn',
           source: 'security.csrfBlocked',
           message: `تم حظر طلب من مصدر خارجي غير مطابق (Same-Origin) على ${String(req.url || '/api/store').slice(0, 120)}`,
@@ -3262,7 +3336,7 @@ export default async function handler(req:any,res:any,deps?:any) {
       if (elapsed > 8000) {
         const perfSql = deps?.sql || (typeof database === 'function' ? database() : null);
         if (perfSql) {
-          void recordOperationalAlert(perfSql, {
+          await recordOperationalAlert(perfSql, {
             severity: elapsed > 15000 ? 'error' : 'warn',
             source: 'perf.slowApi',
             message: `بطء شديد في استجابة GET (${parsed.method}): ${(elapsed / 1000).toFixed(1)} ثانية`,
@@ -3287,7 +3361,7 @@ export default async function handler(req:any,res:any,deps?:any) {
       if (!error.status || error.status >= 500) {
         const errSql = deps?.sql || (typeof database === 'function' ? database() : null);
         if (errSql) {
-          void recordOperationalAlert(errSql, {
+          await recordOperationalAlert(errSql, {
             severity: 'critical',
             source: 'api.unhandledError',
             message: `خطأ خادم غير متوقع في GET (${parsed.method}): ${String(error?.message || error).slice(0, 300)}`,
@@ -3314,7 +3388,7 @@ export default async function handler(req:any,res:any,deps?:any) {
     if (elapsed > 8000) {
       const perfSql = deps?.sql || (typeof database === 'function' ? database() : null);
       if (perfSql) {
-        void recordOperationalAlert(perfSql, {
+        await recordOperationalAlert(perfSql, {
           severity: elapsed > 15000 ? 'error' : 'warn',
           source: 'perf.slowApi',
           message: `بطء شديد في استجابة POST (${postMethod}): ${(elapsed / 1000).toFixed(1)} ثانية`,
@@ -3332,7 +3406,7 @@ export default async function handler(req:any,res:any,deps?:any) {
     if (!error.status || error.status >= 500) {
       const errSql = deps?.sql || (typeof database === 'function' ? database() : null);
       if (errSql) {
-        void recordOperationalAlert(errSql, {
+        await recordOperationalAlert(errSql, {
           severity: 'critical',
           source: 'api.unhandledError',
           message: `خطأ خادم غير متوقع في POST (${postMethod}): ${String(error?.message || error).slice(0, 300)}`,

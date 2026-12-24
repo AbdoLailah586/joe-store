@@ -39,6 +39,7 @@ jobs:
 
       - name: Probe live site and summarize critical incidents
         env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           WHATSAPP_CRM_URL: ${{ secrets.WHATSAPP_CRM_URL }}
           WHATSAPP_CRM_EMAIL: ${{ secrets.WHATSAPP_CRM_EMAIL }}
@@ -55,21 +56,31 @@ jobs:
 
           const started = Date.now();
           let healthLine = 'غير معروف';
-          try {
-            const res = await fetch('https://www.joestore-eg.com/api/health', { signal: AbortSignal.timeout(10000) });
-            healthLine = `HTTP ${res.status} (${Date.now() - started}ms)`;
-          } catch (err) {
-            healthLine = `فشل الاتصال: ${err?.message || err}`;
-          }
-
           let alertCount = 0;
           let sahlFailed = 0;
-          if (process.env.DATABASE_URL) {
+
+          if (process.env.CRON_SECRET) {
+            try {
+              const res = await fetch('https://www.joestore-eg.com/api/store?cron=watchdog-status', {
+                headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+                signal: AbortSignal.timeout(12000)
+              });
+              const data = await res.json().catch(() => null);
+              healthLine = `HTTP ${res.status} (${Date.now() - started}ms, DB: ${data?.dbLatencyMs ?? '?'}ms)`;
+              if (res.ok && data?.ok) {
+                alertCount = Array.isArray(data.openAlerts) ? data.openAlerts.length : 0;
+                sahlFailed = Array.isArray(data.sahl?.problemOrders) ? data.sahl.problemOrders.length : 0;
+              }
+            } catch (err) {
+              healthLine = `فشل الاتصال بـ watchdog-status: ${err?.message || err}`;
+            }
+          } else if (process.env.DATABASE_URL) {
             const sql = neon(process.env.DATABASE_URL);
             const [a] = await sql`SELECT COUNT(*)::int AS cnt FROM system_alerts WHERE resolved = false AND created_at >= NOW() - INTERVAL '1 hour'`.catch(() => [{ cnt: 0 }]);
             const [s] = await sql`SELECT COUNT(*)::int AS cnt FROM sahl_desktop_orders WHERE status = 'failed'`.catch(() => [{ cnt: 0 }]);
             alertCount = Number(a?.cnt || 0);
             sahlFailed = Number(s?.cnt || 0);
+            healthLine = `فحص مباشر عبر DB (${Date.now() - started}ms)`;
           }
 
           const lines = [

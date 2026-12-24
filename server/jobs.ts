@@ -56,15 +56,28 @@ export async function enqueueBackgroundJob(
   }
 }
 
+function normalizePhoneDigitsForDedupe(raw: unknown): string {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('01') && digits.length === 11) return `20${digits.slice(1)}`;
+  if (digits.startsWith('00')) return digits.slice(2);
+  return digits;
+}
+
+const DEFAULT_MAX_WHATSAPP_JOB_AGE_MS = 2 * 60 * 60 * 1000;
+
 export async function processPendingBackgroundJobs(
   sql: any,
   settings?: any,
-  limit = 20
-): Promise<{ processed: number; succeeded: number; failed: number }> {
-  if (typeof sql !== 'function') return { processed: 0, succeeded: 0, failed: 0 };
+  limit = 20,
+  options: { maxWhatsAppAgeMs?: number; nowMs?: number } = {}
+): Promise<{ processed: number; succeeded: number; failed: number; skipped: number }> {
+  if (typeof sql !== 'function') return { processed: 0, succeeded: 0, failed: 0, skipped: 0 };
   await ensureBackgroundJobsTable(sql);
 
   const cap = Math.max(1, Math.min(50, limit));
+  const maxWaAgeMs = Math.max(60_000, Number(options.maxWhatsAppAgeMs ?? DEFAULT_MAX_WHATSAPP_JOB_AGE_MS));
+  const nowMs = Number(options.nowMs ?? Date.now());
   const jobs = await sql`
     WITH next_batch AS (
       SELECT id
@@ -83,11 +96,44 @@ export async function processPendingBackgroundJobs(
 
   let succeeded = 0;
   let failed = 0;
+  let skipped = 0;
 
   for (const job of jobs || []) {
     try {
       const payload = typeof job.payload === 'string' ? JSON.parse(job.payload) : (job.payload || {});
       if (job.job_type === 'whatsapp_dispatch') {
+        const createdMs = job.created_at ? new Date(job.created_at).getTime() : NaN;
+        if (Number.isFinite(createdMs) && nowMs - createdMs > maxWaAgeMs) {
+          await sql`
+            UPDATE background_jobs
+            SET status = 'skipped', completed_at = NOW(), last_error = 'stale_whatsapp_skipped'
+            WHERE id = ${job.id};
+          `.catch(() => {});
+          skipped++;
+          continue;
+        }
+        const orderNo = String(payload.orderNumber || '').trim();
+        const waType = String(payload.type || 'custom').trim();
+        const normalizedPhone = normalizePhoneDigitsForDedupe(payload.recipient);
+        if (orderNo && normalizedPhone && waType) {
+          const alreadySent = await sql`
+            SELECT id FROM whatsapp_notifications
+            WHERE order_number = ${orderNo}
+              AND notification_type = ${waType}
+              AND phone = ${normalizedPhone}
+              AND status = 'sent'
+            LIMIT 1;
+          `.catch(() => []);
+          if (Array.isArray(alreadySent) && alreadySent.length > 0) {
+            await sql`
+              UPDATE background_jobs
+              SET status = 'skipped', completed_at = NOW(), last_error = 'already_sent_dedupe'
+              WHERE id = ${job.id};
+            `.catch(() => {});
+            skipped++;
+            continue;
+          }
+        }
         const res = await dispatchWhatsAppViaCrm(sql, { ...payload, settings });
         if (!res.success) throw new Error(res.error || 'WhatsApp dispatch failed');
       } else if (job.job_type === 'email_dispatch') {
@@ -125,5 +171,5 @@ export async function processPendingBackgroundJobs(
     }
   }
 
-  return { processed: (jobs || []).length, succeeded, failed };
+  return { processed: (jobs || []).length, succeeded, failed, skipped };
 }
