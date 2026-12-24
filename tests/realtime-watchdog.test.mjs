@@ -292,7 +292,7 @@ test('api/store handles reportClientIncident, Sahl failure alerts, invalid agent
     { method: 'sahlAgentReconcile', args: [{}] },
     deps
   );
-  assert.ok(alerts.some((a) => a.source === 'sahl.reconcileIssues' && a.notifyAdmin === true));
+  assert.ok(alerts.some((a) => a.source === 'sahl.reconcileIssues' && a.notifyAdmin === true && a.dedupeWindowSeconds === 21600));
 
   // 5. Invalid Sahl agent token triggers security.agentAuthFailed
   await assert.rejects(

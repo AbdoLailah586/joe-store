@@ -921,7 +921,8 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
           },
           settings: rawSettings,
           dedupeKey: `sahl-reconcile:${stillFailed > 0 ? 'failed' : 'stuck'}`,
-          dedupeWindowSeconds: 1800,
+          // Hourly reconcile re-counts older failed rows; 6h window stops duplicate hourly alerts/dispatches.
+          dedupeWindowSeconds: 21600,
           notifyAdmin: stillFailed > 0
         }).catch(() => {});
       }
@@ -3342,9 +3343,10 @@ export default async function handler(req:any,res:any,deps?:any) {
     }
   }
   if ((req.method === 'GET' || req.method === 'POST') && String(req.url || '').includes('cron=jobs')) {
-    const cronSecret = process.env.CRON_SECRET?.trim();
+    const cronSecret = process.env.CRON_SECRET?.trim() || '';
     const authHeader = String(req.headers?.authorization || '');
-    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) return res.status(401).json({ error: 'Unauthorized' });
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!cronSecret || !safeTokenMatches(bearerToken, cronSecret)) return res.status(401).json({ error: 'Unauthorized' });
     const sql = deps?.sql || database();
     const settings = await (deps?.store?.getStoreSettings ? deps.store.getStoreSettings() : neonDb.getStoreSettings().catch(() => null));
     const jobStats = await processPendingBackgroundJobs(sql, settings, 30);
