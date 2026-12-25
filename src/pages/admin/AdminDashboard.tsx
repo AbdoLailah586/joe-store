@@ -6,6 +6,7 @@ import { AdminShell, AdminSection, initialAdminSection } from './AdminShell';
 const AdminTools = lazy(() => import('./AdminTools').then(m => ({ default: m.AdminTools })));
 const ScreenFinder = lazy(() => import('./ScreenFinder').then(m => ({ default: m.ScreenFinder })));
 const CoverFinder = lazy(() => import('./CoverFinder').then(m => ({ default: m.CoverFinder })));
+const ScrapedCatalogPanel = lazy(() => import('./ScrapedCatalogPanel').then(m => ({ default: m.ScrapedCatalogPanel })));
 const PointsPanel = lazy(() => import('./PointsPanel').then(m => ({ default: m.PointsPanel })));
 const SahlSyncStudio = lazy(() => import('./SahlSyncStudio').then(m => ({ default: m.SahlSyncStudio })));
 const ReviewsModerationPanel = lazy(() => import('./ReviewsModerationPanel').then(m => ({ default: m.ReviewsModerationPanel })));
@@ -1002,6 +1003,7 @@ export const AdminDashboard: React.FC = () => {
       <Suspense fallback={<p role="status" className="p-8 text-slate-600">جارٍ فتح الأداة…</p>}>
         {activeTab === 'screens' && <ScreenFinder />}
         {activeTab === 'covers' && <CoverFinder />}
+        {activeTab === 'scraped_catalog' && <ScrapedCatalogPanel />}
         {activeTab === 'points' && <PointsPanel />}
         {['tools', 'analytics', 'quality', 'stocktake', 'reorder', 'pricing', 'labels'].includes(activeTab) && <AdminTools key={activeTab} mode={activeTab} onEdit={handleOpenEditProduct} onSection={setActiveTab} />}
       </Suspense>

@@ -102,10 +102,11 @@ const ALLOWED_PRESET_AVATARS = new Set([
   makePresetSvgAvatar('#0f766e', '#0d9488', '#f0fdfa', 'JO')
 ]);
 const hasAny = (user: any, sections: string[]) => sections.some(section=>canAccessSection(user,section));
-const productSections=['products','inventory','quality','stocktake','reorder','labels','suppliers'];
+const productSections=['products','scraped_catalog','inventory','quality','stocktake','reorder','labels','suppliers'];
 const orderSections=['overview','analytics','orders','crm'];
 const policies: Record<string,string[]> = {
   toggleProductVisibility:['products'],updateProduct:['products'],bulkUpdateProducts:['products'],deleteProduct:['products'],bulkInsertProducts:['products'],
+  getScrapedProducts:['scraped_catalog','products'],bulkUpsertScrapedProducts:['scraped_catalog','products'],refreshScrapedStoreMatches:['scraped_catalog','products'],approveScrapedProduct:['scraped_catalog','products'],syncScrapedToExistingProduct:['scraped_catalog','products'],updateScrapedProductStatus:['scraped_catalog','products'],
   getAllUsers:['users'],getUserInsights:['users'],getGuestVisitors:['users','crm','guests'],getGuestInsights:['users','crm','guests'],
   getOrdersPaginated: ['overview', 'analytics', 'orders', 'crm'],
   getAdminPaymentAttempts: ['overview', 'analytics', 'orders', 'crm'],
@@ -3033,6 +3034,46 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     }
     if(method==='escalateSupportTicket')args[2]=actor;
     if(method==='closeSupportTicket')args[1]=actor;
+    if(method==='approveScrapedProduct') {
+      const scrapedId = String(args[0] || '').trim();
+      const payload = args[1] && typeof args[1] === 'object' ? { ...args[1] } : null;
+      if(!scrapedId || !payload) throw fail(400,'بيانات الاعتماد غير مكتملة.');
+      const price = Number(payload.price);
+      const isActive = payload.is_active !== false;
+      if(!Number.isFinite(price) || price < 0 || (isActive && price <= 0)) {
+        throw fail(400,'أدخل سعر بيع صحيحًا أكبر من صفر لتفعيل المنتج.');
+      }
+      if(Array.isArray(payload.images)) {
+        payload.images = payload.images
+          .map((img: unknown) => {
+            if (typeof img !== 'string') return undefined;
+            const trimmed = img.trim();
+            if (trimmed.startsWith('/product-images/') && !trimmed.includes('..')) return trimmed;
+            return sanitizeUploadedImage(trimmed);
+          })
+          .filter((img: unknown): img is string => typeof img === 'string' && img.length > 0);
+      }
+      args[0] = scrapedId;
+      args[1] = payload;
+      args[2] = actor;
+    }
+    if(method==='syncScrapedToExistingProduct') {
+      const scrapedId = String(args[0] || '').trim();
+      const targetId = String(args[1] || '').trim();
+      if(!scrapedId || !targetId) throw fail(400,'حدد المنتج المسحوب والمنتج المستهدف.');
+      args[0] = scrapedId;
+      args[1] = targetId;
+      args[2] = args[2] && typeof args[2] === 'object' ? args[2] : {};
+      args[3] = actor;
+    }
+    if(method==='updateScrapedProductStatus') {
+      const scrapedId = String(args[0] || '').trim();
+      const status = String(args[1] || '').trim();
+      if(!scrapedId || !['pending','ignored','already_in_store'].includes(status)) throw fail(400,'الحالة غير صالحة.');
+      args[0] = scrapedId;
+      args[1] = status;
+      args[2] = actor;
+    }
     if(['getAuditLog','getAllRefusals','getWishlistGap'].includes(method))args[0]=Math.max(1,Math.min(200,Number(args[0])||50));
     if(method==='getPersonalizedRecommendations') {
       const rec = await store[method](...args);

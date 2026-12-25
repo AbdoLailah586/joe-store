@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="../README.md"><img src="https://img.shields.io/badge/%E2%AC%85_Back_to-JOE_Store_README-0F1626?style=for-the-badge&logoColor=FBBF24" alt="Back to README" /></a>
-  <img src="https://img.shields.io/badge/RBAC_Sections-25_Modules-F59E0B?style=for-the-badge&logoColor=080C14" alt="25 Sections" />
+  <img src="https://img.shields.io/badge/RBAC_Sections-26_Modules-F59E0B?style=for-the-badge&logoColor=080C14" alt="26 Sections" />
   <img src="https://img.shields.io/badge/Sidebar_Groups-5_Categories-3B82F6?style=for-the-badge" alt="5 Groups" />
   <img src="https://img.shields.io/badge/Auth-scrypt_%2B_TOTP_2FA-10B981?style=for-the-badge" alt="scrypt + TOTP" />
   <img src="https://img.shields.io/badge/Shift_UI-Eye--Comfort_Dark-8B5CF6?style=for-the-badge" alt="Eye Comfort Dark" />
@@ -27,7 +27,7 @@
 
 ---
 
-## خريطة الـ 25 قسماً داخل المجموعات الـ 5
+## خريطة الـ 26 قسماً داخل المجموعات الـ 5
 
 ### 1. الإدارة (Management — 2)
 
@@ -36,11 +36,12 @@
 | **نظرة عامة** | `overview` | [`OverviewPanel.tsx`](../src/pages/admin/OverviewPanel.tsx) — بطاقات KPI حية ونوافذ تفاصيل Drill-down فورية |
 | **تحليلات المبيعات** | `analytics` | [`AdminTools.tsx`](../src/pages/admin/AdminTools.tsx) — تقارير المبيعات المسلّمة مع فلتر زمني من/إلى وبطاقات تفصيلية |
 
-### 2. الكتالوج والمخزون (Catalog & Stock — 6)
+### 2. الكتالوج والمخزون (Catalog & Stock — 7)
 
 | القسم | المسار `?section=` | المكونات / الوظائف |
 | :--- | :--- | :--- |
 | **المنتجات** | `products` | [`ProductsCatalogManager.tsx`](../src/pages/admin/ProductsCatalogManager.tsx) — عرض جدول/شبكة، تعديل وحفظ سريع Inline، تعديل جماعي Bulk Update (سعر/سعر أصلي/مخزون)، إخفاء/إظهار/تمييز/نسخ/حذف، رفع صور متحقق منه، وتصدير **ملف ZIP جاهز لمنصات البيع مثل أمازون** (`productExportZip.ts`) |
+| **كتالوج الويب سكرابينج** | `scraped_catalog` | [`ScrapedCatalogPanel.tsx`](../src/pages/admin/ScrapedCatalogPanel.tsx) — منصة مراجعة واعتماد **14,336 منتجاً** مسحوباً من 19 موقع مورد/ماركة (`scraped_products`) بدون تلويث جدول المتجر الحي، مع مطابقة ذكية مع المنتجات الموجودة، مزامنة صور/مواصفات، واعتماد مباشر بالأسعار والمخزون |
 | **المخزون والتقارير** | `inventory` | [`InventoryTab.tsx`](../src/pages/admin/InventoryTab.tsx) & [`InventoryReportsPanel.tsx`](../src/pages/admin/InventoryReportsPanel.tsx) — تقارير التقييم والتكلفة وتصدير CSV/XLSX مع حماية ضد Formula Injection |
 | **مراجعة البيانات والصور** | `quality` | [`AdminTools.tsx`](../src/pages/admin/AdminTools.tsx) — اكتشاف المنتجات الناقصة (صورة، سعر، تكلفة، موديل، ماركة، صورة توضيحية، تفاصيل غير موثقة) |
 | **الجرد ومطابقة الكميات** | `stocktake` | [`AdminTools.tsx`](../src/pages/admin/AdminTools.tsx) — مسودة جرد محفوظة محلياً، **ماسح كاميرا QR/باركود/OCR للموبايل** (`MobileScannerModal.tsx`)، توليد باركود GS1-20، تصدير CSV، وإرسال أمر **«جرد مخزن» مباشرة إلى سهل** |
@@ -56,7 +57,7 @@
 | **الدعم الفني** | `support` | [`SupportPanel.tsx`](../src/pages/admin/SupportPanel.tsx) — تذاكر دعم العملاء المرتبطة بـ Possession Cookie |
 | **العملاء والسلات** | `crm` | [`CustomerCrmTab.tsx`](../src/pages/admin/CustomerCrmTab.tsx) — ملفات العملاء، السلات المتروكة، والتواصل المباشر |
 | **زوار بدون حساب** | `guests` | [`GuestVisitorsTab.tsx`](../src/pages/admin/GuestVisitorsTab.tsx) & [`GuestInsightsModal.tsx`](../src/pages/admin/GuestInsightsModal.tsx) — تتبع الزوار (مرتبط بموافقة الكوكيز) مع فلاتر القناة والجهاز والشريحة والصفحات المشاهدة والسلة والطلبات، وتصدير CSV |
-| **المستخدمون والصلاحيات** | `users` | [`UsersTab.tsx`](../src/pages/admin/UsersTab.tsx) — إدارة الأدوار ومربعات الصلاحيات للـ 25 قسماً |
+| **المستخدمون والصلاحيات** | `users` | [`UsersTab.tsx`](../src/pages/admin/UsersTab.tsx) — إدارة الأدوار ومربعات الصلاحيات للـ 26 قسماً |
 | **رسائل البريد** | `emails` | [`EmailTemplatesTab.tsx`](../src/pages/admin/EmailTemplatesTab.tsx) — قوالب البريد الإلكتروني عبر Gmail SMTP / Brevo / Resend |
 | **إعدادات واتساب** | `whatsapp` | [`WhatsAppCrmAdminSection.tsx`](../src/pages/admin/WhatsAppCrmAdminSection.tsx) — تفعيل/تعطيل **8 مُحفِّزات إرسال تلقائي** وتخصيص كل قوالب الرسائل بالمتغيرات |
 

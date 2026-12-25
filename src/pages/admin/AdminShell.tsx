@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes, Coins, Workflow } from 'lucide-react';
+import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes, Coins, Workflow, Globe } from 'lucide-react';
 import { JoeStoreLogo } from '../../components/JoeStoreLogo';
 import { smartTextMatches } from '../../utils/nlpSearch';
 export const adminSections = [
   ['overview', 'نظرة عامة', LayoutDashboard, 'الإدارة'], ['analytics', 'تحليلات المبيعات', TrendingUp, 'الإدارة'],
-  ['products', 'المنتجات', Package, 'الكتالوج والمخزون'], ['inventory', 'المخزون والتقارير', Layers, 'الكتالوج والمخزون'],
+  ['products', 'المنتجات', Package, 'الكتالوج والمخزون'], ['scraped_catalog', 'كتالوج الويب سكرابينج', Globe, 'الكتالوج والمخزون'], ['inventory', 'المخزون والتقارير', Layers, 'الكتالوج والمخزون'],
   ['quality', 'مراجعة البيانات والصور', ShieldCheck, 'الكتالوج والمخزون'], ['stocktake', 'الجرد ومطابقة الكميات', ClipboardList, 'الكتالوج والمخزون'],
   ['reorder', 'خطة إعادة الطلب', TrendingUp, 'الكتالوج والمخزون'], ['suppliers', 'عروض الموردين', Boxes, 'الكتالوج والمخزون'],
   ['orders', 'الطلبات والمبيعات', ShoppingBag, 'العملاء والتواصل'],
@@ -24,6 +24,7 @@ export const adminSectionsEn: Record<string, { title: string; group: string }> =
   overview: { title: 'Overview', group: 'Management' },
   analytics: { title: 'Sales Analytics', group: 'Management' },
   products: { title: 'Products', group: 'Catalog & Stock' },
+  scraped_catalog: { title: 'Web Scraping Catalog', group: 'Catalog & Stock' },
   inventory: { title: 'Inventory & Reports', group: 'Catalog & Stock' },
   quality: { title: 'Data & Image Review', group: 'Catalog & Stock' },
   stocktake: { title: 'Stocktake', group: 'Catalog & Stock' },

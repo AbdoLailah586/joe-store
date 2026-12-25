@@ -18,11 +18,11 @@
     <text x="103" y="17" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11" font-weight="800" fill="#FDE68A" letter-spacing="1.2">ERP · CRM · RBAC HUB</text>
   </g>
   <text x="46" y="112" font-family="'Segoe UI', system-ui, sans-serif" font-size="40" font-weight="900" fill="#F8FAFC">Admin Command Hub</text>
-  <text x="46" y="148" font-family="'Segoe UI', system-ui, sans-serif" font-size="16" fill="#CBD5E1">25 Granular RBAC Sections · 5 Groups · Live Settings Cards · Eye-Comfort Shift Mode</text>
+  <text x="46" y="148" font-family="'Segoe UI', system-ui, sans-serif" font-size="16" fill="#CBD5E1">26 Granular RBAC Sections · 5 Groups · Live Settings Cards · Eye-Comfort Shift Mode</text>
   <g transform="translate(46, 166)">
     <text x="0" y="14" font-family="monospace" font-size="12" fill="#FBBF24">Management (2)</text>
     <text x="122" y="14" font-family="monospace" font-size="12" fill="#475569">•</text>
-    <text x="142" y="14" font-family="monospace" font-size="12" fill="#60A5FA">Catalog (6)</text>
+    <text x="142" y="14" font-family="monospace" font-size="12" fill="#60A5FA">Catalog (7)</text>
     <text x="238" y="14" font-family="monospace" font-size="12" fill="#475569">•</text>
     <text x="258" y="14" font-family="monospace" font-size="12" fill="#34D399">Customers (8)</text>
     <text x="372" y="14" font-family="monospace" font-size="12" fill="#475569">•</text>

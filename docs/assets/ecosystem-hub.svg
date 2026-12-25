@@ -33,7 +33,7 @@
     <rect x="0" y="0" width="6" height="140" rx="3" fill="#F59E0B"/>
     <rect x="24" y="20" width="120" height="24" rx="12" fill="#F59E0B" fill-opacity="0.16" stroke="#F59E0B" stroke-opacity="0.5"/>
     <text x="84" y="36" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="10.5" font-weight="800" fill="#FDE68A">ERP &amp; CRM</text>
-    <text x="338" y="36" text-anchor="end" font-family="monospace" font-size="11" fill="#64748B">25 RBAC Sections</text>
+    <text x="338" y="36" text-anchor="end" font-family="monospace" font-size="11" fill="#64748B">26 RBAC Sections</text>
     <text x="24" y="72" font-family="'Segoe UI', system-ui, sans-serif" font-size="19" font-weight="800" fill="#F8FAFC">Admin Command Hub</text>
     <text x="24" y="96" font-family="'Segoe UI', system-ui, sans-serif" font-size="12.5" fill="#94A3B8">Catalog, stocktake, fulfillment, guests, TOTP,</text>
     <text x="24" y="116" font-family="'Segoe UI', system-ui, sans-serif" font-size="12.5" fill="#94A3B8">suppliers, deposits, themes &amp; WhatsApp CRM</text>

@@ -10,7 +10,7 @@
     <img src="https://img.shields.io/badge/Sahl_RPA-16_Workflows-3B82F6?style=for-the-badge" alt="Sahl Automation" />
   </a>
   <a href="docs/ADMIN_DASHBOARD.md">
-    <img src="https://img.shields.io/badge/Admin_ERP-25_RBAC_Modules-D7542B?style=for-the-badge" alt="Admin Dashboard" />
+    <img src="https://img.shields.io/badge/Admin_ERP-26_RBAC_Modules-D7542B?style=for-the-badge" alt="Admin Dashboard" />
   </a>
   <a href="docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md">
     <img src="https://img.shields.io/badge/Cloud_Watchdog-Hourly_Auto--Heal-10B981?style=for-the-badge" alt="Cloud Watchdog" />
@@ -27,7 +27,7 @@
   <img src="https://img.shields.io/badge/Tailwind-3.4-0F1626?style=flat-square&logo=tailwindcss&logoColor=38BDF8" alt="Tailwind 3.4" />
   <img src="https://img.shields.io/badge/Neon-PostgreSQL-0F1626?style=flat-square&logo=postgresql&logoColor=10B981" alt="Neon PostgreSQL" />
   <img src="https://img.shields.io/badge/Upstash-Redis_SSE-0F1626?style=flat-square&logo=redis&logoColor=F43F5E" alt="Upstash Redis SSE" />
-  <img src="https://img.shields.io/badge/Tests-35_Suites-0F1626?style=flat-square&logo=node.js&logoColor=34D399" alt="35 Test Suites" />
+  <img src="https://img.shields.io/badge/Tests-36_Suites-0F1626?style=flat-square&logo=node.js&logoColor=34D399" alt="36 Test Suites" />
 </p>
 
 <p align="center">
@@ -40,7 +40,7 @@
 
 ---
 
-> **JOE Store** (المنصورة، مصر) ليس مجرد متجر إلكتروني لبيع الهواتف والإكسسوارات والأجهزة المستعملة المضمونة — بل **منظومة تشغيل وتجارة ذكية كاملة** تضم أتمتة فعلية لبرنامج **سهل المكتبي (RPA)**، ولوحة إدارة **ERP/CRM من 25 قسماً**، و**مراقب سحابي (Antigravity Cloud Session)** يرسل تقارير الصحة والأخطاء على واتساب كل ساعة ويصلح الكود تلقائياً، و**14 نظاماً هندسياً مخصصاً** للبحث والطباعة والباركود والحماية والدفع.
+> **JOE Store** (المنصورة، مصر) ليس مجرد متجر إلكتروني لبيع الهواتف والإكسسوارات والأجهزة المستعملة المضمونة — بل **منظومة تشغيل وتجارة ذكية كاملة** تضم أتمتة فعلية لبرنامج **سهل المكتبي (RPA)**، ولوحة إدارة **ERP/CRM من 26 قسماً** (بما فيها **كتالوج الويب سكرابينج بـ 14,336 منتجاً من 19 موقع مورد**)، و**مراقب سحابي (Antigravity Cloud Session)** يرسل تقارير الصحة والأخطاء على واتساب كل ساعة ويصلح الكود تلقائياً، و**14 نظاماً هندسياً مخصصاً** للبحث والطباعة والباركود والحماية والدفع.
 
 ---
 
@@ -61,7 +61,7 @@
     </td>
     <td width="33%" valign="top">
       <h3><img src="https://img.shields.io/badge/ERP-F59E0B?style=flat-square&logoColor=080C14" alt="ERP" /> لوحة الإدارة الشاملة</h3>
-      <p>لوحة تحكم بـ <strong>25 قسماً محمياً بـ RBAC</strong> في 5 مجموعات: الكتالوج، الجرد، الموردين، التجهيز، الزوار، النقاط، الثيمات، الدفع، واتساب، الأمان و<strong>TOTP 2FA</strong> ووضع العين المريحة.</p>
+      <p>لوحة تحكم بـ <strong>26 قسماً محمياً بـ RBAC</strong> في 5 مجموعات: الكتالوج، الويب سكرابينج (14,336 منتجاً)، الجرد، الموردين، التجهيز، الزوار، النقاط، الثيمات، الدفع، واتساب، الأمان و<strong>TOTP 2FA</strong> ووضع العين المريحة.</p>
       <p><a href="docs/ADMIN_DASHBOARD.md"><strong>⬅️ افتح دليل لوحة الإدارة</strong></a></p>
     </td>
     <td width="33%" valign="top">
@@ -148,7 +148,7 @@
 | الملف | المحتوى |
 | :--- | :--- |
 | **[`docs/SAHL_AUTOMATION.md`](docs/SAHL_AUTOMATION.md)** | أتمتة سهل المكتبي (RPA)، الـ 16 Workflow، الـ 28 أداة، الـ 8 جداول، الفروع، منع الصدى، وWebhook الـ ERP |
-| **[`docs/ADMIN_DASHBOARD.md`](docs/ADMIN_DASHBOARD.md)** | لوحة الإدارة الكاملة (25 قسماً RBAC)، كل بطاقات الإعدادات، المظهر، الطابعة، العربون، الأمان، والزوار |
+| **[`docs/ADMIN_DASHBOARD.md`](docs/ADMIN_DASHBOARD.md)** | لوحة الإدارة الكاملة (26 قسماً RBAC)، كتالوج الويب سكرابينج، كل بطاقات الإعدادات، المظهر، الطابعة، العربون، الأمان، والزوار |
 | **[`docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md`](docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md)** | جلسة Antigravity Cloud Session الساعية، رسائل WhatsApp Pro العربية، الإصلاح التلقائي، و4 GitHub Actions |
 | **[`docs/ADVANCED_FEATURES.md`](docs/ADVANCED_FEATURES.md)** | الـ 14 نظاماً الهندسياً الفريداً (NLP Search، Print SSE، QR/OCR، GS1-20، Anti-AI Shield، Paymob، Loyalty، إلخ) |
 
@@ -184,7 +184,7 @@
 | **الأمان والمصادقة** | `node:crypto` (`scrypt`, SHA-256, HMAC, TOTP) · `google-auth-library` · `lib/botShield.js` |
 | **التواصل والدفع** | Nodemailer · Brevo · Resend · WhatsApp Pro CRM · Paymob / Kashier · Meta CAPI |
 | **الأدوات والملفات** | `read-excel-file` · `write-excel-file` · `fflate` (ZIP) · `googleapis` (Drive v3) · `jsqr` · `tesseract.js` · `qrcode-generator` |
-| **الاختبارات والأمان** | Node.js Test Runner (`node --test`, **35 ملف اختبار**) · Gitleaks · Semgrep SARIF · Trivy SARIF |
+| **الاختبارات والأمان** | Node.js Test Runner (`node --test`, **36 ملف اختبار**) · Gitleaks · Semgrep SARIF · Trivy SARIF |
 
 ---
 
