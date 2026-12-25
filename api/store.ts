@@ -2720,103 +2720,6 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         ...(autoAccount ? { user: autoAccount } : {})
       };
     }
-    try {
-      const crm = resolveCrmConfig(orderSettings);
-      if (crm.configured) {
-        const payloads: any[] = [];
-        const recipient = fullOrder.customer_whatsapp || phone;
-        if (crm.shouldAutoSend('order_confirmed') && recipient) {
-          payloads.push({
-            recipient,
-            text: buildServerOrderWhatsAppMessage('order_confirmed', fullOrder, orderSettings),
-            type: 'order_confirmed',
-            orderId: safeOrderId,
-            orderNumber: safeOrderNumber
-          });
-        }
-        if (crm.shouldAutoSend('admin_new_order') && crm.adminAlertRecipients.length) {
-          const adminMsg = buildServerOrderWhatsAppMessage('admin_new_order', fullOrder, orderSettings);
-          for (const adminPhone of crm.adminAlertRecipients) {
-            payloads.push({
-              recipient: adminPhone,
-              text: adminMsg,
-              type: 'admin_new_order',
-              orderId: safeOrderId,
-              orderNumber: safeOrderNumber
-            });
-          }
-        }
-        if (payloads.length) {
-          const dispatchDirect = payloads.map(async (p) => {
-            try {
-              const res = await dispatchWhatsAppViaCrm(sql, { ...p, settings: orderSettings });
-              if (!res?.success) {
-                await enqueueBackgroundJob(sql, 'whatsapp_dispatch', p);
-              }
-            } catch {
-              await enqueueBackgroundJob(sql, 'whatsapp_dispatch', p);
-            }
-          });
-          await Promise.allSettled(dispatchDirect);
-        }
-      }
-    } catch (crmErr: any) {
-      await recordOperationalAlert(sql, {
-        severity: 'warn',
-        source: 'createOrder.crmNotify',
-        message: String(crmErr?.message || crmErr),
-        orderNumber: safeOrderNumber
-      });
-    }
-    if (orderSettings?.meta_capi_enabled !== false && !gatewayActiveForOrder) {
-      const serverMeta = requestVisitorMeta(req);
-      const metaCookies = extractMetaTrackingCookies(req);
-      await Promise.race([
-        sendMetaConversionEvent({
-          pixelId: orderSettings?.meta_pixel_id,
-          eventName: 'Purchase',
-          eventId: safeOrderNumber,
-          value: serverTotal,
-          orderNumber: safeOrderNumber,
-          phone,
-          email: user?.email || autoAccount?.email || undefined,
-          city: order.city || order.governorate,
-          country: 'eg',
-          externalId: user?.id || autoAccount?.id || undefined,
-          fbp: metaCookies.fbp,
-          fbc: metaCookies.fbc,
-          clientIp: serverMeta.ip_address,
-          userAgent: serverMeta.server_user_agent,
-          contentIds: authoritativeItems.map((it: any) => String(it?.product?.id || '')).filter(Boolean),
-          sourceUrl: resolveRequestOrigin(req)
-        }),
-        new Promise(resolve => setTimeout(resolve, 2000))
-      ]).catch(() => {});
-    }
-    const pushNotify = deps?.notifyPrintQueueChanged || (!deps ? notifyPrintQueueChanged : null);
-    if (pushNotify) {
-      await pushNotify({
-        event: 'new_order',
-        orderId: safeOrderId,
-        orderNumber: safeOrderNumber
-      }).catch(() => {});
-    }
-    const erpSync = deps?.notifySahlErp || (!deps ? (p: any) => notifySahlErp(sql, p, { enqueueJob: enqueueBackgroundJob }) : null);
-    if (erpSync) {
-      await erpSync({
-        event: 'order_created',
-        orderId: safeOrderId,
-        orderNumber: safeOrderNumber,
-        createdAt: new Date().toISOString(),
-        customerName: fullOrder.customer_name,
-        customerPhone: fullOrder.customer_phone,
-        items: authoritativeItems.map((it: any) => ({
-          productId: it?.product?.id || it?.product_id || '',
-          quantity: Number(it?.quantity || 0),
-          price: Number(it?.product?.price || 0),
-        })),
-      }).catch(() => {});
-    }
     if (!deps) {
       const itemsSum = authoritativeItems.reduce((s: number, it: any) => s + Number(it?.quantity || 0) * Number(it?.product?.price || 0), 0);
       const sahlCfg = resolveSahlSyncSettings(orderSettings);
@@ -2836,6 +2739,122 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         items: authoritativeItems,
       }, sahlCfg).catch(() => {});
     }
+    // Run independent outbound post-order notifications concurrently so Meta CAPI / push / ERP
+    // do not stack ~2s+ sequentially on top of WhatsApp CRM delivery latency.
+    const postOrderTasks: Promise<any>[] = [];
+    postOrderTasks.push((async () => {
+      try {
+        const crm = resolveCrmConfig(orderSettings);
+        if (crm.configured) {
+          const payloads: any[] = [];
+          const recipient = fullOrder.customer_whatsapp || phone;
+          if (crm.shouldAutoSend('order_confirmed') && recipient) {
+            payloads.push({
+              recipient,
+              text: buildServerOrderWhatsAppMessage('order_confirmed', fullOrder, orderSettings),
+              type: 'order_confirmed',
+              orderId: safeOrderId,
+              orderNumber: safeOrderNumber
+            });
+          }
+          if (crm.shouldAutoSend('admin_new_order') && crm.adminAlertRecipients.length) {
+            const adminMsg = buildServerOrderWhatsAppMessage('admin_new_order', fullOrder, orderSettings);
+            for (const adminPhone of crm.adminAlertRecipients) {
+              payloads.push({
+                recipient: adminPhone,
+                text: adminMsg,
+                type: 'admin_new_order',
+                orderId: safeOrderId,
+                orderNumber: safeOrderNumber
+              });
+            }
+          }
+          if (payloads.length) {
+            const dispatchDirect = payloads.map(async (p) => {
+              try {
+                const res = await dispatchWhatsAppViaCrm(sql, { ...p, settings: orderSettings });
+                if (!res?.success) {
+                  await enqueueBackgroundJob(sql, 'whatsapp_dispatch', p);
+                }
+              } catch {
+                await enqueueBackgroundJob(sql, 'whatsapp_dispatch', p);
+              }
+            });
+            await Promise.allSettled(dispatchDirect);
+          }
+        }
+      } catch (crmErr: any) {
+        await recordOperationalAlert(sql, {
+          severity: 'warn',
+          source: 'createOrder.crmNotify',
+          message: String(crmErr?.message || crmErr),
+          orderNumber: safeOrderNumber
+        });
+      }
+    })());
+    if (orderSettings?.meta_capi_enabled !== false && !gatewayActiveForOrder) {
+      const serverMeta = requestVisitorMeta(req);
+      const metaCookies = extractMetaTrackingCookies(req);
+      let metaTimer: ReturnType<typeof setTimeout> | undefined;
+      postOrderTasks.push(
+        Promise.race([
+          sendMetaConversionEvent({
+            pixelId: orderSettings?.meta_pixel_id,
+            eventName: 'Purchase',
+            eventId: safeOrderNumber,
+            value: serverTotal,
+            orderNumber: safeOrderNumber,
+            phone,
+            email: user?.email || autoAccount?.email || undefined,
+            city: order.city || order.governorate,
+            country: 'eg',
+            externalId: user?.id || autoAccount?.id || undefined,
+            fbp: metaCookies.fbp,
+            fbc: metaCookies.fbc,
+            clientIp: serverMeta.ip_address,
+            userAgent: serverMeta.server_user_agent,
+            contentIds: authoritativeItems.map((it: any) => String(it?.product?.id || '')).filter(Boolean),
+            sourceUrl: resolveRequestOrigin(req)
+          }),
+          new Promise(resolve => { metaTimer = setTimeout(resolve, 2000); })
+        ])
+          .catch(() => {})
+          .finally(() => { if (metaTimer) clearTimeout(metaTimer); })
+      );
+    }
+    const pushNotify = deps?.notifyPrintQueueChanged || (!deps ? notifyPrintQueueChanged : null);
+    if (pushNotify) {
+      postOrderTasks.push(
+        Promise.resolve()
+          .then(() => pushNotify({
+            event: 'new_order',
+            orderId: safeOrderId,
+            orderNumber: safeOrderNumber
+          }))
+          .catch(() => {})
+      );
+    }
+    const erpSync = deps?.notifySahlErp || (!deps ? (p: any) => notifySahlErp(sql, p, { enqueueJob: enqueueBackgroundJob }) : null);
+    if (erpSync) {
+      postOrderTasks.push(
+        Promise.resolve()
+          .then(() => erpSync({
+            event: 'order_created',
+            orderId: safeOrderId,
+            orderNumber: safeOrderNumber,
+            createdAt: new Date().toISOString(),
+            customerName: fullOrder.customer_name,
+            customerPhone: fullOrder.customer_phone,
+            items: authoritativeItems.map((it: any) => ({
+              productId: it?.product?.id || it?.product_id || '',
+              quantity: Number(it?.quantity || 0),
+              price: Number(it?.product?.price || 0),
+            })),
+          }))
+          .catch(() => {})
+      );
+    }
+    await Promise.allSettled(postOrderTasks);
     return {
       success: true,
       id: safeOrderId,

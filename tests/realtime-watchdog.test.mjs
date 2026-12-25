@@ -627,3 +627,152 @@ test('api/store handler skips self-inflicted perf.slowApi alert for reportClient
   }
 });
 
+test('createOrder executes post-order WhatsApp, Meta CAPI, push, and ERP notifications concurrently', async () => {
+  const started = [];
+  const finished = [];
+  const delay = (label, ms) => new Promise((resolve) => {
+    started.push(label);
+    setTimeout(() => {
+      finished.push(label);
+      resolve({ success: true, sent: true, ok: true });
+    }, ms);
+  });
+
+  const mon = {
+    fetchWithTimeout: fetch,
+    logStructured() {},
+    recordOperationalAlert: async () => {}
+  };
+  const governorates = compile('src/data/governorates.ts');
+  const pricing = compile('server/pricing.ts', {
+    '../src/data/governorates.js': governorates,
+    '../src/utils/deliveryAddress.js': address
+  });
+  const whatsappCrm = {
+    resolveCrmConfig: () => ({
+      configured: true,
+      adminAlertRecipients: ['01000000001'],
+      shouldAutoSend: (ev) => ev === 'order_confirmed' || ev === 'admin_new_order'
+    }),
+    buildServerOrderWhatsAppMessage: () => 'order msg',
+    dispatchWhatsAppViaCrm: () => delay('wa', 80),
+    formatWhatsAppPhone: (p) => p
+  };
+  const gw = compile('server/paymentGateway.ts', {
+    './whatsappCrm.js': whatsappCrm,
+    './monitoring.js': mon,
+    './metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) }
+  });
+  const storeMod = compile('api/store.ts', {
+    '../server/store.js': {
+      neonDb: {
+        getStoreSettings: async () => ({ allow_cod: true, deposit_settings: { allow_cod: true }, meta_capi_enabled: true })
+      },
+      mapRowToOrder: (r) => r,
+      logAudit: async () => {}
+    },
+    '../server/whatsappCrm.js': whatsappCrm,
+    '../server/paymentGateway.js': gw,
+    '../server/monitoring.js': mon,
+    '../server/pricing.js': pricing,
+    '../server/rateLimit.js': {
+      extractClientIp: () => '41.42.43.44',
+      checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }),
+      clearRateLimit: async () => {}
+    },
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }), processPendingBackgroundJobs: async () => ({}) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: () => delay('meta', 80) },
+    '../server/erpSync.js': { mapDbProductToErpSync: () => null, notifySahlErp: () => delay('erp', 80) },
+    '../server/sahlDesktop.js': {
+      ensureSahlDesktopTables: async () => {},
+      resolveSahlSyncSettings: () => ({}),
+      resolveBranchForAgent: () => 'retail_main',
+      syncOrderActionToBranchStockAndReplay: async () => null,
+      reconcileSahlDesktopHour: async () => ({ ok: true }),
+      ingestSahlDesktopEvents: async () => ({ ok: true }),
+      enqueueOrderToSahlDesktop: async () => ({ queued: true }),
+      enqueueSplitOrderToSahlDesktop: async () => ({ queued: true }),
+      enqueueCancelToSahlDesktop: async () => ({ action: 'noop' }),
+      saveSahlItemAlias: async () => ({ ok: true }),
+      resolveSahlCustomerAlias: async () => ({ ok: true }),
+      createSahlBranchTransfer: async () => ({ ok: true }),
+      confirmSahlBranchTransfer: async () => ({ ok: true }),
+      getSahlSyncDashboardData: async () => ({}),
+      DEFAULT_SAHL_WORKFLOWS: [],
+      SAHL_TOOL_CATALOG: []
+    },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../lib/botShield.js': botShield,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': { saveOrder: async () => true, cancelOrder: async () => ({ success: true }) },
+    '../lib/totp.js': totp,
+    '../lib/session.js': {
+      database: () => async () => [],
+      currentUser: () => null,
+      applyCors: () => {},
+      sameOrigin: () => true,
+      passwordMatches,
+      passwordHash,
+      pendingSecondFactor: async () => null,
+      issueSession: async () => {},
+      endSession: async () => {},
+      endAllSessions: async () => {}
+    }
+  });
+
+  const sql = Object.assign(
+    async (strings) => {
+      const q = Array.isArray(strings) ? strings.join(' ') : String(strings);
+      if (q.includes('FROM products')) {
+        return [{ id: 'p-1', price: 100, stock_quantity: 5, is_active: true }];
+      }
+      return [];
+    },
+    { query: async () => [] }
+  );
+
+  const settings = {
+    allow_cod: true,
+    deposit_settings: { allow_cod: true },
+    meta_capi_enabled: true,
+    free_shipping_threshold: 0,
+    shipping_cost: 0
+  };
+  const shippingFee = pricing.calculateServerShippingFee({ subtotal: 100, governorate: 'القاهرة', city: 'مدينة نصر', settings });
+  const t0 = Date.now();
+  const res = await storeMod.execute(
+    { headers: { host: 'www.joestore-eg.com', 'user-agent': 'Mozilla/5.0 Chrome/131.0' } },
+    { setHeader() {} },
+    {
+      method: 'createOrder',
+      args: [{
+        items: [{ product: { id: 'p-1', name_ar: 'شاحن', price: 100 }, quantity: 1 }],
+        subtotal: 100,
+        shipping_fee: shippingFee,
+        total: 100 + shippingFee,
+        customer_name: 'عميل تجريبي',
+        customer_phone: '01012345678',
+        governorate: 'القاهرة',
+        city: 'مدينة نصر',
+        address_details: 'شارع 10',
+        payment_method: 'cod'
+      }]
+    },
+    {
+      user: null,
+      sql,
+      store: { getStoreSettings: async () => settings },
+      notifyPrintQueueChanged: () => delay('push', 80),
+      notifySahlErp: () => delay('erp', 80)
+    }
+  );
+  const elapsed = Date.now() - t0;
+  assert.equal(res.success, true);
+  assert.ok(started.includes('wa') && started.includes('meta') && started.includes('push') && started.includes('erp'));
+  assert.ok(finished.includes('wa') && finished.includes('meta') && finished.includes('push') && finished.includes('erp'));
+  // Sequential execution would take >= 320ms; concurrent execution finishes near ~80-160ms.
+  assert.ok(elapsed < 260, `Expected concurrent post-order notifications (<260ms), got ${elapsed}ms`);
+});
+
+
