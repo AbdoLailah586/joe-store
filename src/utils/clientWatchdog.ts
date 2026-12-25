@@ -28,14 +28,45 @@ function safePath(): string {
   return String(window.location?.pathname || '/').slice(0, 140);
 }
 
+const STALE_CHUNK_RELOAD_KEY = 'joe_chunk_reload_at';
+const STALE_CHUNK_RELOAD_COOLDOWN_MS = 60_000;
+const STALE_CHUNK_ERROR_RE = /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError/i;
+
+export function isStaleChunkLoadError(message: string): boolean {
+  return STALE_CHUNK_ERROR_RE.test(String(message || '').trim());
+}
+
+/**
+ * After a fresh Vercel deploy, already-open browser tabs still reference removed chunk hashes.
+ * Reload once (guarded by a 60s sessionStorage cooldown) when online so shoppers recover seamlessly
+ * without flashing a crash screen or spamming false-positive critical alerts.
+ */
+export function tryReloadForStaleChunk(nowMs = Date.now()): boolean {
+  if (typeof window === 'undefined') return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  try {
+    const storage = window.sessionStorage;
+    const lastAttempt = Number(storage?.getItem(STALE_CHUNK_RELOAD_KEY) || 0);
+    if (Number.isFinite(lastAttempt) && lastAttempt > 0 && nowMs - lastAttempt < STALE_CHUNK_RELOAD_COOLDOWN_MS) {
+      return false;
+    }
+    storage?.setItem(STALE_CHUNK_RELOAD_KEY, String(nowMs));
+  } catch {
+    return false;
+  }
+  try {
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function shouldIgnoreRuntimeMessage(message: string, filename = ''): boolean {
   const msg = String(message || '').trim();
   if (!msg) return true;
   if (/^Script error\.?$/i.test(msg) && !filename) return true;
   if (/ResizeObserver loop (limit exceeded|completed with undelivered notifications)/i.test(msg)) return true;
-  if (/Failed to fetch dynamically imported module|ChunkLoadError/i.test(msg)) {
-    return false;
-  }
   return false;
 }
 
@@ -142,6 +173,7 @@ export function initClientWatchdog(): () => void {
     const msg = String(event?.message || event?.error?.message || '');
     const file = String(event?.filename || '');
     if (shouldIgnoreRuntimeMessage(msg, file)) return;
+    if (isStaleChunkLoadError(msg) && tryReloadForStaleChunk()) return;
     reportClientIncident({
       kind: 'js_error',
       message: msg || 'Uncaught JavaScript error',
@@ -161,6 +193,7 @@ export function initClientWatchdog(): () => void {
         ? reason
         : 'Unhandled promise rejection';
     if (shouldIgnoreRuntimeMessage(msg)) return;
+    if (isStaleChunkLoadError(msg) && tryReloadForStaleChunk()) return;
     reportClientIncident({
       kind: 'unhandled_rejection',
       message: msg,
@@ -169,8 +202,15 @@ export function initClientWatchdog(): () => void {
     });
   };
 
+  const onPreloadError = (event: Event) => {
+    if (tryReloadForStaleChunk()) {
+      event.preventDefault();
+    }
+  };
+
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);
+  window.addEventListener('vite:preloadError', onPreloadError);
 
   const onLoad = () => {
     window.setTimeout(() => inspectNavigationTiming(pageWasHidden), 1500);
@@ -205,6 +245,7 @@ export function initClientWatchdog(): () => void {
   return () => {
     window.removeEventListener('error', onError);
     window.removeEventListener('unhandledrejection', onRejection);
+    window.removeEventListener('vite:preloadError', onPreloadError);
     window.removeEventListener('load', onLoad);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);
