@@ -3584,7 +3584,8 @@ export default async function handler(req:any,res:any,deps?:any) {
     const elapsed = Date.now() - startedAt;
     res.setHeader('X-Response-Time', `${elapsed}ms`);
     if (elapsed > 2000) console.warn(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', event: 'slow_post', method: body?.method, elapsedMs: elapsed }));
-    if (elapsed > 8000) {
+    // reportClientIncident awaits outbound admin WhatsApp notification, so its elapsed time reflects third-party CRM latency rather than store API slowness.
+    if (elapsed > 8000 && postMethod !== 'reportClientIncident') {
       const perfSql = deps?.sql || (typeof database === 'function' ? database() : null);
       if (perfSql) {
         await recordOperationalAlert(perfSql, {

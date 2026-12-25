@@ -467,3 +467,163 @@ test('clientWatchdog detects stale deploy chunk errors and reloads once with coo
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNavigator });
   }
 });
+
+test('api/store handler skips self-inflicted perf.slowApi alert for reportClientIncident but keeps it for other slow POSTs', async () => {
+  const alerts = [];
+  let fakeNow = 1_700_000_000_000;
+  const origDateNow = Date.now;
+  Date.now = () => fakeNow;
+
+  const mon = {
+    fetchWithTimeout: fetch,
+    logStructured() {},
+    recordOperationalAlert: async (_sql, params) => {
+      alerts.push(params);
+      if (params.source === 'client.react_crash') {
+        // Simulate synchronous outbound WhatsApp CRM delivery taking ~9.2s.
+        fakeNow += 9_200;
+      }
+    }
+  };
+  const governorates = compile('src/data/governorates.ts');
+  const pricing = compile('server/pricing.ts', {
+    '../src/data/governorates.js': governorates,
+    '../src/utils/deliveryAddress.js': address
+  });
+  const whatsappCrm = compile('server/whatsappCrm.ts', {
+    '../src/utils/deliveryAddress.js': address,
+    './monitoring.js': mon
+  });
+  const gw = compile('server/paymentGateway.ts', {
+    './whatsappCrm.js': whatsappCrm,
+    './monitoring.js': mon,
+    './metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) }
+  });
+  const storeMod = compile('api/store.ts', {
+    '../server/store.js': {
+      neonDb: {
+        getStoreSettings: async () => ({}),
+        trackActivity: async () => {
+          fakeNow += 9_500;
+          return true;
+        }
+      },
+      mapRowToOrder: (r) => r,
+      logAudit: async () => {}
+    },
+    '../server/whatsappCrm.js': whatsappCrm,
+    '../server/paymentGateway.js': gw,
+    '../server/monitoring.js': mon,
+    '../server/pricing.js': pricing,
+    '../server/rateLimit.js': {
+      extractClientIp: () => '41.42.43.44',
+      checkRateLimit: async () => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 }),
+      clearRateLimit: async () => {}
+    },
+    '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }), processPendingBackgroundJobs: async () => ({}) },
+    '../server/metaCapi.js': { sendMetaConversionEvent: async () => ({ sent: false }) },
+    '../server/erpSync.js': { mapDbProductToErpSync: () => null, notifySahlErp: async () => ({ ok: true }) },
+    '../server/sahlDesktop.js': {
+      ensureSahlDesktopTables: async () => {},
+      resolveSahlSyncSettings: () => ({}),
+      resolveBranchForAgent: () => 'retail_main',
+      syncOrderActionToBranchStockAndReplay: async () => null,
+      reconcileSahlDesktopHour: async () => ({ ok: true }),
+      ingestSahlDesktopEvents: async () => ({ ok: true }),
+      enqueueOrderToSahlDesktop: async () => ({ queued: true }),
+      enqueueSplitOrderToSahlDesktop: async () => ({ queued: true }),
+      enqueueCancelToSahlDesktop: async () => ({ action: 'noop' }),
+      saveSahlItemAlias: async () => ({ ok: true }),
+      resolveSahlCustomerAlias: async () => ({ ok: true }),
+      createSahlBranchTransfer: async () => ({ ok: true }),
+      confirmSahlBranchTransfer: async () => ({ ok: true }),
+      getSahlSyncDashboardData: async () => ({}),
+      DEFAULT_SAHL_WORKFLOWS: [],
+      SAHL_TOOL_CATALOG: []
+    },
+    '../lib/mailer.js': { sendTransactionalEmail: async () => ({ sent: true }) },
+    '../lib/access.js': access,
+    '../lib/botShield.js': botShield,
+    '../src/utils/deliveryAddress.js': address,
+    '../server/orderWrites.js': { saveOrder: async () => true, cancelOrder: async () => ({ success: true }) },
+    '../lib/totp.js': totp,
+    '../lib/session.js': {
+      database: () => async () => [],
+      currentUser: () => null,
+      applyCors: () => {},
+      sameOrigin: () => true,
+      passwordMatches,
+      passwordHash,
+      pendingSecondFactor: async () => null,
+      issueSession: async () => {},
+      endSession: async () => {},
+      endAllSessions: async () => {}
+    }
+  });
+
+  const makeRes = () => {
+    const out = { statusCode: 200, headers: {}, body: null };
+    return {
+      out,
+      setHeader: (k, v) => { out.headers[k] = v; },
+      status: (c) => {
+        out.statusCode = c;
+        return {
+          json: (b) => { out.body = b; return out; },
+          end: () => out
+        };
+      }
+    };
+  };
+
+  try {
+    const sql = Object.assign(async () => [], { query: async () => [] });
+    const deps = {
+      sql,
+      store: {
+        getStoreSettings: async () => ({}),
+        trackActivity: async () => {
+          fakeNow += 9_500;
+          return true;
+        }
+      },
+      user: null
+    };
+
+    const res1 = makeRes();
+    await storeMod.default(
+      {
+        method: 'POST',
+        url: '/api/store',
+        headers: { 'user-agent': 'Mozilla/5.0 Chrome/131.0' },
+        body: { method: 'reportClientIncident', args: [{ kind: 'react_crash', message: 'Chunk failed', path: '/track-order' }] }
+      },
+      res1,
+      deps
+    );
+    assert.equal(res1.out.statusCode, 200);
+    assert.equal(res1.out.body?.result?.ok, true);
+    assert.equal(res1.out.headers['X-Response-Time'], '9200ms');
+    assert.equal(alerts.length, 1);
+    assert.equal(alerts[0].source, 'client.react_crash');
+
+    const res2 = makeRes();
+    await storeMod.default(
+      {
+        method: 'POST',
+        url: '/api/store',
+        headers: { 'user-agent': 'Mozilla/5.0 Chrome/131.0' },
+        body: { method: 'trackActivity', args: [{ action: 'page_view', metadata: {} }] }
+      },
+      res2,
+      deps
+    );
+    assert.equal(res2.out.statusCode, 200);
+    assert.equal(alerts.length, 2);
+    assert.equal(alerts[1].source, 'perf.slowApi');
+    assert.equal(alerts[1].metadata.method, 'trackActivity');
+  } finally {
+    Date.now = origDateNow;
+  }
+});
+
