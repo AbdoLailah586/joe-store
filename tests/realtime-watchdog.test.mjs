@@ -414,3 +414,56 @@ test('server/jobs skips stale (>2h) and already-sent whatsapp_dispatch jobs whil
   assert.ok(updates.some((u) => /stale_whatsapp_skipped/.test(u.q) && u.vals[0] === 'j-stale'));
   assert.ok(updates.some((u) => /already_sent_dedupe/.test(u.q) && u.vals[0] === 'j-dup'));
 });
+
+test('clientWatchdog detects stale deploy chunk errors and reloads once with cooldown', () => {
+  const prevWindow = globalThis.window;
+  const prevNavigator = globalThis.navigator;
+  const store = new Map();
+  let reloads = 0;
+
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      location: { pathname: '/product/test', reload: () => { reloads += 1; } },
+      sessionStorage: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => { store.set(k, String(v)); }
+      }
+    }
+  });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { onLine: true }
+  });
+
+  try {
+    const cw = compile('src/utils/clientWatchdog.ts', { '../../lib/botShield.js': botShield });
+    assert.equal(cw.isStaleChunkLoadError('Failed to fetch dynamically imported module: https://www.joestore-eg.com/assets/ProductDetails-abc.js'), true);
+    assert.equal(cw.isStaleChunkLoadError('Importing a module script failed.'), true);
+    assert.equal(cw.isStaleChunkLoadError('ChunkLoadError: Loading chunk 12 failed.'), true);
+    assert.equal(cw.isStaleChunkLoadError('Cannot read properties of undefined'), false);
+
+    const t0 = 1_700_000_000_000;
+    assert.equal(cw.tryReloadForStaleChunk(t0), true);
+    assert.equal(reloads, 1);
+
+    // Within 60s cooldown -> must NOT reload again so broken chunks still alert and never loop
+    assert.equal(cw.tryReloadForStaleChunk(t0 + 10_000), false);
+    assert.equal(reloads, 1);
+
+    // After 60s cooldown -> allowed again
+    assert.equal(cw.tryReloadForStaleChunk(t0 + 61_000), true);
+    assert.equal(reloads, 2);
+
+    // Offline -> must NOT auto-reload
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { onLine: false }
+    });
+    assert.equal(cw.tryReloadForStaleChunk(t0 + 200_000), false);
+    assert.equal(reloads, 2);
+  } finally {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWindow });
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNavigator });
+  }
+});
