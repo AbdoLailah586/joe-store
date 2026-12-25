@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 210" width="1200" height="210" role="img" aria-label="Antigravity Cloud Session Watchdog and GitHub Workflows">
+  <defs>
+    <linearGradient id="wBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#080C14"/>
+      <stop offset="55%" stop-color="#0F1626"/>
+      <stop offset="100%" stop-color="#062C22"/>
+    </linearGradient>
+    <linearGradient id="wBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="55%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <style>
+      @keyframes blink {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+      .hb { animation: blink 1.8s ease-in-out infinite; }
+    </style>
+  </defs>
+  <rect width="1200" height="210" rx="20" fill="url(#wBg)" stroke="#10B981" stroke-opacity="0.52" stroke-width="1.5"/>
+  <rect x="44" y="0" width="250" height="4" rx="2" fill="url(#wBar)"/>
+  <g transform="translate(46, 36)">
+    <rect width="246" height="26" rx="13" fill="#10B981" fill-opacity="0.16" stroke="#34D399" stroke-opacity="0.5"/>
+    <circle cx="16" cy="13" r="4" fill="#34D399" class="hb"/>
+    <text x="134" y="17" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11" font-weight="800" fill="#A7F3D0" letter-spacing="1">24/7 WATCHDOG &amp; AUTO-HEAL</text>
+  </g>
+  <text x="46" y="112" font-family="'Segoe UI', system-ui, sans-serif" font-size="38" font-weight="900" fill="#F8FAFC">Cloud Workflows &amp; Watchdog</text>
+  <text x="46" y="148" font-family="'Segoe UI', system-ui, sans-serif" font-size="16" fill="#CBD5E1">Antigravity Cloud Session · Hourly WhatsApp Health Reports · Auto PR Fixes · 4 GitHub Actions</text>
+  <g transform="translate(46, 166)">
+    <text x="0" y="14" font-family="monospace" font-size="12" fill="#34D399">ci.yml</text>
+    <text x="64" y="14" font-family="monospace" font-size="12" fill="#475569">•</text>
+    <text x="86" y="14" font-family="monospace" font-size="12" fill="#FBBF24">security-scan.yml</text>
+    <text x="234" y="14" font-family="monospace" font-size="12" fill="#475569">•</text>
+    <text x="256" y="14" font-family="monospace" font-size="12" fill="#60A5FA">backup-neon.yml</text>
+    <text x="386" y="14" font-family="monospace" font-size="12" fill="#475569">•</text>
+    <text x="408" y="14" font-family="monospace" font-size="12" fill="#FB7185">watchdog-dispatch.yml</text>
+  </g>
+  <!-- Pulse Monitor Box -->
+  <g transform="translate(920, 44)">
+    <rect width="236" height="122" rx="14" fill="#0B1320" stroke="#10B981" stroke-opacity="0.5"/>
+    <text x="16" y="25" font-family="monospace" font-size="10.5" fill="#A7F3D0">cron=watchdog-status · OK</text>
+    <polyline points="18,74 52,74 64,48 78,94 94,38 110,82 126,64 148,64 162,48 176,84 190,64 218,64" fill="none" stroke="#34D399" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="16" y="106" font-family="monospace" font-size="10.5" fill="#64748B">WhatsApp Pro · Semgrep · Trivy</text>
+  </g>
+</svg>

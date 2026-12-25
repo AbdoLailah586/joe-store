@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 210" width="1200" height="210" role="img" aria-label="JOE Store Advanced Engineering Features">
+  <defs>
+    <linearGradient id="fBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#080C14"/>
+      <stop offset="55%" stop-color="#1E1B4B"/>
+      <stop offset="100%" stop-color="#0F1626"/>
+    </linearGradient>
+    <linearGradient id="fBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8B5CF6"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#F43F5E"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="210" rx="20" fill="url(#fBg)" stroke="#8B5CF6" stroke-opacity="0.52" stroke-width="1.5"/>
+  <rect x="44" y="0" width="240" height="4" rx="2" fill="url(#fBar)"/>
+  <g transform="translate(46, 36)">
+    <rect width="234" height="26" rx="13" fill="#8B5CF6" fill-opacity="0.18" stroke="#C4B5FD" stroke-opacity="0.5"/>
+    <text x="117" y="17" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11" font-weight="800" fill="#DDD6FE" letter-spacing="1.2">SIGNATURE ENGINEERING</text>
+  </g>
+  <text x="46" y="112" font-family="'Segoe UI', system-ui, sans-serif" font-size="40" font-weight="900" fill="#F8FAFC">Standout Platform Features</text>
+  <text x="46" y="148" font-family="'Segoe UI', system-ui, sans-serif" font-size="16" fill="#CBD5E1">14 Custom Systems Beyond a Normal Store — Search ML, Zero-Polling Print, OCR, Shield &amp; More</text>
+  <g transform="translate(46, 166)">
+    <text x="0" y="14" font-family="monospace" font-size="12" fill="#C4B5FD">NLP Search</text>
+    <text x="92" y="14" font-family="monospace" font-size="12" fill="#475569">•</text>
+    <text x="114" y="14" font-family="monospace" font-size="12" fill="#FDBA74">Thermal SSE</text>
+    <text x="218" y="14" font-family="monospace" font-size="12" fill="#475569">•</text>
+    <text x="240" y="14" font-family="monospace" font-size="12" fill="#34D399">QR/OCR</text>
+    <text x="302" y="14" font-family="monospace" font-size="12" fill="#475569">•</text>
+    <text x="324" y="14" font-family="monospace" font-size="12" fill="#FB7185">Anti-AI Shield</text>
+    <text x="448" y="14" font-family="monospace" font-size="12" fill="#475569">•</text>
+    <text x="470" y="14" font-family="monospace" font-size="12" fill="#FBBF24">Paymob · Loyalty · CAPI</text>
+  </g>
+  <!-- Feature Badge Cluster -->
+  <g transform="translate(932, 46)">
+    <rect x="0" y="0" width="106" height="52" rx="12" fill="#151F33" stroke="#8B5CF6" stroke-opacity="0.6"/>
+    <text x="53" y="24" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="900" fill="#C4B5FD">NLP</text>
+    <text x="53" y="40" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#94A3B8">AR/EN ML</text>
+    <rect x="118" y="0" width="106" height="52" rx="12" fill="#151F33" stroke="#D7542B" stroke-opacity="0.6"/>
+    <text x="171" y="24" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="900" fill="#FDBA74">GS1</text>
+    <text x="171" y="40" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#94A3B8">EAN-13</text>
+    <rect x="0" y="64" width="106" height="52" rx="12" fill="#151F33" stroke="#10B981" stroke-opacity="0.6"/>
+    <text x="53" y="88" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="900" fill="#34D399">OCR</text>
+    <text x="53" y="104" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#94A3B8">QR/Cam</text>
+    <rect x="118" y="64" width="106" height="52" rx="12" fill="#151F33" stroke="#F43F5E" stroke-opacity="0.6"/>
+    <text x="171" y="88" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="900" fill="#FB7185">NOAI</text>
+    <text x="171" y="104" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#94A3B8">Shield</text>
+  </g>
+</svg>

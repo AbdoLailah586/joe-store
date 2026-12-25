@@ -1,214 +1,264 @@
-# JOE Store — Full-Stack E-Commerce & Inventory Platform
-
 <p align="center">
-  <img src="public/logo.png" alt="JOE Store Logo" width="120" />
-</p>
-
-<p align="center">
-  <strong>Production e-commerce storefront, back-office ERP/CRM, and installable PWA for smartphones, accessories, covers, and certified pre-owned devices.</strong>
+  <img src="docs/assets/hero-banner.svg" alt="JOE Store — Full-Stack Commerce, ERP, Desktop RPA & Autonomous Ops" width="100%" />
 </p>
 
 <p align="center">
   <a href="https://www.joestore-eg.com" target="_blank">
-    <img src="https://img.shields.io/badge/Live_Store-www.joestore--eg.com-F59E0B?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Store" />
+    <img src="https://img.shields.io/badge/LIVE_STORE-www.joestore--eg.com-F59E0B?style=for-the-badge&logo=vercel&logoColor=080C14" alt="Live Store" />
+  </a>
+  <a href="docs/SAHL_AUTOMATION.md">
+    <img src="https://img.shields.io/badge/Sahl_RPA-16_Workflows-3B82F6?style=for-the-badge" alt="Sahl Automation" />
+  </a>
+  <a href="docs/ADMIN_DASHBOARD.md">
+    <img src="https://img.shields.io/badge/Admin_ERP-25_RBAC_Modules-D7542B?style=for-the-badge" alt="Admin Dashboard" />
+  </a>
+  <a href="docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md">
+    <img src="https://img.shields.io/badge/Cloud_Watchdog-Hourly_Auto--Heal-10B981?style=for-the-badge" alt="Cloud Watchdog" />
+  </a>
+  <a href="docs/ADVANCED_FEATURES.md">
+    <img src="https://img.shields.io/badge/Signature_Systems-14_Tools-8B5CF6?style=for-the-badge" alt="Advanced Features" />
   </a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 18" />
-  <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Vite-6.1-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite" />
-  <img src="https://img.shields.io/badge/Tailwind_CSS-3.4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white" alt="Tailwind CSS" />
-  <img src="https://img.shields.io/badge/Neon-PostgreSQL-00E599?style=for-the-badge&logo=postgresql&logoColor=black" alt="Neon PostgreSQL" />
-  <img src="https://img.shields.io/badge/Vercel-Serverless_&_Edge-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Vercel" />
+  <img src="https://img.shields.io/badge/React-18.3-0F1626?style=flat-square&logo=react&logoColor=60A5FA" alt="React 18.3" />
+  <img src="https://img.shields.io/badge/TypeScript-5.7-0F1626?style=flat-square&logo=typescript&logoColor=3B82F6" alt="TypeScript 5.7" />
+  <img src="https://img.shields.io/badge/Vite-6.1-0F1626?style=flat-square&logo=vite&logoColor=FBBF24" alt="Vite 6.1" />
+  <img src="https://img.shields.io/badge/Tailwind-3.4-0F1626?style=flat-square&logo=tailwindcss&logoColor=38BDF8" alt="Tailwind 3.4" />
+  <img src="https://img.shields.io/badge/Neon-PostgreSQL-0F1626?style=flat-square&logo=postgresql&logoColor=10B981" alt="Neon PostgreSQL" />
+  <img src="https://img.shields.io/badge/Upstash-Redis_SSE-0F1626?style=flat-square&logo=redis&logoColor=F43F5E" alt="Upstash Redis SSE" />
+  <img src="https://img.shields.io/badge/Tests-35_Suites-0F1626?style=flat-square&logo=node.js&logoColor=34D399" alt="35 Test Suites" />
+</p>
+
+<p align="center">
+  <a href="#-ما-وراء-متجر-البيع--مركز-التحكم-في-الأدوات"><strong>🚀 الأدوات والأنظمة المميزة</strong></a> ·
+  <a href="#-هوية-المشروع-الـ-4-ثيمات-الرسمية"><strong>🎨 ألوان وثيمات المتجر</strong></a> ·
+  <a href="#-المعمارية-الهندسية"><strong>🏗️ المعمارية</strong></a> ·
+  <a href="#-فهرس-التوثيق-الكامل"><strong>📚 كل الملفات</strong></a> ·
+  <a href="#-التشغيل-والاختبار-والنشر"><strong>⚡ التشغيل السريع</strong></a>
 </p>
 
 ---
 
-## Architecture & Layers
-
-JOE Store is structured into clear, isolated application layers with a strict server-side security boundary:
-
-```text
-┌──────────────────────────────────────────────────────────────────────────┐
-│ 1. Presentation Layer (src/pages/, src/components/)                      │
-│    React 18 + Tailwind CSS + GSAP + Bilingual RTL/LTR (Arabic / English) │
-├──────────────────────────────────────────────────────────────────────────┤
-│ 2. Client State & Offline Layer (src/context/, src/services/, pwa/)      │
-│    AuthContext, StoreContext, LanguageContext, IndexedDB offline catalog │
-│    & Service Worker shell/image cache (dist/sw.js)                       │
-├──────────────────────────────────────────────────────────────────────────┤
-│ 3. Edge CDN & Middleware Layer (vercel.json, middleware.js)              │
-│    • Vercel Edge CDN caches public GET catalog/settings (s-maxage=30,    │
-│      stale-while-revalidate=120)                                         │
-│    • Edge Middleware rewrites crawler /product/:id traffic to OG tags    │
-├──────────────────────────────────────────────────────────────────────────┤
-│ 4. Serverless API Boundary (api/*.ts, api/*.js)                          │
-│    • /api/store — Public GET (catalog/settings) + authenticated POST RPC │
-│    • /api/google-auth, /api/send-otp, /api/verify-otp                    │
-│    • /api/totp-*, /api/og-product, /api/health                           │
-├──────────────────────────────────────────────────────────────────────────┤
-│ 5. Domain, Security & Persistence Layer (server/, lib/, migrations/)     │
-│    • Session tokens (opaque 256-bit SHA-256 hashed HttpOnly cookies)     │
-│    • Salted scrypt password hashing + TOTP 2FA verification              │
-│    • 22-section RBAC authorization allowlist (lib/access.js)             │
-│    • Atomic order creation & stock locking (server/orderWrites.ts)       │
-├──────────────────────────────────────────────────────────────────────────┤
-│ 6. Database & Operations Layer (Neon PostgreSQL + scripts/)              │
-│    • @neondatabase/serverless driver over pooled Postgres                │
-│    • Automated Google Drive ZIP backups, limit monitoring & DB migration │
-└──────────────────────────────────────────────────────────────────────────┘
-```
+> **JOE Store** (المنصورة، مصر) ليس مجرد متجر إلكتروني لبيع الهواتف والإكسسوارات والأجهزة المستعملة المضمونة — بل **منظومة تشغيل وتجارة ذكية كاملة** تضم أتمتة فعلية لبرنامج **سهل المكتبي (RPA)**، ولوحة إدارة **ERP/CRM من 25 قسماً**، و**مراقب سحابي (Antigravity Cloud Session)** يرسل تقارير الصحة والأخطاء على واتساب كل ساعة ويصلح الكود تلقائياً، و**14 نظاماً هندسياً مخصصاً** للبحث والطباعة والباركود والحماية والدفع.
 
 ---
 
-## Key Features & Platform Updates
+## 🚀 ما وراء متجر البيع — مركز التحكم في الأدوات
 
-### Performance & Edge CDN Caching
-- **CDN-Cached Public Reads (`GET /api/store`)**: Public storefront reads (`getProducts` and `getStoreSettings`) execute as canonical `GET` requests cached at Vercel Edge CDN (`Cache-Control: public, max-age=0, s-maxage=30, stale-while-revalidate=120`), eliminating redundant Neon database queries under concurrent traffic spikes.
-- **Strict Public/Admin Isolation**: Public `GET` requests never read session cookies, never expose hidden products (`includeHidden: false`), strip internal fields (`cost_price`, `source_name`, `source_row`, `source_item_code`, `raw_source_stock`), and fall back to `Cache-Control: no-store` on empty/error responses.
-- **Live Admin Bypass**: Staff with product/inventory permissions automatically fetch live uncached data (`POST /api/store`, `no-store`) to see hidden items, wholesale costs, and instant edits.
+<p align="center">
+  <img src="docs/assets/ecosystem-hub.svg" alt="JOE Store Ecosystem Hub" width="100%" />
+</p>
 
-### Storefront, Catalog & Checkout
-- **Bilingual RTL/LTR Engine**: Instant Arabic/English switching (`Cairo` + `Outfit` typography), Royal Gold / Titanium Blue / Emerald Tech themes, and responsive mobile-first layouts.
-- **Certified Pre-Owned & Retail Catalog**: Supports 2,000+ SKUs, variant selection (storage & color), battery health badges, product reviews with shadow moderation (`pending` visible to author, `approved` public), and social OpenGraph previews (`/api/og-product`).
-- **Atomic Checkout & Order Tracking**: Server-side transactional `saveOrder` locks product rows (`FOR UPDATE`), validates live prices and stock before inserting orders, and deducts inventory atomically. Cancellation (`cancelOrder`) restocks items safely on first transition.
-- **Installable PWA & Offline Browsing**: Custom service worker generated at build time (`scripts/build_pwa.mjs` from `pwa/service-worker.template.js`) with bounded image caching (`100` images, `2 MB` max), IndexedDB public catalog snapshots, and offline-safe guards (offline mode blocks checkout and admin mutations).
+اضغط على أي بطاقة لفتح **ملفها التخصصي المستقل** بكل التفاصيل والمخططات والإعدادات:
 
-### Security, Authentication & 22-Section RBAC Admin Hub
-- **Authentication**: Google Sign-In (`google-auth-library`), Email/Password (`scrypt` salted hashes), Email OTP verification (`Nodemailer` Gmail SMTP / `Brevo` / `Resend`), and TOTP 2FA (`/api/totp-*`).
-- **Session Security**: Random opaque `HttpOnly`, `SameSite=Lax` cookies (`joe_session`) stored hashed in `app_sessions` with `sameOrigin` request validation.
-- **22-Section Delegated RBAC (`lib/access.js`)**: Granular staff permissions across `overview`, `analytics`, `products`, `inventory`, `quality`, `stocktake`, `reorder`, `suppliers`, `orders`, `fulfillment`, `support`, `crm`, `users`, `emails`, `whatsapp`, `screens`, `covers`, `pricing`, `labels`, `tools`, `security`, and `settings`.
-- **Specialized Back-Office Tools**:
-  - **Cover Finder & Screen Finder**: Indexed phone cover and screen protector catalogs with override persistence and manual additions.
-  - **Fulfillment & Packing**: Picking lists, packing verification, courier dispatch, and refusal history tracking.
-  - **Inventory Reports & Bulk Excel**: Exportable CSV/XLSX valuation and stock reports (with spreadsheet formula-injection protection) plus bulk Excel product import (`xlsx`).
-  - **Support Tickets & CRM**: Possession-cookie-bound customer support threads, abandoned cart tracking, and supplier price quotes.
-
-### Database Backup, Migration & Quota Automation
-- **`scripts/backup_neon_to_drive.mjs`** (or `run_backup.bat`): Exports all Neon tables as SQL (`dump.sql`) + JSON (`tables/*.json`) + `manifest.json`, compresses into a ZIP archive (`archiver`), uploads to Google Drive (`googleapis`), and sends a WhatsApp summary report.
-- **`scripts/monitor_neon_limits.mjs`** (or `run_neon_monitor.bat`): Queries the Neon v2 API for egress, compute CU-hours, and storage usage; triggers an automatic backup and sends a WhatsApp alert when usage crosses `NEON_ALERT_THRESHOLD_PCT` (default `80%`).
-- **`scripts/migrate_neon_db.mjs`**: Full schema, sequence, constraint, index, and row-verified database migrator between Neon PostgreSQL instances.
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h3><img src="https://img.shields.io/badge/RPA-3B82F6?style=flat-square" alt="RPA" /> أتمتة برنامج سهل</h3>
+      <p>تحكم مكتبي فعلي ثنائي الاتجاه في <code>Sahl.exe</code>: <strong>16 Workflow</strong> و<strong>28 أداة</strong>، قفل ماوس/كيبورد مؤقت، توزيع فروع متعدد، باركود الكرتونة، دمج العملاء، ومنع الصدى Loop.</p>
+      <p><a href="docs/SAHL_AUTOMATION.md"><strong>⬅️ افتح دليل أتمتة سهل</strong></a></p>
+    </td>
+    <td width="33%" valign="top">
+      <h3><img src="https://img.shields.io/badge/ERP-F59E0B?style=flat-square&logoColor=080C14" alt="ERP" /> لوحة الإدارة الشاملة</h3>
+      <p>لوحة تحكم بـ <strong>25 قسماً محمياً بـ RBAC</strong> في 5 مجموعات: الكتالوج، الجرد، الموردين، التجهيز، الزوار، النقاط، الثيمات، الدفع، واتساب، الأمان و<strong>TOTP 2FA</strong> ووضع العين المريحة.</p>
+      <p><a href="docs/ADMIN_DASHBOARD.md"><strong>⬅️ افتح دليل لوحة الإدارة</strong></a></p>
+    </td>
+    <td width="33%" valign="top">
+      <h3><img src="https://img.shields.io/badge/AUTO-10B981?style=flat-square" alt="AUTO" /> المراقب السحابي والشفاء الذاتي</h3>
+      <p>جلسة <strong>Antigravity Cloud Session</strong> تفحص الصحة كل ساعة وترسل ملخصات بالعربية على <strong>WhatsApp Pro</strong> وتفتح PRs إصلاح تلقائياً — مع <strong>4 GitHub Actions</strong> (Gitleaks · Semgrep · Trivy · Backup).</p>
+      <p><a href="docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md"><strong>⬅️ افتح دليل السحابة والمراقب</strong></a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <h3><img src="https://img.shields.io/badge/ML-8B5CF6?style=flat-square" alt="ML" /> محرك البحث الذكي (NLP)</h3>
+      <p><strong>9 مراحل Pure TypeScript</strong> بدون خادم بحث خارجي: تصحيح لوحة المفاتيح AR↔EN، فهم نية السعر والعروض، تصحيح إملائي وصوتي، TF-IDF، وتصنيف Naive Bayes/Rocchio.</p>
+      <p><a href="docs/ADVANCED_FEATURES.md#1-محرك-البحث-الذكي-ثنائي-اللغة-bilingual-hybrid-nlp-search"><strong>⬅️ التفاصيل داخل المميزات</strong></a></p>
+    </td>
+    <td width="33%" valign="top">
+      <h3><img src="https://img.shields.io/badge/OPS-D7542B?style=flat-square" alt="OPS" /> الطباعة الحرارية وQR/OCR</h3>
+      <p>وكيل طباعة فوري بدون Polling عبر <strong>Upstash Redis SSE</strong> + ماسح كاميرا للموبايل (<code>BarcodeDetector</code> · <code>jsQR</code> · <code>tesseract.js</code>) + باركود <strong>GS1-20 EAN-13</strong> + فاحص الاسكرينات والكفرات.</p>
+      <p><a href="docs/ADVANCED_FEATURES.md#2-محطة-الطباعة-الحرارية-التلقائية-بدون-polling"><strong>⬅️ التفاصيل داخل المميزات</strong></a></p>
+    </td>
+    <td width="33%" valign="top">
+      <h3><img src="https://img.shields.io/badge/GUARD-F43F5E?style=flat-square" alt="GUARD" /> الدفع والدرع المضاد للـ AI</h3>
+      <p>إنشاء طلب مؤجل بعد تأكيد <strong>Paymob HMAC</strong> + عربون ذكي + نقاط ولاء + خريطة توصيل 27 محافظة + درع <strong><code>noai</code> / <code>X-Joe-Proof</code></strong> + تصدير أمازون ZIP + Meta CAPI وDSAR.</p>
+      <p><a href="docs/ADVANCED_FEATURES.md"><strong>⬅️ افتح دليل كل المميزات الفريدة</strong></a></p>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## Tech Stack
+## 🎨 هوية المشروع والـ 4 ثيمات الرسمية
 
-| Layer | Technologies |
+يعرض المتجر **4 هويات بصرية كاملة** قابلة للتبديل فورياً من `ThemeStudioCard` داخل لوحة الإدارة (مع دعم الوضعين الفاتح والداكن وشعارات مخصصة لكل ثيم داخل `public/logos/`):
+
+<p align="center">
+  <img src="docs/assets/theme-palette-strip.svg" alt="JOE Store 4 Official Brand Themes" width="100%" />
+</p>
+
+| الثيم | المعرّف (`active_theme`) | الألوان الأساسية | أسلوب الأزرار والهوية | معاينة حية |
+| :--- | :---: | :---: | :--- | :---: |
+| **الثيم الأصلية (الافتراضية)** | `royal_gold` | `#D7542B` · `#FACC15` · `#0F172A` | ورق دافئ وأزرار كلاسيكية وفوتر ذهبي ملكي | `?theme=royal_gold` |
+| **أسود × رصاصي × أبيض** | `monochrome_noir` | `#252831` · `#6B707D` · `#E8EAEF` | ملمس جلد ماكرو متدرج ولمعة Spot-UV | `?theme=monochrome_noir` |
+| **فانيلا لاتيه × بني** | `vanilla_espresso` | `#4A2C20` · `#F6EFE6` · `#D8C3AB` | أزرار ناعمة مستديرة بألوان الإسبريسو واللاتيه | `?theme=vanilla_espresso` |
+| **فانيلا × بني × جولد 24K** | `vanilla_espresso_gold` | `#3B2318` · `#F6EFE6` · `#D4AF37` | أزرار ذهب معدني لامع بحواف إسبريسو | `?theme=vanilla_espresso_gold` |
+
+---
+
+## 🏗️ المعمارية الهندسية
+
+<p align="center">
+  <img src="docs/assets/architecture-map.svg" alt="JOE Store 6-Layer System Architecture" width="100%" />
+</p>
+
+### أبرز مميزات واجهة المتجر الأساسية
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>🌍 متجر ثنائي اللغة (AR / EN RTL & LTR)</strong><br />
+      تبديل فوري مع خطوط <code>Cairo</code> / <code>Outfit</code> / <code>Michroma</code>، أرقام غربية موحّدة للأسعار والتواريخ، بطاقات صحة البطارية، تقييمات بنظام Shadow Moderation، ومعاينات OpenGraph عبر <code>/api/og-product</code>.
+    </td>
+    <td width="50%" valign="top">
+      <strong>⚡ أداء فائق بكاش Vercel Edge CDN</strong><br />
+      القراءة العامة للكتالوج والإعدادات عبر <code>GET /api/store</code> مخبأة بـ <code>s-maxage=30, stale-while-revalidate=120</code> مع عزل كامل للحقول السرية، وتجاوز فوري للمديرين (<code>no-store</code>).
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>📱 تطبيق قابل للتثبيت (Installable PWA)</strong><br />
+      Service Worker مُولَّد وقت البناء (<code>scripts/build_pwa.mjs</code>) مع كاش صور محدود (<code>100</code> صورة / <code>2 MB</code>)، ونسخة كتالوج عامة داخل <strong>IndexedDB</strong> تحمي عمليات الشراء والإدارة وقت الانقطاع.
+    </td>
+    <td width="50%" valign="top">
+      <strong>🔐 أمان وحماية بيانات متقدمة</strong><br />
+      جلسات عشوائية <code>HttpOnly</code> مخزنة مشفرة بـ SHA-256، كلمات مرور <code>scrypt</code> مملّحة، دخول Google، تحقق Email OTP، مصادقة ثنائية <strong>TOTP</strong>، وتقييد معدل الطلبات (Rate Limiting).
+    </td>
+  </tr>
+</table>
+
+---
+
+## 📚 فهرس التوثيق الكامل
+
+### الملفات التخصصية الجديدة (Feature Deep-Dives)
+
+| الملف | المحتوى |
 | :--- | :--- |
-| **Frontend UI** | React 18.3, TypeScript 5.7, Tailwind CSS 3.4, GSAP 3.15, Lucide React, Canvas Confetti |
-| **Build & Tooling** | Vite 6.1 (manual chunk splitting + dev API middleware), custom PWA SW builder |
-| **API & Edge** | Vercel Serverless Functions (`api/`), Vercel Edge Middleware (`middleware.js`), Vercel CDN Caching |
-| **Database** | Neon PostgreSQL (`@neondatabase/serverless`), SQL migrations (`migrations/`) |
-| **Auth & Security** | `node:crypto` (`scrypt`, SHA-256, TOTP RFC 6238), `google-auth-library` |
-| **Messaging & Email** | Nodemailer (Gmail SMTP), Brevo API, Resend API, WhatsApp Pro CRM webhook integration |
-| **Data & Ops** | SheetJS (`xlsx`), `archiver`, `googleapis` (Drive v3), `sharp` |
-| **Testing** | Node.js native test runner (`node --test`), React SSR test rendering, TypeScript compiler API |
+| **[`docs/SAHL_AUTOMATION.md`](docs/SAHL_AUTOMATION.md)** | أتمتة سهل المكتبي (RPA)، الـ 16 Workflow، الـ 28 أداة، الـ 8 جداول، الفروع، منع الصدى، وWebhook الـ ERP |
+| **[`docs/ADMIN_DASHBOARD.md`](docs/ADMIN_DASHBOARD.md)** | لوحة الإدارة الكاملة (25 قسماً RBAC)، كل بطاقات الإعدادات، المظهر، الطابعة، العربون، الأمان، والزوار |
+| **[`docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md`](docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md)** | جلسة Antigravity Cloud Session الساعية، رسائل WhatsApp Pro العربية، الإصلاح التلقائي، و4 GitHub Actions |
+| **[`docs/ADVANCED_FEATURES.md`](docs/ADVANCED_FEATURES.md)** | الـ 14 نظاماً الهندسياً الفريداً (NLP Search، Print SSE، QR/OCR، GS1-20، Anti-AI Shield، Paymob، Loyalty، إلخ) |
+
+### وثائق المشروع الإضافية والمرجعية
+
+<details>
+<summary><strong>اضغط لعرض جميع الوثائق المرجعية الأخرى في المستودع</strong></summary>
+
+| الملف | الوصف |
+| :--- | :--- |
+| [`docs/STOREFRONT_DESIGN.md`](docs/STOREFRONT_DESIGN.md) | تفاصيل تصميم واجهة المتجر |
+| [`docs/INSTALL_AND_OFFLINE.md`](docs/INSTALL_AND_OFFLINE.md) | دليل تثبيت الـ PWA والتصفح بدون إنترنت |
+| [`docs/COVERS_AND_ACCESS.md`](docs/COVERS_AND_ACCESS.md) | دليل الكفرات ونموذج الصلاحيات المفوّضة |
+| [`docs/STORE_EXPANSION.md`](docs/STORE_EXPANSION.md) | توسعات أدوات المحل وتصدير البيانات |
+| [`docs/INTERACTION_DETAILS.md`](docs/INTERACTION_DETAILS.md) | نوافذ التفاصيل التفاعلية والتجربة |
+| [`docs/PHONE_CAMERA_MODELS_REFERENCE.md`](docs/PHONE_CAMERA_MODELS_REFERENCE.md) | مرجع موديلات الهواتف والكاميرات |
+| [`RUNBOOK.md`](RUNBOOK.md) · [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md) | أدلة التشغيل والنشر |
+| [`CATALOG_IMPORT.md`](CATALOG_IMPORT.md) · [`CATALOG_REAL_PRODUCTS_GUIDE.md`](CATALOG_REAL_PRODUCTS_GUIDE.md) | أدلة استيراد المنتجات الحقيقية |
+| [`AUDIT_REPORT.md`](AUDIT_REPORT.md) · [`STOREFRONT_UPDATE.md`](STOREFRONT_UPDATE.md) · [`CHANGELOG_PRODUCTION_READINESS.md`](CHANGELOG_PRODUCTION_READINESS.md) | تقارير المراجعة وسجل التحديثات |
+
+</details>
 
 ---
 
-## Project Structure
+## 🛠️ التقنيات المستخدمة (`package.json`)
 
-```text
-joe-store/
-├── api/                         # Vercel serverless endpoints (store, auth, otp, totp, og-product, health)
-├── server/                      # Server DB queries (store.ts) and atomic order writes (orderWrites.ts)
-├── lib/                         # Shared auth, RBAC policy, session, and TOTP helpers
-├── migrations/                  # PostgreSQL schema migrations
-├── middleware.js                # Edge middleware for product crawler OG redirects
-├── pwa/                         # Service worker template
-├── public/                      # Static assets, manifest, icons, product/cover/screen images
-├── scripts/                     # PWA builder, Neon backup/monitor/migration, QA servers
-├── src/
-│   ├── components/              # Storefront & shared UI components
-│   ├── context/                 # AuthContext, StoreContext, LanguageContext
-│   ├── data/                    # Governorates, cover/screen datasets, seed fallback
-│   ├── pages/                   # Storefront pages & admin/ (22-section ERP dashboard)
-│   ├── services/                # Client API boundary (neonDb.ts), offlineCatalog.ts, pwa.ts
-│   ├── types/                   # TypeScript domain types
-│   └── utils/                   # Delivery formatting, Excel parser, inventory reports, storage
-├── tests/                       # Automated unit, security, caching, PWA, and UI tests
-├── vercel.json                  # SPA rewrites and Edge/asset cache headers
-└── vite.config.ts               # Vite config + local /api/* dev middleware
-```
+| الطبقة | التقنيات |
+| :--- | :--- |
+| **الواجهة الأمامية** | React `18.3` · TypeScript `5.7` · Tailwind CSS `3.4` · Lucide React · Leaflet `1.9` · Canvas Confetti |
+| **البناء والتشغيل** | Vite `6.1` + Custom API Dev Middleware · PWA Builder (`scripts/build_pwa.mjs`) · Sharp `0.35` |
+| **الاستضافة والـ Edge** | Vercel Serverless Functions (`api/`) · Vercel Edge Middleware (`middleware.js`) · Vercel CDN Cache |
+| **البيانات والطوابير** | Neon PostgreSQL (`@neondatabase/serverless`) · 10 Migrations · Upstash Redis REST SSE (للطباعة الفورية) |
+| **الأمان والمصادقة** | `node:crypto` (`scrypt`, SHA-256, HMAC, TOTP) · `google-auth-library` · `lib/botShield.js` |
+| **التواصل والدفع** | Nodemailer · Brevo · Resend · WhatsApp Pro CRM · Paymob / Kashier · Meta CAPI |
+| **الأدوات والملفات** | `read-excel-file` · `write-excel-file` · `fflate` (ZIP) · `googleapis` (Drive v3) · `jsqr` · `tesseract.js` · `qrcode-generator` |
+| **الاختبارات والأمان** | Node.js Test Runner (`node --test`, **35 ملف اختبار**) · Gitleaks · Semgrep SARIF · Trivy SARIF |
 
 ---
 
-## Getting Started
+## ⚡ التشغيل والاختبار والنشر
 
-### Prerequisites
-- [Node.js](https://nodejs.org/) v20+
-- A [Neon](https://neon.tech/) PostgreSQL database
-
-### Setup & Local Development
-
-1. **Install dependencies**:
-   ```bash
-   npm install
-   ```
-
-2. **Configure environment variables**:
-   Copy `.env.example` to `.env` and fill in your server credentials:
-   ```bash
-   cp .env.example .env
-   ```
-   - `DATABASE_URL` (server-only; never expose with `VITE_` in production client code)
-   - `VITE_GOOGLE_CLIENT_ID`
-   - Email provider (`SMTP_*`, `BREVO_API_KEY`, or `RESEND_API_KEY`)
-   - Optional backup/monitor variables (`NEON_API_KEY`, `NEON_PROJECT_ID`, `WHATSAPP_CRM_*`, `GOOGLE_DRIVE_*`)
-
-3. **Run development server**:
-   ```bash
-   npm run dev
-   ```
-   Runs locally on `http://localhost:5174/` with Vite's `/api/*` middleware enabled.
-
----
-
-## Verification & Testing
-
-Run the full automated test suite and TypeScript type check:
+<details open>
+<summary><strong>أوامر التطوير، الاختبارات، البناء، والنسخ الاحتياطي</strong></summary>
 
 ```bash
-node --test tests/*.test.mjs
+# 1. تثبيت الاعتمادات
+npm install
+
+# 2. إعداد ملف البيئة (لا ترفع .env إلى Git أبداً)
+cp .env.example .env
+
+# 3. تشغيل السيرفر المحلي (مع /api/* middleware)
+npm run dev
+```
+
+```bash
+# فحص الأنواع + تشغيل الـ 35 اختبار + بناء الإنتاج و الـ PWA
 npx tsc --noEmit
-```
-
-Build the production bundle and generate the PWA service worker (`dist/`):
-
-```bash
+npm test
 npm run build
 ```
 
----
-
-## Backup & Monitoring Commands
-
-All credentials are read strictly from `.env` or environment variables:
-
 ```bash
-# Full Neon SQL + JSON backup compressed to ZIP and uploaded to Google Drive
+# أوامر الصيانة والنسخ الاحتياطي (تقرأ الأسرار من .env فقط)
 node scripts/backup_neon_to_drive.mjs
-
-# Check Neon free-tier egress, compute, and storage usage (auto-backs up & alerts >= 80%)
 node scripts/monitor_neon_limits.mjs
-
-# Migrate schema + data + sequences + constraints to another Neon database
 node scripts/migrate_neon_db.mjs "<TARGET_DATABASE_URL>"
 ```
 
+**مشغلات Windows السريعة (`.bat`)**: `تشغيل_الموقع.bat` · `تشغيل_طابعة_الفواتير.bat` · `run_backup.bat` · `run_neon_monitor.bat` · `preview_local.bat`.
+
+</details>
+
+<details>
+<summary><strong>هيكل مجلدات المشروع (Project Structure)</strong></summary>
+
+```text
+joe-store/
+├── .github/workflows/       # ci, security-scan (Gitleaks/Semgrep/Trivy), backup-neon, watchdog-dispatch
+├── api/                     # Serverless APIs (store, payment-callback, google-auth, otp, totp, og-product, health)
+├── server/                  # Sahl RPA, ERP webhook, monitoring, printPush, Paymob, Meta CAPI, WhatsApp CRM, jobs, feeds
+├── lib/                     # 25-section RBAC, Anti-AI botShield, session, security, mailer, points, totp, mediaStorage
+├── migrations/              # 10 PostgreSQL schema migrations
+├── middleware.js            # Edge anti-scraping/anti-AI shield, OG rewrites, cron & agent pass-through
+├── pwa/                     # Service worker template
+├── public/                  # Static assets, 4-theme logos (public/logos/), icons, cover/screen images
+├── scripts/                 # Print agent, PWA builder, Neon backup/monitor/migrate, Excel/OCR catalog pipeline
+├── docs/
+│   ├── assets/              # Brand-themed SVG showcase banners & diagrams
+│   ├── SAHL_AUTOMATION.md   # ← Dedicated Sahl RPA guide
+│   ├── ADMIN_DASHBOARD.md   # ← Dedicated 25-section Admin ERP guide
+│   ├── CLOUD_WORKFLOWS_AND_WATCHDOG.md  # ← Dedicated Watchdog & Workflows guide
+│   ├── ADVANCED_FEATURES.md # ← Dedicated 14 standout engineering systems guide
+│   └── ...                  # Design, PWA, covers, expansion, camera reference docs
+├── src/
+│   ├── components/          # Storefront UI, Leaflet map, MobileScannerModal, motion
+│   ├── context/             # AuthContext, StoreContext, LanguageContext
+│   ├── data/                # 2,233 Excel SKUs, 113 covers, 56 screen boxes (192 models), governorates
+│   ├── pages/admin/         # AdminShell, SahlSyncStudio, ThemeStudio, PrintSettings, Guests, Security, Tools...
+│   ├── services/            # neonDb.ts, offlineCatalog.ts, googleIdentity.ts, pwa.ts
+│   └── utils/               # nlpSearch (9-stage ML), barcodeGenerator, productExportZip, clientWatchdog, themes...
+└── tests/                   # 35 automated test suites (*.test.mjs)
+```
+
+</details>
+
 ---
 
-## Deployment
-
-Configured for **Vercel**:
-- **Framework Preset**: `Vite`
-- **Build Command**: `npm run build`
-- **Output Directory**: `dist`
-- **Required Env Vars in Vercel**: `DATABASE_URL`, `VITE_GOOGLE_CLIENT_ID`, and your email delivery keys (`SMTP_*` / `BREVO_API_KEY` / `RESEND_API_KEY`).
-
----
-
-## License
-
-Proprietary — developed for **JOE Store (Mansoura, Egypt)**. All rights reserved.
+<p align="center">
+  <img src="https://img.shields.io/badge/Built_for-JOE_Store_(Mansoura%2C_Egypt)-080C14?style=for-the-badge&labelColor=F59E0B" alt="Built for JOE Store" />
+  <br />
+  <sub>Proprietary — developed for <strong>JOE Store (Mansoura, Egypt)</strong>. All rights reserved.</sub>
+</p>

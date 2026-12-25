@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 265" width="1200" height="265" role="img" aria-label="JOE Store 4 Official Brand Themes">
+  <defs>
+    <linearGradient id="wrapBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#080C14"/>
+      <stop offset="100%" stop-color="#0F1626"/>
+    </linearGradient>
+    <linearGradient id="goldBtn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F7E29C"/>
+      <stop offset="52%" stop-color="#D4AF37"/>
+      <stop offset="100%" stop-color="#B5891A"/>
+    </linearGradient>
+    <linearGradient id="noirBtn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3C404B"/>
+      <stop offset="100%" stop-color="#1D212B"/>
+    </linearGradient>
+    <linearGradient id="espBtn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5B3525"/>
+      <stop offset="100%" stop-color="#3A1F14"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="265" rx="20" fill="url(#wrapBg)" stroke="#334155" stroke-width="1"/>
+  <text x="34" y="38" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="800" fill="#FBBF24" letter-spacing="1.6">THEME STUDIO · 4 OFFICIAL STOREFRONT IDENTITIES (LIGHT &amp; DARK MODES)</text>
+  <text x="1166" y="38" text-anchor="end" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#94A3B8">Live preview via ?theme=&lt;id&gt;</text>
+
+  <!-- Card 1: royal_gold -->
+  <g transform="translate(30, 58)">
+    <rect width="272" height="184" rx="14" fill="#FAF9F6" stroke="#F59E0B" stroke-width="2"/>
+    <rect width="272" height="24" rx="14" fill="#0F172A"/>
+    <rect y="12" width="272" height="12" fill="#0F172A"/>
+    <text x="14" y="16" font-family="'Segoe UI', system-ui, sans-serif" font-size="10" font-weight="700" fill="#FEF9C3">DEFAULT · royal_gold</text>
+    <rect x="14" y="38" width="244" height="58" rx="10" fill="#FFFFFF" stroke="#E6E6DE"/>
+    <rect x="26" y="50" width="90" height="9" rx="4.5" fill="#252722"/>
+    <rect x="26" y="66" width="142" height="7" rx="3.5" fill="#94A3B8"/>
+    <rect x="184" y="48" width="60" height="36" rx="8" fill="#D7542B"/>
+    <text x="214" y="70" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="10" font-weight="800" fill="#FFFFFF">CTA</text>
+    <circle cx="28" cy="118" r="9" fill="#D7542B"/>
+    <circle cx="50" cy="118" r="9" fill="#FACC15" stroke="#B45309" stroke-width="0.6"/>
+    <circle cx="72" cy="118" r="9" fill="#0F172A"/>
+    <text x="92" y="122" font-family="monospace" font-size="10" fill="#52594B">#D7542B · #FACC15 · #0F172A</text>
+    <text x="14" y="150" font-family="'Segoe UI', system-ui, sans-serif" font-size="13.5" font-weight="800" fill="#252722">Royal Gold (Original)</text>
+    <text x="14" y="169" font-family="'Segoe UI', system-ui, sans-serif" font-size="11" fill="#64685D">Warm Paper · Terracotta · Slate</text>
+  </g>
+
+  <!-- Card 2: monochrome_noir -->
+  <g transform="translate(319, 58)">
+    <rect width="272" height="184" rx="14" fill="#EAEEF4" stroke="#64748B" stroke-width="1.5"/>
+    <rect width="272" height="24" rx="14" fill="#22252D"/>
+    <rect y="12" width="272" height="12" fill="#22252D"/>
+    <text x="14" y="16" font-family="'Segoe UI', system-ui, sans-serif" font-size="10" font-weight="700" fill="#E4E7F0">monochrome_noir</text>
+    <rect x="14" y="38" width="244" height="58" rx="10" fill="#FFFFFF" stroke="#CBD4E1"/>
+    <rect x="26" y="50" width="90" height="9" rx="4.5" fill="#18191E"/>
+    <rect x="26" y="66" width="142" height="7" rx="3.5" fill="#6B707D"/>
+    <rect x="184" y="48" width="60" height="36" rx="9" fill="url(#noirBtn)"/>
+    <text x="214" y="70" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="10" font-weight="800" fill="#F8F9FB">UV</text>
+    <circle cx="28" cy="118" r="9" fill="#252831"/>
+    <circle cx="50" cy="118" r="9" fill="#6B707D"/>
+    <circle cx="72" cy="118" r="9" fill="#E8EAEF" stroke="#94A3B8" stroke-width="0.6"/>
+    <text x="92" y="122" font-family="monospace" font-size="10" fill="#334155">#252831 · #6B707D · #E8EAEF</text>
+    <text x="14" y="150" font-family="'Segoe UI', system-ui, sans-serif" font-size="13.5" font-weight="800" fill="#0F172A">Monochrome Noir</text>
+    <text x="14" y="169" font-family="'Segoe UI', system-ui, sans-serif" font-size="11" fill="#526075">Graphite · Pebble Grain · Spot-UV</text>
+  </g>
+
+  <!-- Card 3: vanilla_espresso -->
+  <g transform="translate(608, 58)">
+    <rect width="272" height="184" rx="14" fill="#F6EFE6" stroke="#C5A88A" stroke-width="1.5"/>
+    <rect width="272" height="24" rx="14" fill="#2B1912"/>
+    <rect y="12" width="272" height="12" fill="#2B1912"/>
+    <text x="14" y="16" font-family="'Segoe UI', system-ui, sans-serif" font-size="10" font-weight="700" fill="#FAF5EE">vanilla_espresso</text>
+    <rect x="14" y="38" width="244" height="58" rx="10" fill="#FDFBF7" stroke="#E2D2BE"/>
+    <rect x="26" y="50" width="90" height="9" rx="4.5" fill="#261610"/>
+    <rect x="26" y="66" width="142" height="7" rx="3.5" fill="#826557"/>
+    <rect x="184" y="48" width="60" height="36" rx="12" fill="url(#espBtn)"/>
+    <text x="214" y="70" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="10" font-weight="800" fill="#FAF5EE">LATTE</text>
+    <circle cx="28" cy="118" r="9" fill="#4A2C20"/>
+    <circle cx="50" cy="118" r="9" fill="#F6EFE6" stroke="#C5A88A" stroke-width="0.6"/>
+    <circle cx="72" cy="118" r="9" fill="#D8C3AB"/>
+    <text x="92" y="122" font-family="monospace" font-size="10" fill="#5C4034">#4A2C20 · #F6EFE6 · #D8C3AB</text>
+    <text x="14" y="150" font-family="'Segoe UI', system-ui, sans-serif" font-size="13.5" font-weight="800" fill="#261610">Vanilla &amp; Espresso</text>
+    <text x="14" y="169" font-family="'Segoe UI', system-ui, sans-serif" font-size="11" fill="#6F564A">Creamy Latte · Roasted Brown</text>
+  </g>
+
+  <!-- Card 4: vanilla_espresso_gold -->
+  <g transform="translate(897, 58)">
+    <rect width="272" height="184" rx="14" fill="#F7F1E8" stroke="#D4AF37" stroke-width="2"/>
+    <rect width="272" height="24" rx="14" fill="#22120C"/>
+    <rect y="12" width="272" height="12" fill="#22120C"/>
+    <text x="14" y="16" font-family="'Segoe UI', system-ui, sans-serif" font-size="10" font-weight="700" fill="#F7E29C">vanilla_espresso_gold</text>
+    <rect x="14" y="38" width="244" height="58" rx="10" fill="#FDFBF7" stroke="#D4AF37" stroke-opacity="0.7"/>
+    <rect x="26" y="50" width="90" height="9" rx="4.5" fill="#24140E"/>
+    <rect x="26" y="66" width="142" height="7" rx="3.5" fill="#7F6354"/>
+    <rect x="184" y="48" width="60" height="36" rx="10" fill="url(#goldBtn)"/>
+    <text x="214" y="70" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="10" font-weight="900" fill="#23130D">24K</text>
+    <circle cx="28" cy="118" r="9" fill="#3B2318"/>
+    <circle cx="50" cy="118" r="9" fill="#F6EFE6" stroke="#C5A88A" stroke-width="0.6"/>
+    <circle cx="72" cy="118" r="9" fill="#D4AF37"/>
+    <text x="92" y="122" font-family="monospace" font-size="10" fill="#583C30">#3B2318 · #F6EFE6 · #D4AF37</text>
+    <text x="14" y="150" font-family="'Segoe UI', system-ui, sans-serif" font-size="13.5" font-weight="800" fill="#24140E">Espresso &amp; 24K Gold</text>
+    <text x="14" y="169" font-family="'Segoe UI', system-ui, sans-serif" font-size="11" fill="#6C4F41">Brushed Gold Foil · Royal Trim</text>
+  </g>
+</svg>

@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-label="JOE Store Commerce, ERP and Automation Platform">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#080C14"/>
+      <stop offset="52%" stop-color="#0F1626"/>
+      <stop offset="100%" stop-color="#151F33"/>
+    </linearGradient>
+    <radialGradient id="goldGlow" cx="78%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#B45309" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#080C14" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blueGlow" cx="16%" cy="85%" r="44%">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#080C14" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldText" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="45%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <linearGradient id="goldBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D7542B"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+    <linearGradient id="cardBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1B2742" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0F1626" stop-opacity="0.95"/>
+    </linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M 36 0 L 0 0 0 36" fill="none" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+    <style>
+      @keyframes pulseDot {
+        0%, 100% { opacity: 1; r: 4.5; }
+        50% { opacity: 0.45; r: 6; }
+      }
+      @keyframes sweep {
+        0% { transform: translateX(-220px); opacity: 0; }
+        40% { opacity: 0.55; }
+        100% { transform: translateX(1260px); opacity: 0; }
+      }
+      .live-dot { animation: pulseDot 2.2s ease-in-out infinite; }
+      .shimmer { animation: sweep 5.5s ease-in-out infinite; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="1200" height="380" rx="22" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1200" height="380" rx="22" fill="url(#grid)"/>
+  <rect x="0" y="0" width="1200" height="380" rx="22" fill="url(#goldGlow)"/>
+  <rect x="0" y="0" width="1200" height="380" rx="22" fill="url(#blueGlow)"/>
+  <rect x="1" y="1" width="1198" height="378" rx="21" fill="none" stroke="#F59E0B" stroke-opacity="0.32" stroke-width="1.5"/>
+
+  <!-- Top accent stripe -->
+  <rect x="44" y="0" width="260" height="4" rx="2" fill="url(#goldBar)"/>
+  <rect x="0" y="0" width="180" height="3" fill="url(#goldBar)" class="shimmer"/>
+
+  <!-- Subtle Right Decorative Rings / Emblem -->
+  <g transform="translate(970, 185)" opacity="0.9">
+    <circle cx="0" cy="0" r="142" fill="none" stroke="#F59E0B" stroke-opacity="0.14" stroke-width="1" stroke-dasharray="6 8"/>
+    <circle cx="0" cy="0" r="112" fill="none" stroke="#3B82F6" stroke-opacity="0.18" stroke-width="1"/>
+    <rect x="-82" y="-82" width="164" height="164" rx="30" fill="url(#cardBg)" stroke="#F59E0B" stroke-opacity="0.45" stroke-width="1.5"/>
+    <!-- Stylized JS Monogram -->
+    <text x="0" y="16" text-anchor="middle" font-family="'Segoe UI', system-ui, -apple-system, sans-serif" font-size="62" font-weight="900" letter-spacing="4" fill="url(#goldText)">JS</text>
+    <text x="0" y="46" text-anchor="middle" font-family="'Segoe UI', system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" letter-spacing="3.5" fill="#94A3B8">MANSOURA · EG</text>
+    <!-- Floating micro nodes -->
+    <circle cx="-112" cy="-58" r="14" fill="#151F33" stroke="#10B981" stroke-width="1.5"/>
+    <circle cx="-112" cy="-58" r="4" fill="#10B981"/>
+    <circle cx="110" cy="-64" r="14" fill="#151F33" stroke="#3B82F6" stroke-width="1.5"/>
+    <circle cx="110" cy="-64" r="4" fill="#60A5FA"/>
+    <circle cx="112" cy="56" r="14" fill="#151F33" stroke="#8B5CF6" stroke-width="1.5"/>
+    <circle cx="112" cy="56" r="4" fill="#A78BFA"/>
+    <circle cx="-110" cy="64" r="14" fill="#151F33" stroke="#F43F5E" stroke-width="1.5"/>
+    <circle cx="-110" cy="64" r="4" fill="#FB7185"/>
+    <!-- Connectors -->
+    <line x1="-98" y1="-50" x2="-82" y2="-40" stroke="#10B981" stroke-opacity="0.5" stroke-width="1.2"/>
+    <line x1="96" y1="-56" x2="82" y2="-46" stroke="#3B82F6" stroke-opacity="0.5" stroke-width="1.2"/>
+    <line x1="98" y1="48" x2="82" y2="38" stroke="#8B5CF6" stroke-opacity="0.5" stroke-width="1.2"/>
+    <line x1="-96" y1="56" x2="-82" y2="44" stroke="#F43F5E" stroke-opacity="0.5" stroke-width="1.2"/>
+  </g>
+
+  <!-- Live Status Pill -->
+  <g transform="translate(54, 48)">
+    <rect x="0" y="0" width="292" height="32" rx="16" fill="#151F33" stroke="#10B981" stroke-opacity="0.45" stroke-width="1"/>
+    <circle cx="20" cy="16" r="4.5" fill="#10B981" class="live-dot"/>
+    <text x="36" y="21" font-family="'Segoe UI', system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#A7F3D0" letter-spacing="0.8">PRODUCTION LIVE · www.joestore-eg.com</text>
+  </g>
+
+  <!-- Main Title -->
+  <text x="54" y="142" font-family="'Segoe UI', system-ui, -apple-system, sans-serif" font-size="56" font-weight="900" letter-spacing="1.5" fill="url(#goldText)">JOE STORE</text>
+  <text x="54" y="180" font-family="'Segoe UI', system-ui, -apple-system, sans-serif" font-size="22" font-weight="700" fill="#F8FAFC">Full-Stack Commerce, ERP, Desktop RPA &amp; Autonomous Ops</text>
+  <text x="54" y="214" font-family="'Segoe UI', system-ui, -apple-system, sans-serif" font-size="14.5" font-weight="500" fill="#94A3B8">Smartphones · Accessories · Certified Pre-Owned · Bilingual AR/EN · PWA Offline · Sahl Bidirectional Sync</text>
+
+  <!-- Divider Bar -->
+  <rect x="54" y="238" width="120" height="4" rx="2" fill="url(#goldBar)"/>
+  <rect x="182" y="238" width="38" height="4" rx="2" fill="#3B82F6"/>
+  <rect x="228" y="238" width="18" height="4" rx="2" fill="#10B981"/>
+
+  <!-- 4 Stat Pills -->
+  <g transform="translate(54, 272)">
+    <rect x="0" y="0" width="176" height="68" rx="14" fill="url(#cardBg)" stroke="#F59E0B" stroke-opacity="0.32" stroke-width="1"/>
+    <text x="18" y="30" font-family="'Segoe UI', system-ui, sans-serif" font-size="24" font-weight="900" fill="#FBBF24">25</text>
+    <text x="58" y="29" font-family="'Segoe UI', system-ui, sans-serif" font-size="11" font-weight="700" fill="#10B981">RBAC</text>
+    <text x="18" y="51" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#CBD5E1">Admin ERP Sections</text>
+  </g>
+  <g transform="translate(244, 272)">
+    <rect x="0" y="0" width="184" height="68" rx="14" fill="url(#cardBg)" stroke="#3B82F6" stroke-opacity="0.36" stroke-width="1"/>
+    <text x="18" y="30" font-family="'Segoe UI', system-ui, sans-serif" font-size="24" font-weight="900" fill="#60A5FA">16 / 28</text>
+    <text x="18" y="51" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#CBD5E1">Sahl Workflows &amp; Tools</text>
+  </g>
+  <g transform="translate(442, 272)">
+    <rect x="0" y="0" width="166" height="68" rx="14" fill="url(#cardBg)" stroke="#8B5CF6" stroke-opacity="0.36" stroke-width="1"/>
+    <text x="18" y="30" font-family="'Segoe UI', system-ui, sans-serif" font-size="24" font-weight="900" fill="#C4B5FD">4</text>
+    <text x="44" y="29" font-family="'Segoe UI', system-ui, sans-serif" font-size="11" font-weight="700" fill="#FDE68A">L / D</text>
+    <text x="18" y="51" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#CBD5E1">Official Brand Themes</text>
+  </g>
+  <g transform="translate(622, 272)">
+    <rect x="0" y="0" width="166" height="68" rx="14" fill="url(#cardBg)" stroke="#10B981" stroke-opacity="0.36" stroke-width="1"/>
+    <text x="18" y="30" font-family="'Segoe UI', system-ui, sans-serif" font-size="24" font-weight="900" fill="#34D399">35</text>
+    <text x="58" y="29" font-family="'Segoe UI', system-ui, sans-serif" font-size="11" font-weight="700" fill="#A7F3D0">SUITES</text>
+    <text x="18" y="51" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#CBD5E1">Automated Tests &amp; CI</text>
+  </g>
+</svg>
