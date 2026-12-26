@@ -328,7 +328,7 @@ export function resolveActiveLlmTargets(
       provider: 'gemini',
       label: 'Gemini (Env)',
       endpoint: `${PROVIDER_BASE_URLS.gemini}/chat/completions`,
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       apiKey: envGemini,
       supportsVision: true,
       supportsTools: true,
