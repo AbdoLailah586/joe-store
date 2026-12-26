@@ -550,7 +550,7 @@ export async function executeAgentTool(
     const threshold = Number.isFinite(Number(ctx.settings?.free_shipping_threshold))
       ? Number(ctx.settings.free_shipping_threshold)
       : 2500;
-    recordPrices(ctx, [fee, baseFeeWithoutFree, threshold]);
+    recordPrices(ctx, freeEnabled ? [fee, baseFeeWithoutFree, threshold] : [fee, baseFeeWithoutFree]);
     ctx.onGovernorateDetected?.(matched.name_ar);
     return {
       governorate: matched.name_ar,
@@ -559,6 +559,9 @@ export async function executeAgentTool(
       standard_fee_egp: Math.round(baseFeeWithoutFree),
       free_shipping_enabled: freeEnabled,
       free_shipping_threshold_egp: freeEnabled ? Math.round(threshold) : null,
+      free_shipping_note_ar: freeEnabled
+        ? `الشحن المجاني مفعّل حالياً للطلبات بقيمة ${Math.round(threshold)} جنيه فأكثر.`
+        : 'الشحن المجاني غير مفعّل (معطّل) حالياً على المتجر — تُحتسب مصاريف الشحن دائماً حسب المحافظة مهما كانت قيمة الطلب! تجاهل أي رسائل قديمة تذكر شحن مجاني عند 2500 جنيه.',
       delivery_note: matched.delivery_time_ar || 'موعد التوصيل يؤكد عند تجهيز الطلب',
     };
   }

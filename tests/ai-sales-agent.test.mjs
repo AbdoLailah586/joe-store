@@ -202,3 +202,44 @@ test('cart link guardrail flags /product/ URLs mislabeled as cart links while al
     false
   );
 });
+
+test('parseStructuredReplies recovers clean Arabic text from truncated JSON and never leaks raw braces', () => {
+  const engineMod = compile('server/aiAgent/engine.ts', {
+    './config.js': configMod,
+    './langsmith.js': {},
+    './guardrails.js': guardrails,
+    './media.js': mediaMod,
+    './tools.js': {},
+    './schema.js': {},
+    './rag.js': {},
+    '../monitoring.js': { fetchWithTimeout: fetch },
+    '../whatsappCrm.js': {},
+    '../rateLimit.js': {},
+  });
+
+  // (a) Valid JSON
+  const valid = engineMod.parseStructuredReplies(JSON.stringify({
+    replies: [{ text: 'أهلاً يا فندم، الشحن المجاني غير مفعل حالياً.' }],
+    stage: 'answering',
+  }));
+  assert.equal(valid.recoveredFromBrokenJson, undefined);
+  assert.equal(valid.replies.length, 1);
+  assert.equal(valid.replies[0].text, 'أهلاً يا فندم، الشحن المجاني غير مفعل حالياً.');
+  assert.equal(engineMod.looksLikeRawJsonPayload(valid.replies[0].text), false);
+
+  // (b) Truncated mid-"text" string (exact 6:05 AM failure shape)
+  const truncated = '{\n  "replies": [\n    {\n      "text": "أيوه يا فندم، الشحن للمنصورة 35 جنيه حالياً.\\n\\nالشحن المجاني غير مفعل على المتجر، وتقدر تدفع بالفيزا أو دفع';
+  const recovered = engineMod.parseStructuredReplies(truncated);
+  assert.equal(recovered.recoveredFromBrokenJson, true);
+  assert.equal(recovered.replies.length, 1);
+  assert.equal(engineMod.looksLikeRawJsonPayload(recovered.replies[0].text), false);
+  assert.equal(recovered.replies[0].text.includes('"replies"'), false);
+  assert.equal(recovered.replies[0].text.includes('أو دفع'), false);
+  assert.equal(recovered.replies[0].text, 'أيوه يا فندم، الشحن للمنصورة 35 جنيه حالياً.');
+
+  // (c) Completely broken JSON shell with no usable text
+  const shellOnly = '{\n  "replies": [\n    { "te';
+  const suppressed = engineMod.parseStructuredReplies(shellOnly);
+  assert.equal(suppressed.recoveredFromBrokenJson, true);
+  assert.equal(suppressed.replies.length, 0);
+});

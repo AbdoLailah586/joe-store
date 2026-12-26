@@ -157,7 +157,7 @@ function buildPolicyChunks(settings: any): Array<{ id: string; title: string; co
       id: 'policy:shipping-overview',
       title: 'سياسة الشحن والتوصيل في جو ستور',
       tags: ['شحن', 'توصيل', 'محافظة', 'مجاني', 'أسيوط', 'القاهرة', 'shipping'],
-      content: `التوصيل متاح لجميع محافظات مصر. سعر الشحن الفعلي لكل محافظة بيتحسب بدقة من أداة get_shipping_info (ممنوع تخمين السعر). ${freeEnabled ? `يوجد شحن مجاني للطلبات فوق ${threshold} ج.م.` : 'الشحن المجاني غير مفعل حالياً.'}`,
+      content: `التوصيل متاح لجميع محافظات مصر. سعر الشحن الفعلي لكل محافظة بيتحسب بدقة من أداة get_shipping_info (ممنوع تخمين السعر). ${freeEnabled ? `الشحن المجاني مفعّل حالياً للطلبات بقيمة ${threshold} ج.م. فأكثر.` : 'الشحن المجاني غير مفعّل (معطّل) حالياً على المتجر — تُحتسب مصاريف الشحن دائماً حسب المحافظة مهما كانت قيمة الطلب! (تجاهل أي كلام سابق عن شحن مجاني).'}`,
     },
     {
       id: 'policy:payment-deposit',
@@ -433,6 +433,7 @@ export async function retrieveRagContext(params: {
   cfg: AiAgentConfig;
   query: string;
   intentHint?: string;
+  settings?: any;
 }): Promise<{
   playbooks: RagRetrievedChunk[];
   policies: RagRetrievedChunk[];
@@ -440,7 +441,7 @@ export async function retrieveRagContext(params: {
   custom: RagRetrievedChunk[];
   mode: 'hybrid_vector_trgm' | 'lexical_trgm';
 }> {
-  const { sql, cfg, query, intentHint } = params;
+  const { sql, cfg, query, intentHint, settings } = params;
   const cleanQuery = String(query || '').trim();
   if (!cleanQuery) {
     return { playbooks: [], policies: [], products: [], custom: [], mode: 'lexical_trgm' };
@@ -527,12 +528,30 @@ export async function retrieveRagContext(params: {
     return normalized.split(' ').every(tok => chitChatWords.has(tok));
   })();
 
-  const [playbooks, policies, productHits, custom] = await Promise.all([
+  const [playbooks, dbPolicies, productHits, custom] = await Promise.all([
     runCollectionSearch('sales_playbook', isTinyChitChat ? 1 : 2),
-    isTinyChitChat ? Promise.resolve([] as RagRetrievedChunk[]) : runCollectionSearch('store_policies', 1),
+    isTinyChitChat || settings ? Promise.resolve([] as RagRetrievedChunk[]) : runCollectionSearch('store_policies', 1),
     isTinyChitChat ? Promise.resolve([] as RagRetrievedChunk[]) : runCollectionSearch('products_catalog', 3),
     isTinyChitChat ? Promise.resolve([] as RagRetrievedChunk[]) : runCollectionSearch('custom_knowledge', 2),
   ]);
+
+  // ALWAYS compute store_policies dynamically from live `settings` so Admin Dashboard changes
+  // (free shipping toggle, deposit rules, payment methods, hours) take effect instantly on the next message!
+  let policies: RagRetrievedChunk[] = dbPolicies;
+  if (!isTinyChitChat && settings && typeof settings === 'object') {
+    const livePols = buildStorePolicyChunks(settings);
+    policies = livePols
+      .filter(p => p.id !== 'policy:store-identity' || /(?:عنوان|فرع|مواعيد|مكان|فون|تواصل|address|hours|فين|ساكن|لوكيشن|خريطة)/.test(qLower))
+      .map(p => ({
+        id: p.id,
+        collection: 'store_policies',
+        title: p.title,
+        source_book: 'Live Store Settings',
+        product_id: null,
+        content: p.content,
+        score: 1,
+      }));
+  }
 
   // LIVE JOIN `products` table so RAG product hits ALWAYS show real-time price & stock!
   const prodIds = productHits.map(p => p.product_id).filter(Boolean) as string[];

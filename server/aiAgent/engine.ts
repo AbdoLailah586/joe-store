@@ -197,7 +197,22 @@ async function sendBubblesViaCrm(params: {
   return results;
 }
 
-function parseStructuredReplies(raw: string, defaultQuoteId?: string | null): {
+function unescapePartialJsonString(raw: string): string {
+  return raw
+    .replace(/\\n/g, '\n')
+    .replace(/\\r/g, '\r')
+    .replace(/\\t/g, '\t')
+    .replace(/\\"/g, '"')
+    .replace(/\\\\/g, '\\')
+    .trim();
+}
+
+export function looksLikeRawJsonPayload(text: string): boolean {
+  const s = String(text || '').trim();
+  return /^\{[\s\S]*?"(?:replies|reply|text)"\s*:/.test(s) || s.includes('"replies":');
+}
+
+export function parseStructuredReplies(raw: string, defaultQuoteId?: string | null): {
   replies: AgentReplyBubble[];
   stage?: string;
   detectedGovernorate?: string;
@@ -205,6 +220,7 @@ function parseStructuredReplies(raw: string, defaultQuoteId?: string | null): {
   summary?: string;
   sentiment?: string;
   intent?: string;
+  recoveredFromBrokenJson?: boolean;
 } {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return { replies: [] };
@@ -245,8 +261,46 @@ function parseStructuredReplies(raw: string, defaultQuoteId?: string | null): {
         };
       }
     } catch {
-      // Fall through to plain text reply
+      // Fall through to broken/truncated JSON text extractor below
     }
+  }
+
+  // Never leak raw `{ "replies": [ { "text": "...` JSON to WhatsApp customers when a model
+  // truncates (`finish_reason: "length"`) or leaves an unescaped character inside `"text"`.
+  if (looksLikeRawJsonPayload(unfenced)) {
+    const completeTexts: string[] = [];
+    const textFieldRe = /"text"\s*:\s*"((?:\\.|[^"\\])*)"/g;
+    let m: RegExpExecArray | null;
+    while ((m = textFieldRe.exec(unfenced)) !== null) {
+      const cleaned = unescapePartialJsonString(m[1]);
+      if (cleaned) completeTexts.push(cleaned);
+    }
+    if (completeTexts.length > 0) {
+      return {
+        replies: completeTexts.slice(0, 4).map(t => ({ text: t, replyToMessageId: defaultQuoteId || null })),
+        recoveredFromBrokenJson: true,
+      };
+    }
+    // Truncated mid-string (`"text": "أهلاً ...`) — extract up to the last complete sentence boundary
+    const partialMatch = unfenced.match(/"text"\s*:\s*"([\s\S]+)$/);
+    if (partialMatch) {
+      let partial = unescapePartialJsonString(partialMatch[1].replace(/["}\]]+\s*$/, ''));
+      if (partial.length > 25) {
+        const lastEnd = Math.max(
+          partial.lastIndexOf('.'),
+          partial.lastIndexOf('!'),
+          partial.lastIndexOf('؟'),
+          partial.lastIndexOf('\n')
+        );
+        if (lastEnd >= 20) partial = partial.slice(0, lastEnd + 1).trim();
+        return {
+          replies: [{ text: partial, replyToMessageId: defaultQuoteId || null }],
+          recoveredFromBrokenJson: true,
+        };
+      }
+    }
+    // Completely unrecoverable JSON shell — suppress raw braces cleanly
+    return { replies: [], recoveredFromBrokenJson: true };
   }
 
   return {
@@ -391,6 +445,7 @@ async function callLlmWithFailover(params: {
         modelUsed: `${target.provider}:${String(data?.model || target.model)}`,
         providerLabel: target.label,
         message: choice.message,
+        finishReason: String(choice?.finish_reason || ''),
         usage: data?.usage || {},
         latencyMs,
       };
@@ -802,6 +857,7 @@ export async function runAgentBatch(params: {
     cfg,
     query: combinedText,
     intentHint: existingConv?.stage || undefined,
+    settings,
   }).catch(() => ({
     playbooks: [] as any[],
     policies: [] as any[],
@@ -1038,7 +1094,12 @@ export async function runAgentBatch(params: {
           },
         });
         const reparsed = parseStructuredReplies(String(fixRes.message.content), nudgedQuoted?.id || null);
-        if (reparsed.replies.length > 0) parsed = reparsed;
+        // Only adopt the rewrite if it produced clean non-truncated replies (never overwrite good text with broken JSON!)
+        if (reparsed.replies.length > 0 && !reparsed.recoveredFromBrokenJson && fixRes.finishReason !== 'length') {
+          parsed = reparsed;
+        } else if (reparsed.replies.length > 0 && hasFakeCartUrl) {
+          parsed = reparsed;
+        }
       } else {
         tracer.endChild(fixRunId, { error: 'guardrail_fix_failed_or_empty' });
       }
