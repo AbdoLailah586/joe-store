@@ -176,7 +176,7 @@ test('X-Forwarded-For leftmost IP spoofing cannot bypass rate limits and SQL rat
   };
   const rl = await checkRateLimit(mockSql, { key: 'test-ip', maxHits: 5, windowSeconds: 60, blockSeconds: 300 });
   assert.equal(rl.allowed, false);
-  assert.ok(queries.some(q => /INSERT INTO security_rate_limits[\s\S]*ON CONFLICT \(limit_key\) DO UPDATE/i.test(q)));
+  assert.ok(queries.some(q => /INSERT INTO security_rate_limits[\s\S]*ON CONFLICT \(rate_key\) DO UPDATE/i.test(q)));
 });
 
 test('Prototype Pollution keys are stripped recursively from incoming payloads', () => {

@@ -80,14 +80,21 @@ export default async function handler(req, res) {
     }
     try {
       const sqlImg = neon(DB_URL_IMG);
-      const rows = await sqlImg`SELECT images FROM products WHERE id = ${imgProdId} AND is_active = true LIMIT 1`;
-      const imgs = Array.isArray(rows?.[0]?.images) ? rows[0].images : [];
-      const chosen = String(imgs[imgIdx] || imgs[0] || '').trim();
+      const rows = await sqlImg`
+        SELECT
+          images->>${imgIdx} AS chosen_img,
+          images->>0 AS first_img
+        FROM products
+        WHERE id = ${imgProdId} AND is_active = true
+        LIMIT 1
+      `;
+      const chosen = String(rows?.[0]?.chosen_img || rows?.[0]?.first_img || '').trim();
       const b64Match = chosen.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif|avif));base64,([A-Za-z0-9+/=\s]+)$/i);
       if (b64Match) {
         const mime = b64Match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : b64Match[1].toLowerCase();
         const buf = Buffer.from(b64Match[2].replace(/\s+/g, ''), 'base64');
         res.setHeader('Content-Type', mime);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         return res.status(200).send(buf);
       }
@@ -115,9 +122,19 @@ export default async function handler(req, res) {
     try {
       const sql = neon(DB_URL);
       const rows = await sql`
-        SELECT id, sku, name_ar, name_en, brand, price, original_price, discount_percentage, images, description_ar
+        SELECT
+          id,
+          name_ar,
+          name_en,
+          brand,
+          price,
+          old_price AS original_price,
+          images,
+          COALESCE(specs->'__product_data'->>'sku', id) AS sku,
+          COALESCE(specs->'__product_data'->>'description_ar', specs->>'description_ar', name_ar) AS description_ar
         FROM products
-        WHERE id = ${productId} OR sku = ${productId}
+        WHERE is_active = true
+          AND (id = ${productId} OR specs->'__product_data'->>'sku' = ${productId})
         LIMIT 1;
       `;
       if (rows && rows.length > 0) {

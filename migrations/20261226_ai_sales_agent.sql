@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS ai_agent_conversations (
   pause_reason TEXT,
   pending_debounce_at TIMESTAMPTZ,
   debounce_lock_token VARCHAR(80),
+  debounce_locked_at TIMESTAMPTZ,
   last_customer_msg_at TIMESTAMPTZ,
   last_bot_msg_at TIMESTAMPTZ,
   last_human_msg_at TIMESTAMPTZ,
@@ -28,6 +29,7 @@ CREATE TABLE IF NOT EXISTS ai_agent_conversations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_conv_phone ON ai_agent_conversations(phone) WHERE phone IS NOT NULL;
+ALTER TABLE ai_agent_conversations ADD COLUMN IF NOT EXISTS debounce_locked_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_ai_conv_stage ON ai_agent_conversations(stage, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ai_conv_updated ON ai_agent_conversations(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ai_conv_followup ON ai_agent_conversations(stage, last_bot_msg_at) WHERE last_cart_token IS NOT NULL AND followup_sent_at IS NULL;
@@ -113,3 +115,5 @@ CREATE TABLE IF NOT EXISTS ai_agent_cart_reminders (
   session_id VARCHAR(160),
   sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_ai_cart_reminders_phone_sent ON ai_agent_cart_reminders(phone, sent_at DESC) WHERE phone IS NOT NULL;

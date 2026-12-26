@@ -1,5 +1,10 @@
 {
   "regions": ["fra1"],
+  "functions": {
+    "api/whatsapp-ai.ts": {
+      "maxDuration": 60
+    }
+  },
   "crons": [
     {
       "path": "/api/store?cron=jobs",

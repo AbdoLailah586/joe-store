@@ -23,7 +23,7 @@ export default async function handler(req, res) {
   } else if (action === 'verify-login') {
     req.body = { method: 'completeSecondFactor', args: [body.code] };
   } else if (action === 'disable') {
-    req.body = { method: 'disableTotp', args: [body.userId, body.code || body.password] };
+    req.body = { method: 'disableTotp', args: [body.userId, body.code] };
   } else {
     return res.status(400).json({ error: 'Invalid TOTP action' });
   }

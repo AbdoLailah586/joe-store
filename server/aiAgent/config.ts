@@ -1,3 +1,6 @@
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+
 export type AiAgentMode = 'disabled' | 'sandbox_whitelist' | 'keyword_trigger' | 'live_all';
 export type LlmProviderType = 'openrouter' | 'requesty' | 'gemini' | 'groq' | 'custom';
 
@@ -231,14 +234,112 @@ function normalizeProviderType(raw: unknown): LlmProviderType {
   return 'openrouter';
 }
 
+function isPrivateOrReservedIp(ipRaw: string): boolean {
+  const clean = String(ipRaw || '').split('%')[0].trim().toLowerCase();
+  if (!clean) return true;
+  if (clean.startsWith('::ffff:')) {
+    const tail = clean.slice('::ffff:'.length);
+    if (isIP(tail) === 4) return isPrivateOrReservedIp(tail);
+    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
+    if (hexMatch) {
+      const hi = Number.parseInt(hexMatch[1], 16);
+      const lo = Number.parseInt(hexMatch[2], 16);
+      return isPrivateOrReservedIp(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`);
+    }
+    return true;
+  }
+  const ipVer = isIP(clean);
+  if (ipVer === 4) {
+    const parts = clean.split('.').map(Number);
+    if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b, c] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (ipVer === 6) {
+    if (clean === '::' || clean === '::1') return true;
+    const firstHextet = clean.split(':')[0] || '';
+    const val = Number.parseInt(firstHextet, 16);
+    if (Number.isNaN(val)) return true;
+    if ((val & 0xfe00) === 0xfc00) return true; // fc00::/7
+    if ((val & 0xffc0) === 0xfe80) return true; // fe80::/10
+    if ((val & 0xff00) === 0xff00) return true; // ff00::/8
+    return false;
+  }
+  return true;
+}
+
+export function isSafeExternalHttpsUrl(rawUrl: string, opts?: { allowHttpLocal?: boolean }): boolean {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || trimmed.length > 2048) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!host) return false;
+  const isLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  if (opts?.allowHttpLocal && isLocalHost && (parsed.protocol === 'http:' || parsed.protocol === 'https:')) {
+    return true;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  if (
+    isLocalHost ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.arpa')
+  ) {
+    return false;
+  }
+  if (isIP(host)) {
+    return !isPrivateOrReservedIp(host);
+  }
+  return host.includes('.');
+}
+
+export async function assertSafePublicHostname(rawUrl: string): Promise<string> {
+  if (!isSafeExternalHttpsUrl(rawUrl)) {
+    throw new Error('رابط غير آمن أو غير صالح (يجب أن يكون HTTPS وعاماً بدون عناوين داخلية).');
+  }
+  const parsed = new URL(String(rawUrl).trim());
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (isIP(host)) {
+    if (isPrivateOrReservedIp(host)) {
+      throw new Error('غير مسموح بالوصول إلى عناوين الشبكة الداخلية.');
+    }
+    return parsed.toString().replace(/\/+$/, '');
+  }
+  const records = await lookup(host, { all: true }).catch(() => []);
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new Error('تعذر التحقق من عنوان النطاق (DNS lookup failed).');
+  }
+  for (const rec of records) {
+    if (isPrivateOrReservedIp(rec.address)) {
+      throw new Error('النطاق يشير إلى عنوان شبكة داخلية غير مسموح به.');
+    }
+  }
+  return parsed.toString().replace(/\/+$/, '');
+}
+
 function sanitizeProviderBaseUrl(provider: LlmProviderType, rawUrl?: unknown): string {
+  // Lock non-custom providers strictly to official endpoints so API keys can never be redirected
   if (provider !== 'custom') {
-    const custom = String(rawUrl || '').trim().replace(/\/+$/, '');
-    if (custom && /^https:\/\//i.test(custom)) return custom;
     return PROVIDER_BASE_URLS[provider];
   }
   const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
-  return /^https?:\/\//i.test(trimmed) ? trimmed : '';
+  return isSafeExternalHttpsUrl(trimmed) ? trimmed : '';
 }
 
 function normalizeLlmProviders(raw: unknown): LlmProviderEntry[] {
@@ -291,7 +392,7 @@ export function resolveActiveLlmTargets(
 
   for (const p of pool) {
     const baseUrl = sanitizeProviderBaseUrl(p.provider, p.base_url);
-    if (!baseUrl) continue;
+    if (!baseUrl || !isSafeExternalHttpsUrl(baseUrl)) continue;
     pushTarget({
       id: p.id,
       provider: p.provider,
@@ -375,9 +476,12 @@ export function resolveAiAgentConfig(settings?: any): AiAgentConfig {
     )
       .map(normalizeDigitsPhone)
       .filter(Boolean),
-    store_public_url: String(saved.store_public_url || process.env.STORE_PUBLIC_URL || DEFAULT_AI_AGENT_CONFIG.store_public_url)
-      .trim()
-      .replace(/\/+$/, ''),
+    store_public_url: (() => {
+      const candidate = String(saved.store_public_url || process.env.STORE_PUBLIC_URL || DEFAULT_AI_AGENT_CONFIG.store_public_url)
+        .trim()
+        .replace(/\/+$/, '');
+      return isSafeExternalHttpsUrl(candidate) ? candidate : DEFAULT_AI_AGENT_CONFIG.store_public_url;
+    })(),
 
     llm_providers: normalizeLlmProviders(saved.llm_providers),
     openrouter_api_key: String(saved.openrouter_api_key || process.env.OPENROUTER_API_KEY || '').trim(),
@@ -390,7 +494,12 @@ export function resolveAiAgentConfig(settings?: any): AiAgentConfig {
     langsmith_enabled: typeof saved.langsmith_enabled === 'boolean' ? saved.langsmith_enabled : DEFAULT_AI_AGENT_CONFIG.langsmith_enabled,
     langsmith_api_key: String(saved.langsmith_api_key || process.env.LANGSMITH_API_KEY || process.env.LANGCHAIN_API_KEY || '').trim(),
     langsmith_project: String(saved.langsmith_project || process.env.LANGSMITH_PROJECT || DEFAULT_AI_AGENT_CONFIG.langsmith_project).trim(),
-    langsmith_endpoint: String(saved.langsmith_endpoint || process.env.LANGSMITH_ENDPOINT || DEFAULT_AI_AGENT_CONFIG.langsmith_endpoint).trim().replace(/\/+$/, ''),
+    langsmith_endpoint: (() => {
+      const candidate = String(saved.langsmith_endpoint || process.env.LANGSMITH_ENDPOINT || DEFAULT_AI_AGENT_CONFIG.langsmith_endpoint)
+        .trim()
+        .replace(/\/+$/, '');
+      return isSafeExternalHttpsUrl(candidate) ? candidate : DEFAULT_AI_AGENT_CONFIG.langsmith_endpoint;
+    })(),
 
     tavily_enabled: typeof saved.tavily_enabled === 'boolean' ? saved.tavily_enabled : DEFAULT_AI_AGENT_CONFIG.tavily_enabled,
     tavily_api_key: String(saved.tavily_api_key || process.env.TAVILY_API_KEY || '').trim(),
@@ -401,7 +510,7 @@ export function resolveAiAgentConfig(settings?: any): AiAgentConfig {
 
     webhook_secret: String(saved.webhook_secret || process.env.WHATSAPP_AI_WEBHOOK_SECRET || '').trim(),
 
-    debounce_seconds: Math.min(20, Math.max(0, Number.isFinite(Number(saved.debounce_seconds)) ? Number(saved.debounce_seconds) : 2)),
+    debounce_seconds: Math.min(5, Math.max(0, Number.isFinite(Number(saved.debounce_seconds)) ? Number(saved.debounce_seconds) : 2)),
     human_pause_minutes: Math.min(1440, Math.max(5, Math.round(Number(saved.human_pause_minutes) || 30))),
     typing_enabled: typeof saved.typing_enabled === 'boolean' ? saved.typing_enabled : true,
     mark_read_enabled: typeof saved.mark_read_enabled === 'boolean' ? saved.mark_read_enabled : true,
@@ -420,7 +529,10 @@ export function resolveAiAgentConfig(settings?: any): AiAgentConfig {
     abandoned_cart_delay_hours: Math.min(72, Math.max(0.5, Number(saved.abandoned_cart_delay_hours) || 3)),
     abandoned_cart_message: String(saved.abandoned_cart_message || DEFAULT_AI_AGENT_CONFIG.abandoned_cart_message).trim(),
 
-    override_crm_url: String(saved.override_crm_url || '').trim(),
+    override_crm_url: (() => {
+      const candidate = String(saved.override_crm_url || '').trim().replace(/\/+$/, '');
+      return candidate && isSafeExternalHttpsUrl(candidate) ? candidate : '';
+    })(),
     override_crm_email: String(saved.override_crm_email || '').trim(),
     override_crm_password: String(saved.override_crm_password || ''),
   };
@@ -455,34 +567,146 @@ export function maskAiAgentConfigForAdmin(cfg: AiAgentConfig) {
   };
 }
 
+function clampNumberField(raw: unknown, min: number, max: number, fallback: number, round = false): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return fallback;
+  const clamped = Math.min(max, Math.max(min, num));
+  return round ? Math.round(clamped) : clamped;
+}
+
 export function mergeAiAgentConfigUpdate(existingRaw: any, incoming: any): Record<string, any> {
   const prev = existingRaw && typeof existingRaw === 'object' ? { ...existingRaw } : {};
+  const src = incoming && typeof incoming === 'object' ? incoming : {};
   const next: Record<string, any> = { ...prev };
   const allowedKeys = Object.keys(DEFAULT_AI_AGENT_CONFIG) as Array<keyof AiAgentConfig>;
+  const booleanKeys = new Set<keyof AiAgentConfig>([
+    'enabled',
+    'langsmith_enabled',
+    'tavily_enabled',
+    'groq_enabled',
+    'typing_enabled',
+    'mark_read_enabled',
+    'reply_with_quote_when_nudged',
+    'allow_price_negotiation',
+    'voice_reply_enabled',
+    'abandoned_cart_followup_enabled',
+  ]);
   for (const key of allowedKeys) {
-    if (incoming[key] === undefined) continue;
-    if (key === 'llm_providers' && Array.isArray(incoming.llm_providers)) {
+    if (src[key] === undefined) continue;
+    if (key === 'llm_providers' && Array.isArray(src.llm_providers)) {
       const prevById = new Map<string, LlmProviderEntry>(
         normalizeLlmProviders(prev.llm_providers).map(p => [p.id, p])
       );
-      next.llm_providers = normalizeLlmProviders(incoming.llm_providers).map(p => {
+      next.llm_providers = normalizeLlmProviders(src.llm_providers).map(p => {
         const old = prevById.get(p.id);
         const incomingKey = String(p.api_key || '').trim();
-        const preservedKey = !incomingKey || incomingKey === '••••••••' ? (old?.api_key || '') : incomingKey;
-        return { ...p, api_key: preservedKey };
+        const isExplicitNewKey = Boolean(incomingKey && incomingKey !== '••••••••');
+        const oldBase = old ? sanitizeProviderBaseUrl(old.provider, old.base_url) : '';
+        const newBase = sanitizeProviderBaseUrl(p.provider, p.base_url);
+        const endpointChanged = Boolean(old && (old.provider !== p.provider || oldBase !== newBase));
+        // Never carry a stored API key over to a different provider or base_url
+        const preservedKey = isExplicitNewKey ? incomingKey : (endpointChanged ? '' : (old?.api_key || ''));
+        return { ...p, base_url: newBase, api_key: preservedKey };
       });
       continue;
     }
     if (SECRET_FIELDS.includes(key)) {
-      const val = String(incoming[key] ?? '').trim();
+      const val = String(src[key] ?? '').trim();
       if (val && val !== '••••••••') {
-        next[key] = val;
-      } else if (incoming[`clear_${key}`] === true) {
+        next[key] = val.slice(0, 512);
+      } else if (src[`clear_${key}`] === true) {
         next[key] = '';
       }
       continue;
     }
-    next[key] = incoming[key];
+    if (booleanKeys.has(key)) {
+      next[key] = Boolean(src[key]);
+      continue;
+    }
+    switch (key) {
+      case 'mode': {
+        const m = String(src.mode || '');
+        if (m === 'disabled' || m === 'sandbox_whitelist' || m === 'keyword_trigger' || m === 'live_all') {
+          next.mode = m;
+        }
+        break;
+      }
+      case 'sandbox_numbers':
+        next.sandbox_numbers = cleanStrList(src.sandbox_numbers, []).map(normalizeDigitsPhone).filter(Boolean).slice(0, 100);
+        break;
+      case 'admin_handoff_numbers':
+        next.admin_handoff_numbers = cleanStrList(src.admin_handoff_numbers, []).map(normalizeDigitsPhone).filter(Boolean).slice(0, 50);
+        break;
+      case 'keyword_triggers':
+      case 'ignore_topics':
+        next[key] = cleanStrList(src[key], []).map(s => s.slice(0, 80)).slice(0, 100);
+        break;
+      case 'openrouter_fallback_models':
+        next.openrouter_fallback_models = cleanStrList(src.openrouter_fallback_models, []).map(s => s.slice(0, 160)).slice(0, 20);
+        break;
+      case 'allowed_coupon_codes':
+        next.allowed_coupon_codes = cleanStrList(src.allowed_coupon_codes, []).map(c => c.toUpperCase().slice(0, 80)).slice(0, 100);
+        break;
+      case 'store_public_url': {
+        const candidate = String(src.store_public_url || '').trim().replace(/\/+$/, '');
+        if (isSafeExternalHttpsUrl(candidate)) next.store_public_url = candidate;
+        break;
+      }
+      case 'langsmith_endpoint': {
+        const candidate = String(src.langsmith_endpoint || '').trim().replace(/\/+$/, '');
+        if (isSafeExternalHttpsUrl(candidate)) next.langsmith_endpoint = candidate;
+        break;
+      }
+      case 'override_crm_url': {
+        const candidate = String(src.override_crm_url || '').trim().replace(/\/+$/, '');
+        next.override_crm_url = candidate && isSafeExternalHttpsUrl(candidate) ? candidate : '';
+        break;
+      }
+      case 'override_crm_email':
+        next.override_crm_email = String(src.override_crm_email || '').trim().slice(0, 200);
+        break;
+      case 'openrouter_primary_model':
+      case 'openrouter_vision_model':
+      case 'groq_whisper_model':
+      case 'langsmith_project':
+        next[key] = String(src[key] || '').trim().slice(0, 160);
+        break;
+      case 'openrouter_temperature':
+        next.openrouter_temperature = clampNumberField(src.openrouter_temperature, 0, 1, DEFAULT_AI_AGENT_CONFIG.openrouter_temperature);
+        break;
+      case 'openrouter_max_tokens':
+        next.openrouter_max_tokens = clampNumberField(src.openrouter_max_tokens, 400, 4096, DEFAULT_AI_AGENT_CONFIG.openrouter_max_tokens, true);
+        break;
+      case 'debounce_seconds':
+        next.debounce_seconds = clampNumberField(src.debounce_seconds, 0, 5, DEFAULT_AI_AGENT_CONFIG.debounce_seconds);
+        break;
+      case 'human_pause_minutes':
+        next.human_pause_minutes = clampNumberField(src.human_pause_minutes, 5, 1440, DEFAULT_AI_AGENT_CONFIG.human_pause_minutes, true);
+        break;
+      case 'max_messages_per_minute':
+        next.max_messages_per_minute = clampNumberField(src.max_messages_per_minute, 2, 60, DEFAULT_AI_AGENT_CONFIG.max_messages_per_minute, true);
+        break;
+      case 'history_window':
+        next.history_window = clampNumberField(src.history_window, 4, 40, DEFAULT_AI_AGENT_CONFIG.history_window, true);
+        break;
+      case 'max_ai_discount_percent':
+        next.max_ai_discount_percent = clampNumberField(src.max_ai_discount_percent, 0, 30, 0);
+        break;
+      case 'abandoned_cart_delay_hours':
+        next.abandoned_cart_delay_hours = clampNumberField(src.abandoned_cart_delay_hours, 0.5, 72, DEFAULT_AI_AGENT_CONFIG.abandoned_cart_delay_hours);
+        break;
+      case 'system_prompt':
+        next.system_prompt = String(src.system_prompt || '').trim().slice(0, 16000) || DEFAULT_SYSTEM_PROMPT;
+        break;
+      case 'sales_rules':
+        next.sales_rules = String(src.sales_rules ?? '').trim().slice(0, 8000);
+        break;
+      case 'abandoned_cart_message':
+        next.abandoned_cart_message = String(src.abandoned_cart_message || '').trim().slice(0, 2000) || DEFAULT_AI_AGENT_CONFIG.abandoned_cart_message;
+        break;
+      default:
+        break;
+    }
   }
   return next;
 }

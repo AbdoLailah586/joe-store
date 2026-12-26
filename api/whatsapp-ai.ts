@@ -1,9 +1,12 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { database, currentUser, applyCors, sameOrigin } from '../lib/session.js';
-import { canAccessSection } from '../lib/access.js';
+import { canAccessSection, isFullAdmin } from '../lib/access.js';
 import { fetchWithTimeout } from '../server/monitoring.js';
+import { checkRateLimit, extractClientIp } from '../server/rateLimit.js';
 import { normalizeCrmBaseUrl, resolveCrmConfig } from '../server/whatsappCrm.js';
 import {
+  assertSafePublicHostname,
+  isSafeExternalHttpsUrl,
   maskAiAgentConfigForAdmin,
   mergeAiAgentConfigUpdate,
   resolveAiAgentConfig,
@@ -35,6 +38,20 @@ import {
 } from '../server/aiAgent/media.js';
 import { calculateServerShippingFee, validateAndComputeCouponDiscount } from '../server/pricing.js';
 
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
+
+const MAX_WEBHOOK_BODY_BYTES = 4_500_000;
+const MAX_ADMIN_BODY_BYTES = 4_500_000;
+const MAX_SIM_IMAGE_BASE64_CHARS = 4_000_000;
+
+function makeHttpError(status: number, message: string) {
+  return Object.assign(new Error(message), { status });
+}
+
 function verifyHmacSignature(rawBody: string, headerValue: string, secret: string): boolean {
   if (!secret || !headerValue) return false;
   const expected = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
@@ -44,18 +61,58 @@ function verifyHmacSignature(rawBody: string, headerValue: string, secret: strin
   return timingSafeEqual(a, b);
 }
 
-async function readRawBody(req: any): Promise<{ raw: string; parsed: any }> {
-  if (typeof req.body === 'string') {
+async function readRawBody(
+  req: any,
+  maxBytes = MAX_ADMIN_BODY_BYTES,
+  opts?: { requireRawForHmac?: boolean }
+): Promise<{ raw: string; parsed: any }> {
+  const contentLength = Number(req?.headers?.['content-length'] || 0);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw makeHttpError(413, 'Payload Too Large');
+  }
+  if (Buffer.isBuffer(req?.rawBody)) {
+    if (req.rawBody.length > maxBytes) throw makeHttpError(413, 'Payload Too Large');
+    const raw = req.rawBody.toString('utf8');
     let parsed: any = {};
-    try { parsed = JSON.parse(req.body); } catch {}
+    try { parsed = raw ? JSON.parse(raw) : {}; } catch {}
+    return { raw, parsed };
+  }
+  if (typeof req?.rawBody === 'string') {
+    if (Buffer.byteLength(req.rawBody, 'utf8') > maxBytes) throw makeHttpError(413, 'Payload Too Large');
+    let parsed: any = {};
+    try { parsed = req.rawBody ? JSON.parse(req.rawBody) : {}; } catch {}
+    return { raw: req.rawBody, parsed };
+  }
+  if (typeof req?.body === 'string') {
+    if (Buffer.byteLength(req.body, 'utf8') > maxBytes) throw makeHttpError(413, 'Payload Too Large');
+    let parsed: any = {};
+    try { parsed = req.body ? JSON.parse(req.body) : {}; } catch {}
     return { raw: req.body, parsed };
   }
-  if (req.body && typeof req.body === 'object') {
-    return { raw: JSON.stringify(req.body), parsed: req.body };
+  if (Buffer.isBuffer(req?.body)) {
+    if (req.body.length > maxBytes) throw makeHttpError(413, 'Payload Too Large');
+    const raw = req.body.toString('utf8');
+    let parsed: any = {};
+    try { parsed = raw ? JSON.parse(raw) : {}; } catch {}
+    return { raw, parsed };
+  }
+  if (req?.body && typeof req.body === 'object') {
+    if (opts?.requireRawForHmac) {
+      throw makeHttpError(400, 'Raw request body is required for HMAC verification.');
+    }
+    const raw = JSON.stringify(req.body);
+    if (Buffer.byteLength(raw, 'utf8') > maxBytes) throw makeHttpError(413, 'Payload Too Large');
+    return { raw, parsed: req.body };
   }
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    totalBytes += buf.length;
+    if (totalBytes > maxBytes) {
+      throw makeHttpError(413, 'Payload Too Large');
+    }
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf8');
   let parsed: any = {};
@@ -98,12 +155,13 @@ function mapDbRowToCartProduct(row: any) {
     images: Array.isArray(row.images) ? row.images : [],
     available_colors: Array.isArray(row.colors) ? row.colors : [],
     available_storages: Array.isArray(row.storage_options) ? row.storage_options : [],
-    description_ar: pd.description_ar || '',
-    description_en: pd.description_en || '',
+    description_ar: row.description_ar || pd.description_ar || '',
+    description_en: row.description_en || pd.description_en || '',
   };
 }
 
 export default async function handler(req: any, res: any) {
+  res.setHeader('Cache-Control', 'no-store, private');
   applyCors(req, res, 'GET, POST, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
@@ -114,6 +172,14 @@ export default async function handler(req: any, res: any) {
   try {
     // 1. Public server-authoritative cart link resolver (NO client-trusted prices)
     if (action === 'resolve-cart' && req.method === 'GET') {
+      const ip = extractClientIp(req);
+      if (ip && ip !== 'unknown') {
+        const rl = await checkRateLimit(sql, { key: `resolve-cart:${ip}`, maxHits: 30, windowSeconds: 60, blockSeconds: 120 });
+        if (!rl.allowed) {
+          res.setHeader('Retry-After', String(rl.retryAfterSeconds || 60));
+          return res.status(429).json({ ok: false, error: 'طلبات كثيرة. انتظر قليلاً ثم أعد المحاولة.' });
+        }
+      }
       await ensureAiAgentSchema(sql);
       const token = String(req.query?.token || url.searchParams.get('token') || '').trim();
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(token)) {
@@ -130,13 +196,17 @@ export default async function handler(req: any, res: any) {
       if (new Date(cartLink.expires_at).getTime() <= Date.now()) {
         return res.status(410).json({ ok: false, error: 'انتهت صلاحية رابط السلة.' });
       }
+      if (cartLink.status !== 'active' && cartLink.status !== 'opened') {
+        return res.status(410).json({ ok: false, error: 'تم استخدام رابط السلة أو إلغاؤه مسبقاً.' });
+      }
 
       const rawItems: any[] = Array.isArray(cartLink.items) ? cartLink.items : [];
       const ids = Array.from(new Set(rawItems.map(i => String(i?.product_id || '')).filter(Boolean)));
       const dbProducts = ids.length
         ? await sql`
             SELECT id, name_ar, name_en, category, brand, price, old_price, stock_quantity, is_active, is_featured, is_preowned, warranty, colors, storage_options, images,
-              (CASE WHEN specs IS NULL THEN '{}'::jsonb WHEN jsonb_typeof(specs->'__product_data') = 'object' THEN jsonb_set(specs - '__catalog_import', '{__product_data}', ((specs->'__product_data') - 'recorded_images' - 'images'), true) ELSE specs - '__catalog_import' END) AS specs
+              specs->'__product_data'->>'description_ar' AS description_ar,
+              specs->'__product_data'->>'description_en' AS description_en
             FROM products
             WHERE id = ANY(${ids}) AND is_active = true
           `
@@ -160,17 +230,26 @@ export default async function handler(req: any, res: any) {
         return res.status(404).json({ ok: false, error: 'المنتجات في هذا الرابط غير متاحة حالياً.' });
       }
 
-      await sql`
-        UPDATE ai_agent_cart_links
-        SET opened_at = COALESCE(opened_at, NOW()),
-            status = CASE WHEN status = 'active' THEN 'opened' ELSE status END
-        WHERE token = ${token}
-      `.catch(() => {});
+      if (cartLink.status === 'active') {
+        await sql`
+          UPDATE ai_agent_cart_links
+          SET opened_at = COALESCE(opened_at, NOW()),
+              status = 'opened'
+          WHERE token = ${token} AND (opened_at IS NULL OR status = 'active')
+        `.catch(() => {});
+      }
 
       const settings = await loadStoreSettings(sql);
+      const cfg = resolveAiAgentConfig(settings);
+      const rawCoupon = String(cartLink.coupon_code || '').trim().toUpperCase();
+      const couponAllowed = rawCoupon && (
+        !Array.isArray(cfg.allowed_coupon_codes) ||
+        cfg.allowed_coupon_codes.length === 0 ||
+        cfg.allowed_coupon_codes.map(c => String(c || '').trim().toUpperCase()).includes(rawCoupon)
+      );
       const subtotal = items.reduce((sum, i) => sum + i.product.price * i.quantity, 0);
-      const couponCheck = cartLink.coupon_code
-        ? validateAndComputeCouponDiscount({ subtotal, couponCode: cartLink.coupon_code, settings })
+      const couponCheck = couponAllowed
+        ? validateAndComputeCouponDiscount({ subtotal, couponCode: rawCoupon, settings })
         : { discount: 0 };
       const shippingFee = cartLink.governorate
         ? calculateServerShippingFee({ subtotal: subtotal - (couponCheck.discount || 0), governorate: cartLink.governorate, settings })
@@ -190,7 +269,15 @@ export default async function handler(req: any, res: any) {
 
     // 2. Inbound webhook from WhatsApp Pro CRM (HMAC-SHA256 verified)
     if (action === 'webhook' && req.method === 'POST') {
-      const { raw, parsed } = await readRawBody(req);
+      const ip = extractClientIp(req);
+      if (ip && ip !== 'unknown') {
+        const rl = await checkRateLimit(sql, { key: `wa-ai-webhook:${ip}`, maxHits: 120, windowSeconds: 60, blockSeconds: 60 });
+        if (!rl.allowed) {
+          res.setHeader('Retry-After', String(rl.retryAfterSeconds || 60));
+          return res.status(429).json({ ok: false, error: 'Too Many Requests' });
+        }
+      }
+      const { raw, parsed } = await readRawBody(req, MAX_WEBHOOK_BODY_BYTES, { requireRawForHmac: true });
       const settings = await loadStoreSettings(sql);
       const cfg = resolveAiAgentConfig(settings);
 
@@ -254,6 +341,23 @@ export default async function handler(req: any, res: any) {
 
     if (action === 'saveConfig' && req.method === 'POST') {
       const merged = mergeAiAgentConfigUpdate(settings.ai_agent_config, body?.config || body || {});
+      try {
+        if (merged.override_crm_url) {
+          merged.override_crm_url = await assertSafePublicHostname(normalizeCrmBaseUrl(merged.override_crm_url));
+        }
+        if (merged.store_public_url) {
+          merged.store_public_url = await assertSafePublicHostname(String(merged.store_public_url));
+        }
+        if (Array.isArray(merged.llm_providers)) {
+          for (const prov of merged.llm_providers) {
+            if (prov?.provider === 'custom' && prov.enabled !== false && prov.base_url) {
+              prov.base_url = await assertSafePublicHostname(String(prov.base_url));
+            }
+          }
+        }
+      } catch (urlErr: any) {
+        return res.status(400).json({ ok: false, error: urlErr?.message || 'أحد الروابط المدخلة غير آمن أو غير صالح.' });
+      }
       if (!merged.webhook_secret) {
         merged.webhook_secret = randomBytes(24).toString('hex');
       }
@@ -288,24 +392,34 @@ export default async function handler(req: any, res: any) {
         return res.status(400).json({ ok: false, error: 'بيانات اتصال WhatsApp Pro CRM غير مضبوطة بعد.' });
       }
 
+      let safeCrmBaseUrl = '';
+      try {
+        safeCrmBaseUrl = await assertSafePublicHostname(crm.baseUrl);
+        await assertSafePublicHostname(cfg.store_public_url);
+      } catch (urlErr: any) {
+        return res.status(400).json({ ok: false, error: urlErr?.message || 'رابط خادم CRM أو المتجر غير آمن.' });
+      }
+
       const loginRes = await fetchWithTimeout(
-        `${crm.baseUrl}/api/auth/login`,
+        `${safeCrmBaseUrl}/api/auth/login`,
         {
           method: 'POST',
+          redirect: 'manual',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: crm.email, password: crm.password }),
         },
         8000
       );
-      if (!loginRes.ok) return res.status(502).json({ ok: false, error: `CRM Login HTTP ${loginRes.status}` });
-      const loginData: any = await loginRes.json();
+      if (!loginRes.ok) return res.status(502).json({ ok: false, error: `تعذر تسجيل الدخول إلى CRM (HTTP ${loginRes.status})` });
+      const loginData: any = await loginRes.json().catch(() => null);
       if (!loginData?.token) return res.status(502).json({ ok: false, error: 'لم يتم استلام JWT من CRM' });
 
       const webhookUrl = `${cfg.store_public_url}/api/whatsapp-ai?action=webhook`;
       const saveRes = await fetchWithTimeout(
-        `${crm.baseUrl}/api/settings`,
+        `${safeCrmBaseUrl}/api/settings`,
         {
           method: 'POST',
+          redirect: 'manual',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${loginData.token}`,
@@ -331,12 +445,30 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === 'testConnections' && req.method === 'POST') {
+      const enabledPool = (cfg.llm_providers || []).filter(p => p.enabled !== false);
       const [openrouter, langsmith, tavily, groq, poolResults] = await Promise.all([
         testOpenRouterConnection(cfg),
         testLangSmithConnection(cfg),
         testTavilyConnection(cfg),
         testGroqConnection(cfg),
-        Promise.all((cfg.llm_providers || []).filter(p => p.enabled !== false).map(p => testLlmProviderEntry(p, cfg.store_public_url))),
+        Promise.all(
+          enabledPool.map(async p => {
+            if (p.provider === 'custom') {
+              try {
+                if (!p.base_url || !isSafeExternalHttpsUrl(p.base_url)) {
+                  return { id: p.id, label: p.label, provider: p.provider, model: p.model, ok: false, message: 'رابط Base URL غير آمن.' };
+                }
+                await assertSafePublicHostname(p.base_url);
+              } catch {
+                return { id: p.id, label: p.label, provider: p.provider, model: p.model, ok: false, message: 'تم رفض الرابط (SSRF guard).' };
+              }
+            }
+            const resEntry = await testLlmProviderEntry(p, cfg.store_public_url);
+            return resEntry.ok
+              ? resEntry
+              : { ...resEntry, message: String(resEntry.message || '').replace(/HTTP (\d+):.*$/s, 'HTTP $1') };
+          })
+        ),
       ]);
       return res.status(200).json({ ok: true, results: { openrouter, langsmith, tavily, groq, llm_pool: poolResults } });
     }
@@ -390,34 +522,63 @@ export default async function handler(req: any, res: any) {
 
     if (action === 'sendManualReply' && req.method === 'POST') {
       const id = String(body?.id || '').trim();
-      const text = String(body?.text || '').trim();
+      const text = String(body?.text || '').trim().slice(0, 4000);
       if (!id || !text) return res.status(400).json({ ok: false, error: 'id و text مطلوبين.' });
-      const convRows = await sql`SELECT * FROM ai_agent_conversations WHERE id = ${id} LIMIT 1`;
+      const convRows = await sql`SELECT id, channel, contact_jid FROM ai_agent_conversations WHERE id = ${id} LIMIT 1`;
       if (!convRows.length) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
       const conv = convRows[0];
+      const msgId = `manual-${Date.now()}-${randomBytes(3).toString('hex')}`;
       if (conv.channel === 'whatsapp') {
-        const crm = resolveCrmConfig(settings);
+        const crm = cfg.override_crm_url && cfg.override_crm_email && cfg.override_crm_password
+          ? {
+              baseUrl: normalizeCrmBaseUrl(cfg.override_crm_url),
+              email: cfg.override_crm_email,
+              password: cfg.override_crm_password,
+              configured: true,
+            }
+          : resolveCrmConfig(settings);
         if (!crm.configured) return res.status(400).json({ ok: false, error: 'CRM غير مضبوط.' });
-        const loginRes = await fetchWithTimeout(`${crm.baseUrl}/api/auth/login`, {
+        let safeCrmBaseUrl = '';
+        try {
+          safeCrmBaseUrl = await assertSafePublicHostname(crm.baseUrl);
+        } catch {
+          return res.status(400).json({ ok: false, error: 'رابط CRM غير آمن.' });
+        }
+        const loginRes = await fetchWithTimeout(`${safeCrmBaseUrl}/api/auth/login`, {
           method: 'POST',
+          redirect: 'manual',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: crm.email, password: crm.password }),
         }, 8000);
-        const loginData: any = await loginRes.json();
-        await fetchWithTimeout(`${crm.baseUrl}/api/contacts/${encodeURIComponent(conv.contact_jid)}/send`, {
+        const loginData: any = loginRes.ok ? await loginRes.json().catch(() => null) : null;
+        if (!loginRes.ok || !loginData?.token) {
+          await sql`
+            INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, processed_by_ai, sent_status, error_message)
+            VALUES (${msgId}, ${id}, 'outbound', 'human_agent', ${text}, 'text', true, 'failed', ${`CRM login HTTP ${loginRes.status}`})
+          `.catch(() => {});
+          return res.status(502).json({ ok: false, error: `تعذر تسجيل الدخول إلى CRM (HTTP ${loginRes.status})` });
+        }
+        const sendRes = await fetchWithTimeout(`${safeCrmBaseUrl}/api/contacts/${encodeURIComponent(conv.contact_jid)}/send`, {
           method: 'POST',
+          redirect: 'manual',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginData.token}` },
           body: JSON.stringify({ text, autoReplied: false, autoPauseBot: true }),
         }, 12000);
+        if (!sendRes.ok) {
+          await sql`
+            INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, processed_by_ai, sent_status, error_message)
+            VALUES (${msgId}, ${id}, 'outbound', 'human_agent', ${text}, 'text', true, 'failed', ${`CRM send HTTP ${sendRes.status}`})
+          `.catch(() => {});
+          return res.status(502).json({ ok: false, error: `تعذر إرسال الرسالة عبر CRM (HTTP ${sendRes.status})` });
+        }
       }
-      const msgId = `manual-${Date.now()}-${randomBytes(3).toString('hex')}`;
       await sql`
         INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, processed_by_ai, sent_status)
         VALUES (${msgId}, ${id}, 'outbound', 'human_agent', ${text}, 'text', true, 'sent')
       `;
       await sql`
         UPDATE ai_agent_conversations
-        SET bot_paused = true, pause_reason = 'رد موظف من لوحة الإدارة', last_human_msg_at = NOW(), updated_at = NOW()
+        SET bot_paused = true, paused_until = NULL, pause_reason = 'رد موظف من لوحة الإدارة', last_human_msg_at = NOW(), updated_at = NOW()
         WHERE id = ${id}
       `;
       return res.status(200).json({ ok: true, id: msgId });
@@ -426,7 +587,7 @@ export default async function handler(req: any, res: any) {
     if (action === 'listRuns') {
       const limit = Math.min(100, Math.max(10, Number(req.query?.limit || url.searchParams.get('limit') || 40)));
       const rows = await sql`
-        SELECT id, conversation_id, channel, langsmith_trace_url, model_used, tools_called, guardrail_flags, input_batch, output_replies, prompt_tokens, completion_tokens, total_tokens, estimated_cost_usd, latency_ms, status, error_message, created_at
+        SELECT id, conversation_id, channel, langsmith_trace_url, model_used, tools_called, guardrail_flags, total_tokens, estimated_cost_usd, latency_ms, status, error_message, created_at
         FROM ai_agent_runs
         ORDER BY created_at DESC
         LIMIT ${limit}
@@ -515,6 +676,11 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === 'simulateChat' && req.method === 'POST') {
+      const simRl = await checkRateLimit(sql, { key: `wa-sim:${user.id}`, maxHits: 15, windowSeconds: 60, blockSeconds: 120 });
+      if (!simRl.allowed) {
+        res.setHeader('Retry-After', String(simRl.retryAfterSeconds || 60));
+        return res.status(429).json({ ok: false, error: 'محاولات اختبار متكررة. انتظر قليلاً.' });
+      }
       const sessionId = String(body?.sessionId || 'default').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60) || 'default';
       const convId = `sim:${sessionId}`;
       const reset = Boolean(body?.reset);
@@ -537,6 +703,11 @@ export default async function handler(req: any, res: any) {
           : [];
       if (!simMessages.length) {
         return res.status(400).json({ ok: false, error: 'اكتب رسالة واحدة على الأقل للتجربة.' });
+      }
+      for (const sm of simMessages.slice(0, 6)) {
+        if (sm?.imageBase64 && String(sm.imageBase64).length > MAX_SIM_IMAGE_BASE64_CHARS) {
+          return res.status(413).json({ ok: false, error: 'حجم الصورة أكبر من الحد المسموح للاختبار.' });
+        }
       }
 
       await sql`
@@ -583,6 +754,9 @@ export default async function handler(req: any, res: any) {
         batchRows.push({ id: msgId, text: String(sm.text || ''), media_type: mediaType, media_meta: meta });
       }
 
+      const allowCustomerLookup = Boolean(
+        isFullAdmin(user) || canAccessSection(user, 'orders') || canAccessSection(user, 'users')
+      );
       const result = await runAgentBatch({
         sql,
         settings,
@@ -594,13 +768,17 @@ export default async function handler(req: any, res: any) {
         customerName: String(body?.customerName || 'عميل اختبار'),
         batchMessages: batchRows,
         existingConv: convRows[0],
+        allowCustomerLookup,
       });
       return res.status(200).json({ ok: true, result });
     }
 
     return res.status(400).json({ ok: false, error: `Unknown action: ${action}` });
   } catch (err: any) {
-    console.error('[api/whatsapp-ai] error:', err);
-    return res.status(500).json({ ok: false, error: String(err?.message || 'Internal error') });
+    console.error('[api/whatsapp-ai] error:', err?.message || err);
+    if (err?.status && err.status >= 400 && err.status < 500) {
+      return res.status(err.status).json({ ok: false, error: String(err.message || 'Bad Request') });
+    }
+    return res.status(500).json({ ok: false, error: 'حدث خطأ داخلي في الخادم.' });
   }
 }

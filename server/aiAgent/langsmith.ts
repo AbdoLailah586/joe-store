@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import type { AiAgentConfig } from './config.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { isSafeExternalHttpsUrl, type AiAgentConfig } from './config.js';
+import { redactSensitiveDataForTelemetry } from './guardrails.js';
 import { fetchWithTimeout } from '../monitoring.js';
 
 export interface LangSmithTracer {
@@ -51,30 +52,65 @@ function formatDottedTime(ms: number): string {
   return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}${micros}Z`;
 }
 
-const projectIdsCache = new Map<string, { orgId: string; projectId: string; expiresAt: number }>();
+interface ProjectCacheEntry {
+  orgId: string;
+  projectId: string;
+  negative?: boolean;
+  expiresAt: number;
+}
+
+const projectIdsCache = new Map<string, ProjectCacheEntry>();
+const MAX_PROJECT_CACHE = 50;
+
+function makeProjectCacheKey(endpoint: string, project: string, apiKey: string): string {
+  const keyHash = createHash('sha256').update(apiKey).digest('hex').slice(0, 8);
+  return `${endpoint}|${project}|${keyHash}`;
+}
+
+function setProjectCache(cacheKey: string, entry: ProjectCacheEntry): void {
+  const now = Date.now();
+  if (projectIdsCache.size >= MAX_PROJECT_CACHE) {
+    for (const [k, v] of projectIdsCache.entries()) {
+      if (v.expiresAt <= now) projectIdsCache.delete(k);
+    }
+    if (projectIdsCache.size >= MAX_PROJECT_CACHE) {
+      const oldest = projectIdsCache.keys().next().value;
+      if (oldest) projectIdsCache.delete(oldest);
+    }
+  }
+  projectIdsCache.set(cacheKey, entry);
+}
 
 async function resolveLangSmithIds(endpoint: string, apiKey: string, project: string): Promise<{ orgId: string; projectId: string } | null> {
-  const cacheKey = `${endpoint}|${project}`;
+  if (!isSafeExternalHttpsUrl(endpoint)) return null;
+  const cacheKey = makeProjectCacheKey(endpoint, project, apiKey);
   const cached = projectIdsCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
+    if (cached.negative) return null;
     return { orgId: cached.orgId, projectId: cached.projectId };
   }
   try {
     const res = await fetchWithTimeout(
       `${endpoint}/api/v1/sessions?limit=25`,
-      { headers: { 'x-api-key': apiKey } },
-      4000
+      { headers: { 'x-api-key': apiKey }, redirect: 'manual' },
+      2500
     );
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(`[LangSmith] sessions lookup HTTP ${res.status}`);
+      setProjectCache(cacheKey, { orgId: '', projectId: '', negative: true, expiresAt: Date.now() + 5 * 60_000 });
+      return null;
+    }
     const sessions: any = await res.json();
     const match = (Array.isArray(sessions) ? sessions : []).find((s: any) => s?.name === project);
     if (match?.tenant_id && match?.id) {
       const val = { orgId: String(match.tenant_id), projectId: String(match.id), expiresAt: Date.now() + 30 * 60_000 };
-      projectIdsCache.set(cacheKey, val);
+      setProjectCache(cacheKey, val);
       return { orgId: val.orgId, projectId: val.projectId };
     }
-  } catch {
-    // Fallback cleanly to default URL pattern
+    setProjectCache(cacheKey, { orgId: '', projectId: '', negative: true, expiresAt: Date.now() + 5 * 60_000 });
+  } catch (err: any) {
+    console.warn('[LangSmith] sessions lookup skipped:', String(err?.message || err).slice(0, 80));
+    setProjectCache(cacheKey, { orgId: '', projectId: '', negative: true, expiresAt: Date.now() + 5 * 60_000 });
   }
   return null;
 }
@@ -89,8 +125,12 @@ export function createLangSmithTracer(
   }
 ): LangSmithTracer {
   const rootRunId = randomUUID();
-  const enabled = Boolean(cfg.langsmith_enabled && cfg.langsmith_api_key);
-  const endpoint = cfg.langsmith_endpoint || 'https://api.smith.langchain.com';
+  const endpoint = String(cfg.langsmith_endpoint || 'https://api.smith.langchain.com').trim().replace(/\/+$/, '');
+  const endpointSafe = isSafeExternalHttpsUrl(endpoint);
+  if (cfg.langsmith_enabled && cfg.langsmith_api_key && !endpointSafe) {
+    console.warn('[LangSmith] blocked unsafe langsmith_endpoint');
+  }
+  const enabled = Boolean(cfg.langsmith_enabled && cfg.langsmith_api_key && endpointSafe);
   const project = cfg.langsmith_project || 'joe-store-whatsapp-agent';
   const rootStart = Date.now();
   const rootDotted = `${formatDottedTime(rootStart)}${rootRunId}`;
@@ -103,10 +143,10 @@ export function createLangSmithTracer(
     start_time: new Date(rootStart).toISOString(),
     trace_id: rootRunId,
     dotted_order: rootDotted,
-    inputs: meta.inputs,
+    inputs: redactSensitiveDataForTelemetry(meta.inputs),
     session_name: project,
     tags: meta.tags || ['joe-store', 'whatsapp'],
-    extra: { metadata: meta.metadata || {} },
+    extra: { metadata: redactSensitiveDataForTelemetry(meta.metadata || {}) },
   };
   runs.set(rootRunId, rootRun);
 
@@ -117,9 +157,9 @@ export function createLangSmithTracer(
     isAws = false;
   }
   const uiBase = isAws ? 'https://aws.smith.langchain.com' : 'https://smith.langchain.com';
-  const cachedIds = projectIdsCache.get(`${endpoint}|${project}`);
+  const cachedIds = enabled ? projectIdsCache.get(makeProjectCacheKey(endpoint, project, cfg.langsmith_api_key)) : undefined;
   let traceUrl: string | null = enabled
-    ? (cachedIds && cachedIds.expiresAt > Date.now()
+    ? (cachedIds && !cachedIds.negative && cachedIds.expiresAt > Date.now()
       ? `${uiBase}/o/${cachedIds.orgId}/projects/p/${cachedIds.projectId}/r/${rootRunId}`
       : `${uiBase}/o/default/projects/p/${encodeURIComponent(project)}/r/${rootRunId}`)
     : null;
@@ -141,8 +181,8 @@ export function createLangSmithTracer(
         parent_run_id: rootRunId,
         trace_id: rootRunId,
         dotted_order: `${rootDotted}.${formatDottedTime(now)}${id}`,
-        inputs,
-        extra: extra || {},
+        inputs: redactSensitiveDataForTelemetry(inputs),
+        extra: extra ? redactSensitiveDataForTelemetry(extra) : {},
         session_name: project,
       });
       return id;
@@ -151,16 +191,16 @@ export function createLangSmithTracer(
       const r = runs.get(runId);
       if (!r) return;
       r.end_time = new Date().toISOString();
-      if (outputs) r.outputs = outputs;
-      if (error) r.error = error;
-      if (extra) r.extra = { ...(r.extra || {}), ...extra };
+      if (outputs) r.outputs = redactSensitiveDataForTelemetry(outputs);
+      if (error) r.error = String(redactSensitiveDataForTelemetry(error));
+      if (extra) r.extra = { ...(r.extra || {}), ...redactSensitiveDataForTelemetry(extra) };
     },
     async finish({ outputs, error, extra }) {
       rootRun.end_time = new Date().toISOString();
-      if (outputs) rootRun.outputs = outputs;
-      if (error) rootRun.error = error;
+      if (outputs) rootRun.outputs = redactSensitiveDataForTelemetry(outputs);
+      if (error) rootRun.error = String(redactSensitiveDataForTelemetry(error));
       if (extra) {
-        rootRun.extra = { ...(rootRun.extra || {}), ...extra };
+        rootRun.extra = { ...(rootRun.extra || {}), ...redactSensitiveDataForTelemetry(extra) };
       }
 
       if (!enabled) return;
@@ -207,7 +247,7 @@ export function createLangSmithTracer(
       });
 
       try {
-        await fetchWithTimeout(
+        const res = await fetchWithTimeout(
           `${endpoint}/runs/batch`,
           {
             method: 'POST',
@@ -215,12 +255,16 @@ export function createLangSmithTracer(
               'Content-Type': 'application/json',
               'x-api-key': cfg.langsmith_api_key,
             },
+            redirect: 'manual',
             body: JSON.stringify({ post: postBatch }),
           },
-          6000
+          2500
         );
+        if (!res.ok) {
+          console.warn(`[LangSmith] batch flush HTTP ${res.status}`);
+        }
       } catch (err: any) {
-        console.warn('[LangSmith] batch flush skipped:', err?.message || err);
+        console.warn('[LangSmith] batch flush skipped:', String(err?.message || err).slice(0, 80));
       }
     },
   };
@@ -231,17 +275,22 @@ export async function testLangSmithConnection(cfg: AiAgentConfig): Promise<{ ok:
   if (!cfg.langsmith_api_key) {
     return { ok: false, message: 'مفتاح LangSmith API غير مضاف بعد.' };
   }
+  const endpoint = String(cfg.langsmith_endpoint || 'https://api.smith.langchain.com').trim().replace(/\/+$/, '');
+  if (!isSafeExternalHttpsUrl(endpoint)) {
+    return { ok: false, message: 'رابط LangSmith غير آمن أو غير صالح.' };
+  }
   try {
     const res = await fetchWithTimeout(
-      `${cfg.langsmith_endpoint || 'https://api.smith.langchain.com'}/api/v1/sessions?limit=1`,
+      `${endpoint}/api/v1/sessions?limit=1`,
       {
         headers: { 'x-api-key': cfg.langsmith_api_key },
+        redirect: 'manual',
       },
       7000
     );
     if (!res.ok) return { ok: false, message: `LangSmith HTTP ${res.status}` };
     return { ok: true, message: 'تم الاتصال بـ LangSmith بنجاح ✅' };
   } catch (err: any) {
-    return { ok: false, message: String(err?.message || 'تعذر الاتصال بـ LangSmith') };
+    return { ok: false, message: String(err?.message || 'تعذر الاتصال بـ LangSmith').slice(0, 90) };
   }
 }

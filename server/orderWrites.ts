@@ -1,42 +1,49 @@
 import { formatDeliveryAddress, encodeDeliveryNotes } from '../src/utils/deliveryAddress.js';
 
-const pendingCheckoutsReadySet = new WeakSet<object>();
+let pendingCheckoutsReadyPromise: Promise<void> | null = null;
 
 export async function ensurePendingCheckoutsTable(sql: any) {
-  if (!sql || typeof sql.query !== 'function' || pendingCheckoutsReadySet.has(sql)) return;
-  await sql.query(`
-    CREATE TABLE IF NOT EXISTS pending_checkouts (
-      id VARCHAR(120) PRIMARY KEY,
-      order_id VARCHAR(120) NOT NULL UNIQUE,
-      order_number VARCHAR(120) NOT NULL UNIQUE,
-      idempotency_key VARCHAR(160),
-      customer_id VARCHAR(120),
-      customer_phone VARCHAR(40) NOT NULL,
-      customer_email VARCHAR(255),
-      payment_method VARCHAR(40) NOT NULL,
-      payment_scope VARCHAR(20) NOT NULL DEFAULT 'full',
-      deposit_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
-      total NUMERIC(12,2) NOT NULL DEFAULT 0,
-      order_payload JSONB NOT NULL,
-      status VARCHAR(30) NOT NULL DEFAULT 'pending',
-      gateway_txn_id VARCHAR(120),
-      notifications_sent BOOLEAN NOT NULL DEFAULT false,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      completed_at TIMESTAMPTZ,
-      expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '2 hours')
-    );
-  `).catch(() => {});
-  await sql.query(`
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_checkouts_idempotency
-    ON pending_checkouts(idempotency_key)
-    WHERE idempotency_key IS NOT NULL;
-  `).catch(() => {});
-  await sql.query(`
-    CREATE INDEX IF NOT EXISTS idx_pending_checkouts_number_upper
-    ON pending_checkouts(upper(order_number));
-  `).catch(() => {});
-  pendingCheckoutsReadySet.add(sql);
+  if (!sql || typeof sql.query !== 'function') return;
+  if (!pendingCheckoutsReadyPromise) {
+    pendingCheckoutsReadyPromise = (async () => {
+      await sql.query(`
+        CREATE TABLE IF NOT EXISTS pending_checkouts (
+          id VARCHAR(120) PRIMARY KEY,
+          order_id VARCHAR(120) NOT NULL UNIQUE,
+          order_number VARCHAR(120) NOT NULL UNIQUE,
+          idempotency_key VARCHAR(160),
+          customer_id VARCHAR(120),
+          customer_phone VARCHAR(40) NOT NULL,
+          customer_email VARCHAR(255),
+          payment_method VARCHAR(40) NOT NULL,
+          payment_scope VARCHAR(20) NOT NULL DEFAULT 'full',
+          deposit_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+          total NUMERIC(12,2) NOT NULL DEFAULT 0,
+          order_payload JSONB NOT NULL,
+          status VARCHAR(30) NOT NULL DEFAULT 'pending',
+          gateway_txn_id VARCHAR(120),
+          notifications_sent BOOLEAN NOT NULL DEFAULT false,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          completed_at TIMESTAMPTZ,
+          expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '2 hours')
+        );
+      `);
+      await sql.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_checkouts_idempotency
+        ON pending_checkouts(idempotency_key)
+        WHERE idempotency_key IS NOT NULL;
+      `);
+      await sql.query(`
+        CREATE INDEX IF NOT EXISTS idx_pending_checkouts_number_upper
+        ON pending_checkouts(upper(order_number));
+      `);
+    })().catch(err => {
+      pendingCheckoutsReadyPromise = null;
+      throw err;
+    });
+  }
+  return pendingCheckoutsReadyPromise;
 }
 
 export async function saveOrder(sql: any, order: any) {
@@ -81,7 +88,16 @@ export async function saveOrder(sql: any, order: any) {
       invoiceNumber
     ]
   );
-  return rows.length === 1;
+  const inserted = rows.length === 1;
+  if (inserted && typeof order.cart_link_token === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(order.cart_link_token.trim())) {
+    await sql.query(
+      `UPDATE ai_agent_cart_links
+       SET status = 'converted', converted_order_id = $2
+       WHERE token = $1 AND status <> 'converted'`,
+      [order.cart_link_token.trim(), String(order.id || order.order_number || '')]
+    ).catch(() => {});
+  }
+  return inserted;
 }
 
 /**
@@ -145,6 +161,14 @@ export async function savePaidOrderFromCheckout(
   );
 
   if (Array.isArray(rows) && rows.length === 1) {
+    if (typeof order.cart_link_token === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(order.cart_link_token.trim())) {
+      await sql.query(
+        `UPDATE ai_agent_cart_links
+         SET status = 'converted', converted_order_id = $2
+         WHERE token = $1 AND status <> 'converted'`,
+        [order.cart_link_token.trim(), String(rows[0].id || order.id || order.order_number || '')]
+      ).catch(() => {});
+    }
     return { status: 'inserted', orderRow: rows[0] };
   }
 

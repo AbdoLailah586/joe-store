@@ -7,6 +7,7 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { canAccessSection, isFullAdmin, normalizePermissions, publicUser, OWNER_EMAIL } from '../lib/access.js';
+import { escapeHtml, extractTrustedClientIp } from '../lib/security.js';
 import { normalizePhone, buildPhoneCustomerEmail, decodeDeliveryNotes } from '../src/utils/deliveryAddress.js';
 import {
   resolvePointsSettings,
@@ -88,7 +89,26 @@ import {
 
 const fail = (status: number, message: string, code?: string) => Object.assign(new Error(message), {status, code});
 const forbidden = () => fail(403,'هذا الإجراء غير متاح ضمن صلاحيات حسابك.');
-const couponTableReadySet = new WeakSet<object>();
+let couponTableReadyPromise: Promise<void> | null = null;
+async function ensureCouponRedemptionsTable(sql: any): Promise<void> {
+  if (!sql?.query) return;
+  if (!couponTableReadyPromise) {
+    couponTableReadyPromise = sql.query(
+      `CREATE TABLE IF NOT EXISTS coupon_redemptions (
+         coupon_code TEXT NOT NULL,
+         redeemer_key TEXT NOT NULL,
+         order_id TEXT,
+         order_number TEXT,
+         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+         PRIMARY KEY (coupon_code, redeemer_key)
+       )`
+    ).then(() => undefined).catch((err: any) => {
+      couponTableReadyPromise = null;
+      throw err;
+    });
+  }
+  return couponTableReadyPromise;
+}
 const makePresetSvgAvatar = (bg1: string, bg2: string, accent: string, label: string) =>
   `data:image/svg+xml;utf8,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="120" height="120" rx="60" fill="url(#g)"/><circle cx="60" cy="45" r="20" fill="${accent}" opacity="0.92"/><path d="M26 106c5-20 19-30 34-30s29 10 34 30" fill="${accent}" opacity="0.92"/><text x="60" y="51" font-family="sans-serif" font-size="14" font-weight="bold" fill="${bg1}" text-anchor="middle">${label}</text></svg>`
@@ -159,6 +179,17 @@ function safeSettings(settings: any) {
   delete copy.whatsapp_automation_url;
   delete copy.whatsapp_automation_email;
   delete copy.whatsapp_automation_pass;
+  delete copy.ai_agent_config;
+  delete copy.admin_alert_whatsapp_number;
+  delete copy.whatsapp_auto_triggers;
+  delete copy.whatsapp_templates;
+  if (Array.isArray(copy.coupons)) {
+    copy.coupons = copy.coupons.map((cp: any) => {
+      if (!cp || typeof cp !== 'object') return cp;
+      const { used_by: _usedBy, ...publicCoupon } = cp;
+      return publicCoupon;
+    });
+  }
   if (copy.print_settings && typeof copy.print_settings === 'object') {
     const ps = { ...copy.print_settings };
     const hasToken = Boolean(ps.print_station_token);
@@ -167,14 +198,13 @@ function safeSettings(settings: any) {
     copy.has_print_station_token = hasToken;
   }
   if (copy.sahl_sync_settings && typeof copy.sahl_sync_settings === 'object') {
-    const ss = { ...copy.sahl_sync_settings };
+    const ss = copy.sahl_sync_settings;
     const hasSahlToken = Boolean(ss.agent_token);
-    delete ss.agent_token;
     const rev = ss.reverse_sync && typeof ss.reverse_sync === 'object' ? ss.reverse_sync : {};
     copy.out_of_stock_mode = rev.out_of_stock_mode === 'whatsapp_inquiry' || rev.hide_when_zero === false
       ? 'whatsapp_inquiry'
       : 'hide';
-    copy.sahl_sync_settings = ss;
+    copy.sahl_sync_settings = { out_of_stock_mode: copy.out_of_stock_mode };
     copy.has_sahl_agent_token = hasSahlToken;
   }
   if (hasGatewaySettingsMetadata(settings)) {
@@ -323,8 +353,8 @@ function collectRowExportImageSet(row: any): Set<string> {
 function requestVisitorMeta(req: any): Record<string, string> {
   try {
     const h = req?.headers || {};
-    const rawForwarded = h['x-forwarded-for'] || h['x-real-ip'] || '';
-    const ip = String(Array.isArray(rawForwarded) ? rawForwarded[0] : rawForwarded).split(',')[0].trim().slice(0, 64);
+    const trustedIp = extractTrustedClientIp(req);
+    const ip = trustedIp && trustedIp !== 'unknown' ? trustedIp.slice(0, 64) : '';
     const country = String(h['x-vercel-ip-country'] || '').trim().slice(0, 16);
     const region = String(h['x-vercel-ip-country-region'] || '').trim().slice(0, 80);
     const city = String(h['x-vercel-ip-city'] || '').trim().slice(0, 120);
@@ -563,11 +593,13 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       `.catch(() => {});
       const origin = resolveRequestOrigin(req);
       const resetLink = `${origin}/?resetToken=${encodeURIComponent(token)}&email=${encodeURIComponent(emailRaw)}`;
+      const safeResetName = escapeHtml(String(targetUser.name || 'عميلنا').slice(0, 120));
+      const safeResetLink = escapeHtml(resetLink);
       const html = `
         <div dir="rtl" style="font-family:Segoe UI,Tahoma,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px">
           <h2 style="color:#b45309;margin:0 0 12px">إعادة تعيين كلمة المرور - JOE Store</h2>
-          <p style="color:#334155;font-size:14px">مرحباً ${targetUser.name || 'عميلنا'}، تلقينا طلباً لإعادة تعيين كلمة المرور لحسابك.</p>
-          <p style="margin:20px 0"><a href="${resetLink}" style="display:inline-block;background:#f59e0b;color:#000;font-weight:bold;padding:12px 24px;border-radius:10px;text-decoration:none">إعادة تعيين كلمة المرور الآن</a></p>
+          <p style="color:#334155;font-size:14px">مرحباً ${safeResetName}، تلقينا طلباً لإعادة تعيين كلمة المرور لحسابك.</p>
+          <p style="margin:20px 0"><a href="${safeResetLink}" style="display:inline-block;background:#f59e0b;color:#000;font-weight:bold;padding:12px 24px;border-radius:10px;text-decoration:none">إعادة تعيين كلمة المرور الآن</a></p>
           <p style="color:#64748b;font-size:12px">صلاحية هذا الرابط <strong>30 دقيقة فقط</strong> ويُستخدم لمرة واحدة. إذا لم تطلب هذا التغيير فتجاهل هذه الرسالة.</p>
         </div>
       `;
@@ -669,24 +701,32 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     return {success:true,user:publicUser(rows[0])};
   }
   if(method==='getPendingPrintOrders' || method==='markOrderPrinted') {
-    const rawSettings = await loadPrintAuthSettings(store, Boolean(deps));
+    const ip = extractClientIp(req);
     const headerToken = String(req?.headers?.['x-print-token'] || '').trim();
+    const adminOk = hasAny(user, ['orders', 'fulfillment', 'settings']);
+    if (!adminOk && headerToken && ip && ip !== 'unknown') {
+      const failGate = await checkRateLimit(sql, { key: `agent-auth-fail:print:${ip}`, maxHits: 10, windowSeconds: 900, blockSeconds: 900, increment: false });
+      if (!failGate.allowed) throw fail(429, 'طلبات مصادقة غير صالحة متكررة. حاول لاحقاً.');
+    }
+    const rawSettings = await loadPrintAuthSettings(store, Boolean(deps));
     const expectedToken = String(rawSettings?.print_settings?.print_station_token || '').trim();
     const tokenOk = safeTokenMatches(headerToken, expectedToken);
-    const adminOk = hasAny(user, ['orders', 'fulfillment', 'settings']);
     if (!tokenOk && !adminOk) {
       if (headerToken) {
+        if (ip && ip !== 'unknown') {
+          await checkRateLimit(sql, { key: `agent-auth-fail:print:${ip}`, maxHits: 10, windowSeconds: 900, blockSeconds: 900, increment: true }).catch(() => {});
+        }
         await recordOperationalAlert(sql, {
           severity: 'critical',
           source: 'security.agentAuthFailed',
           message: `محاولة وصول غير مصرح بها بتوكن طباعة غير صالح إلى ${method}.`,
           metadata: {
             method,
-            ip: extractClientIp(req),
+            ip,
             userAgent: String(req?.headers?.['user-agent'] || '').slice(0, 200)
           },
           settings: rawSettings,
-          dedupeKey: `agent-auth:print:${extractClientIp(req)}`,
+          dedupeKey: `agent-auth:print:${ip}`,
           dedupeWindowSeconds: 900,
           notifyAdmin: true
         }).catch(() => {});
@@ -695,6 +735,14 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     }
     if (method === 'getPendingPrintOrders') {
       const cleanedSettings = safeSettings(rawSettings);
+      const printSafeSettings = {
+        print_settings: cleanedSettings?.print_settings || {},
+        ...(cleanedSettings?.store_name ? { store_name: cleanedSettings.store_name } : {}),
+        ...(cleanedSettings?.store_phone ? { store_phone: cleanedSettings.store_phone } : {}),
+        ...(cleanedSettings?.store_whatsapp ? { store_whatsapp: cleanedSettings.store_whatsapp } : {}),
+        ...(cleanedSettings?.store_address_ar ? { store_address_ar: cleanedSettings.store_address_ar } : {}),
+        ...(cleanedSettings?.vat_rate !== undefined ? { vat_rate: cleanedSettings.vat_rate } : {})
+      };
       const pushConfig = !deps ? getPrintPushClientConfig() : null;
       if (typeof store.getPendingPrintOrders !== 'function') {
         return {
@@ -711,7 +759,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       return {
         orders,
         settings: orders.length > 0
-          ? cleanedSettings
+          ? printSafeSettings
           : { print_settings: cleanedSettings?.print_settings || {} },
         ...(pushConfig ? { push: pushConfig } : {})
       };
@@ -722,24 +770,32 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
   }
   const SAHL_AGENT_METHODS = new Set(['sahlAgentPoll', 'sahlAgentAck', 'sahlAgentPushEvents', 'sahlAgentReconcile', 'sahlAgentCommandAck']);
   if (SAHL_AGENT_METHODS.has(method)) {
+    const ip = extractClientIp(req);
+    const headerToken = String(req?.headers?.['x-sahl-agent-token'] || '').trim();
+    const adminOk = hasAny(user, ['sahl', 'settings']);
+    if (!adminOk && headerToken && ip && ip !== 'unknown') {
+      const failGate = await checkRateLimit(sql, { key: `agent-auth-fail:sahl:${ip}`, maxHits: 10, windowSeconds: 900, blockSeconds: 900, increment: false });
+      if (!failGate.allowed) throw fail(429, 'طلبات مصادقة غير صالحة متكررة. حاول لاحقاً.');
+    }
     const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
     const cfg = resolveSahlSyncSettings(rawSettings);
-    const headerToken = String(req?.headers?.['x-sahl-agent-token'] || '').trim();
     const tokenOk = safeTokenMatches(headerToken, cfg.agent_token) || safeTokenMatches(headerToken, String(process.env.SAHL_AGENT_TOKEN || ''));
-    const adminOk = hasAny(user, ['sahl', 'settings']);
     if (!tokenOk && !adminOk) {
       if (headerToken) {
+        if (ip && ip !== 'unknown') {
+          await checkRateLimit(sql, { key: `agent-auth-fail:sahl:${ip}`, maxHits: 10, windowSeconds: 900, blockSeconds: 900, increment: true }).catch(() => {});
+        }
         await recordOperationalAlert(sql, {
           severity: 'critical',
           source: 'security.agentAuthFailed',
           message: `محاولة وصول غير مصرح بها بتوكن Sahl Agent غير صالح إلى ${method}.`,
           metadata: {
             method,
-            ip: extractClientIp(req),
+            ip,
             userAgent: String(req?.headers?.['user-agent'] || '').slice(0, 200)
           },
           settings: rawSettings,
-          dedupeKey: `agent-auth:sahl:${extractClientIp(req)}`,
+          dedupeKey: `agent-auth:sahl:${ip}`,
           dedupeWindowSeconds: 900,
           notifyAdmin: true
         }).catch(() => {});
@@ -751,20 +807,40 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     if (method === 'sahlAgentPoll') {
       const heartbeat = args[0] && typeof args[0] === 'object' ? args[0] : {};
       const limit = Math.max(1, Math.min(20, Number(args[1]) || 3));
-      const agentId = String(heartbeat.agent_id || 'sahl-laptop-1').trim().slice(0, 80);
+      const agentId = String(heartbeat.agent_id || 'sahl-laptop-1').trim().replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 80) || 'sahl-laptop-1';
       const branchId = resolveBranchForAgent(cfg, { ...heartbeat, agent_id: agentId });
       const nowIso = new Date().toISOString();
+      const hbEntry = { ...heartbeat, agent_id: agentId, branch_id: branchId, last_seen_at: nowIso };
       const prevMap = cfg.agent_heartbeats && typeof cfg.agent_heartbeats === 'object' ? cfg.agent_heartbeats : {};
-      const nextHeartbeats = {
-        ...prevMap,
-        [agentId]: { ...heartbeat, agent_id: agentId, branch_id: branchId, last_seen_at: nowIso },
-      };
       const nextCfg = {
         ...cfg,
-        agent_heartbeat: { ...heartbeat, agent_id: agentId, branch_id: branchId, last_seen_at: nowIso },
-        agent_heartbeats: nextHeartbeats,
+        agent_heartbeat: hbEntry,
+        agent_heartbeats: { ...prevMap, [agentId]: hbEntry },
       };
-      if (store.updateStoreSettings) {
+      if (!deps && typeof sql?.query === 'function') {
+        await sql.query(
+          `UPDATE store_settings
+           SET settings = jsonb_set(
+                 jsonb_set(
+                   jsonb_set(
+                     COALESCE(settings, '{}'::jsonb),
+                     '{sahl_sync_settings}',
+                     COALESCE(settings->'sahl_sync_settings', '{}'::jsonb),
+                     true
+                   ),
+                   '{sahl_sync_settings,agent_heartbeat}',
+                   $1::jsonb,
+                   true
+                 ),
+                 ARRAY['sahl_sync_settings','agent_heartbeats',$2],
+                 $1::jsonb,
+                 true
+               ),
+               updated_at = NOW()
+           WHERE id = 'main'`,
+          [JSON.stringify(hbEntry), agentId]
+        ).catch(() => {});
+      } else if (store.updateStoreSettings) {
         await store.updateStoreSettings({ ...(rawSettings || {}), sahl_sync_settings: nextCfg }).catch(() => {});
       }
       const pendingCmds = await sql.query(
@@ -1141,50 +1217,46 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const cfg = resolveSahlSyncSettings(rawSettings);
     const hideZero = cfg.reverse_sync?.out_of_stock_mode !== 'whatsapp_inquiry' && Boolean(cfg.reverse_sync?.hide_when_zero);
 
+    const validEntries = entries.slice(0, 200)
+      .map((entry: any) => ({
+        pid: String(entry?.productId || '').trim(),
+        countedQty: Math.floor(Number(entry?.countedQty)),
+        barcode: String(entry?.barcode || '').trim(),
+      }))
+      .filter(e => e.pid && Number.isFinite(e.countedQty) && e.countedQty >= 0);
+    if (!validEntries.length) throw fail(400, 'لم يتم تحديث أي صنف صالح.');
+
+    const uniquePids = Array.from(new Set(validEntries.map(e => e.pid)));
+    const [pRowsAll, branchRowsAll] = await Promise.all([
+      sql.query(`SELECT id, name_ar, name_en, price, specs FROM products WHERE id = ANY($1)`, [uniquePids]),
+      sql.query(`SELECT product_id, item_key FROM sahl_branch_items WHERE branch_id = $1 AND product_id = ANY($2)`, [branchId, uniquePids]).catch(() => [])
+    ]);
+    const productById = new Map<string, any>((Array.isArray(pRowsAll) ? pRowsAll : []).map((r: any) => [String(r.id), r]));
+    const itemKeyByProductId = new Map<string, string>((Array.isArray(branchRowsAll) ? branchRowsAll : []).map((r: any) => [String(r.product_id), String(r.item_key)]));
+
     const queueItems: any[] = [];
+    const branchUpserts: any[] = [];
+    const productUpdates: Array<{ id: string; stock_quantity: number }> = [];
     let updatedCount = 0;
-    for (const entry of entries.slice(0, 200)) {
-      const pid = String(entry?.productId || '').trim();
-      const countedQty = Math.floor(Number(entry?.countedQty));
-      if (!pid || !Number.isFinite(countedQty) || countedQty < 0) continue;
-      const pRows = await sql.query(`SELECT id, name_ar, name_en, price, specs FROM products WHERE id = $1 LIMIT 1`, [pid]);
-      if (!pRows?.length) continue;
-      const p = pRows[0];
+    for (const entry of validEntries) {
+      const p = productById.get(entry.pid);
+      if (!p) continue;
       const specs = p.specs && typeof p.specs === 'object' ? p.specs : {};
       const pData = specs.__product_data && typeof specs.__product_data === 'object' ? specs.__product_data : {};
-      const barcode = String(entry?.barcode || specs['الباركود الدولي'] || pData.sku || p.id).trim();
+      const barcode = String(entry.barcode || specs['الباركود الدولي'] || pData.sku || p.id).trim();
       const code = String(pData.source_item_code || pData.sku || '').trim();
-
-      const existingBranchRow = await sql.query(
-        `SELECT item_key FROM sahl_branch_items WHERE branch_id = $1 AND product_id = $2 LIMIT 1`,
-        [branchId, pid]
-      ).catch(() => []);
-      const targetItemKey = existingBranchRow?.[0]?.item_key ? String(existingBranchRow[0].item_key) : barcode;
-      await sql.query(
-        `INSERT INTO sahl_branch_items (
-           branch_id, item_key, manufacturer_barcode, internal_code, item_name,
-           product_id, stock_qty, retail_price, updated_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
-         ON CONFLICT (branch_id, item_key) DO UPDATE SET
-           stock_qty = EXCLUDED.stock_qty,
-           product_id = COALESCE(EXCLUDED.product_id, sahl_branch_items.product_id),
-           updated_at = NOW()`,
-        [branchId, targetItemKey, barcode, code, String(p.name_ar || p.name_en || p.id), pid, countedQty, Number(p.price || 0)]
-      ).catch(() => {});
-      if (cfg.stock_merge_mode === 'sum_enabled') {
-        const merged = await recomputeProductStockFromBranches(sql, pid, cfg).catch(() => ({ applied: false }));
-        if (!merged?.applied) {
-          if (hideZero) {
-            await sql.query(`UPDATE products SET stock_quantity = $2, is_active = ($2 > 0), updated_at = NOW() WHERE id = $1`, [pid, countedQty]);
-          } else {
-            await sql.query(`UPDATE products SET stock_quantity = $2, updated_at = NOW() WHERE id = $1`, [pid, countedQty]);
-          }
-        }
-      } else if (hideZero) {
-        await sql.query(`UPDATE products SET stock_quantity = $2, is_active = ($2 > 0), updated_at = NOW() WHERE id = $1`, [pid, countedQty]);
-      } else {
-        await sql.query(`UPDATE products SET stock_quantity = $2, updated_at = NOW() WHERE id = $1`, [pid, countedQty]);
-      }
+      const targetItemKey = itemKeyByProductId.get(entry.pid) || barcode;
+      branchUpserts.push({
+        branch_id: branchId,
+        item_key: targetItemKey,
+        manufacturer_barcode: barcode,
+        internal_code: code,
+        item_name: String(p.name_ar || p.name_en || p.id),
+        product_id: entry.pid,
+        stock_qty: entry.countedQty,
+        retail_price: Number(p.price || 0),
+      });
+      productUpdates.push({ id: entry.pid, stock_quantity: entry.countedQty });
       updatedCount++;
       queueItems.push({
         barcode,
@@ -1192,11 +1264,67 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         code,
         productId: p.id,
         name: String(p.name_ar || p.name_en || p.id),
-        quantity: countedQty,
+        quantity: entry.countedQty,
         unitPrice: Number(p.price || 0),
       });
     }
     if (!queueItems.length) throw fail(400, 'لم يتم تحديث أي صنف صالح.');
+
+    if (branchUpserts.length > 0) {
+      await sql.query(
+        `INSERT INTO sahl_branch_items (
+           branch_id, item_key, manufacturer_barcode, internal_code, item_name,
+           product_id, stock_qty, retail_price, updated_at
+         )
+         SELECT
+           u.branch_id, u.item_key, u.manufacturer_barcode, u.internal_code, u.item_name,
+           u.product_id, u.stock_qty, u.retail_price, NOW()
+         FROM jsonb_to_recordset($1::jsonb) AS u(
+           branch_id text, item_key text, manufacturer_barcode text, internal_code text,
+           item_name text, product_id text, stock_qty integer, retail_price numeric
+         )
+         ON CONFLICT (branch_id, item_key) DO UPDATE SET
+           stock_qty = EXCLUDED.stock_qty,
+           product_id = COALESCE(EXCLUDED.product_id, sahl_branch_items.product_id),
+           updated_at = NOW()`,
+        [JSON.stringify(branchUpserts)]
+      ).catch(() => {});
+    }
+
+    let fallbackUpdates = productUpdates;
+    if (cfg.stock_merge_mode === 'sum_enabled') {
+      const notApplied: Array<{ id: string; stock_quantity: number }> = [];
+      for (let i = 0; i < productUpdates.length; i += 10) {
+        const slice = productUpdates.slice(i, i + 10);
+        const results = await Promise.all(
+          slice.map(async u => {
+            const merged = await recomputeProductStockFromBranches(sql, u.id, cfg).catch(() => ({ applied: false }));
+            return merged?.applied ? null : u;
+          })
+        );
+        for (const miss of results) if (miss) notApplied.push(miss);
+      }
+      fallbackUpdates = notApplied;
+    }
+    if (fallbackUpdates.length > 0) {
+      if (hideZero) {
+        await sql.query(
+          `UPDATE products p
+           SET stock_quantity = u.stock_quantity, is_active = (u.stock_quantity > 0), updated_at = NOW()
+           FROM jsonb_to_recordset($1::jsonb) AS u(id text, stock_quantity integer)
+           WHERE p.id = u.id`,
+          [JSON.stringify(fallbackUpdates)]
+        );
+      } else {
+        await sql.query(
+          `UPDATE products p
+           SET stock_quantity = u.stock_quantity, updated_at = NOW()
+           FROM jsonb_to_recordset($1::jsonb) AS u(id text, stock_quantity integer)
+           WHERE p.id = u.id`,
+          [JSON.stringify(fallbackUpdates)]
+        );
+      }
+    }
 
     const batchTag = String(Date.now()).slice(-6);
     let createJob = null;
@@ -1357,12 +1485,18 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       return {success:true,secret,otpauthUrl:totpAuthUrl(secret,user.email)};
     }
     if(method==='confirmTotp') {
-      if(!verifyTotpCode(row.totp_pending_secret,args[1])) throw fail(400,'كود التفعيل غير صحيح.');
+      const rl = await checkRateLimit(sql, { key: `totp-verify:${user.id}`, maxHits: 8, windowSeconds: 900, blockSeconds: 900 });
+      if (!rl.allowed) throw fail(429, 'محاولات كود مصادقة كثيرة. انتظر قليلاً ثم أعد المحاولة.');
+      if(!verifyTotpCode(row?.totp_pending_secret,args[1])) throw fail(400,'كود التفعيل غير صحيح.');
+      await clearRateLimit(sql, `totp-verify:${user.id}`).catch(() => {});
       await sql`UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=true WHERE id=${user.id}`;
       await sql`DELETE FROM app_sessions WHERE user_id=${user.id}`;
       await issueSession(req,res,user.id,sql);
     } else {
-      if(!verifyTotpCode(row.totp_secret,args[1])) throw fail(400,'أدخل كود تطبيق المصادقة الحالي لتعطيل الحماية.');
+      const rl = await checkRateLimit(sql, { key: `totp-disable:${user.id}`, maxHits: 8, windowSeconds: 900, blockSeconds: 900 });
+      if (!rl.allowed) throw fail(429, 'محاولات كود مصادقة كثيرة. انتظر قليلاً ثم أعد المحاولة.');
+      if(!verifyTotpCode(row?.totp_secret,args[1])) throw fail(400,'أدخل كود تطبيق المصادقة الحالي لتعطيل الحماية.');
+      await clearRateLimit(sql, `totp-disable:${user.id}`).catch(() => {});
       await sql`UPDATE users SET totp_secret=NULL,totp_pending_secret=NULL,totp_enabled=false WHERE id=${user.id}`;
     }
     return {success:true};
@@ -1402,7 +1536,17 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
   if(method==='getOrders') {
     if(hasAny(user,orderSections)) return store.getOrders();
     if(!user) return [];
-    const rows=await sql`SELECT * FROM orders WHERE lower(customer_email)=${user.email.toLowerCase()} ORDER BY created_at DESC LIMIT 100`;
+    const rows=await sql`
+      SELECT id, order_number, customer_id, customer_name, customer_phone, customer_email,
+             governorate, address, notes, items, subtotal, shipping_fee, discount, coupon_code,
+             idempotency_key, invoice_number, print_status, printed_at, total, payment_method,
+             payment_status, payment_reference, status, courier_name, packed_at, packed_by,
+             cancellation_reason, cancelled_by, cancelled_at, created_at, updated_at
+      FROM orders
+      WHERE lower(customer_email)=${user.email.toLowerCase()}
+      ORDER BY created_at DESC
+      LIMIT 100
+    `;
     return rows.map(mapRowToOrder);
   }
   if(method==='getOrdersPaginated') {
@@ -1484,105 +1628,134 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       }
       incoming.store_email = cleanEmail;
     }
+    let current: any = {};
     try {
-      const current = store.getStoreSettings ? (await store.getStoreSettings()) || {} : {};
-      for (const secretKey of [
-        'whatsapp_automation_url',
-        'whatsapp_automation_email',
-        'whatsapp_automation_pass',
-        'payment_gateway_api_key',
-        'payment_gateway_secret_key',
-        'payment_gateway_hmac_secret',
-        'payment_gateway_provider',
-        'payment_gateway_mode',
-        'payment_gateway_merchant_id',
-        'payment_gateway_public_key',
-        'payment_gateway_card_integration_id',
-        'payment_gateway_wallet_integration_id',
-        'payment_gateway_instapay_integration_id',
-        'payment_gateway_enable_card',
-        'payment_gateway_enable_wallet',
-        'payment_gateway_enable_instapay'
-      ]) {
-        if (current[secretKey] !== undefined) incoming[secretKey] = current[secretKey];
-        else delete incoming[secretKey];
+      current = store.getStoreSettings ? (await store.getStoreSettings()) || {} : {};
+    } catch {
+      throw fail(503, 'تعذر قراءة إعدادات المتجر الحالية لحفظ التعديلات بأمان. حاول مرة أخرى.');
+    }
+    for (const secretKey of [
+      'whatsapp_automation_url',
+      'whatsapp_automation_email',
+      'whatsapp_automation_pass',
+      'ai_agent_config',
+      'payment_gateway_api_key',
+      'payment_gateway_secret_key',
+      'payment_gateway_hmac_secret',
+      'payment_gateway_provider',
+      'payment_gateway_mode',
+      'payment_gateway_merchant_id',
+      'payment_gateway_public_key',
+      'payment_gateway_card_integration_id',
+      'payment_gateway_wallet_integration_id',
+      'payment_gateway_instapay_integration_id',
+      'payment_gateway_enable_card',
+      'payment_gateway_enable_wallet',
+      'payment_gateway_enable_instapay'
+    ]) {
+      if (current[secretKey] !== undefined) incoming[secretKey] = current[secretKey];
+      else delete incoming[secretKey];
+    }
+    const canEditProtectedSettings = isFullAdmin(user) || hasAny(user, ['settings', 'overview']);
+    for (const gatedKey of [
+      'coupons',
+      'shipping_fee_default',
+      'custom_shipping_rates',
+      'free_shipping_threshold',
+      'free_shipping_enabled',
+      'admin_alert_whatsapp_number',
+      'auto_alert_admin_on_order',
+      'whatsapp_auto_triggers',
+      'whatsapp_templates',
+      'policy_pages',
+      'print_settings',
+      'sahl_sync_settings',
+      'points_settings',
+      'deposit_settings'
+    ]) {
+      if (!canEditProtectedSettings) {
+        if (current[gatedKey] !== undefined) incoming[gatedKey] = current[gatedKey];
+        else delete incoming[gatedKey];
       }
-      for (const cfgKey of [
-        'admin_alert_whatsapp_number',
-        'auto_alert_admin_on_order',
-        'whatsapp_templates',
-        'whatsapp_auto_triggers',
-        'policy_pages',
-        'ga4_measurement_id',
-        'gsc_verification_token',
-        'meta_pixel_id',
-        'meta_pixel_enabled',
-        'meta_domain_verification_token',
-        'meta_capi_enabled',
-        'commercial_register',
-        'tax_id',
-        'vat_rate',
-        'data_retention_months',
-        'dpo_contact_email',
-        'store_email',
-        'store_maps_url',
-        'print_settings',
-        'sahl_sync_settings',
-        'deposit_settings',
-        'free_shipping_enabled',
-        'points_settings'
-      ]) {
-        if (incoming[cfgKey] === undefined && current[cfgKey] !== undefined) {
-          incoming[cfgKey] = current[cfgKey];
+    }
+    for (const cfgKey of [
+      'admin_alert_whatsapp_number',
+      'auto_alert_admin_on_order',
+      'whatsapp_templates',
+      'whatsapp_auto_triggers',
+      'policy_pages',
+      'ga4_measurement_id',
+      'gsc_verification_token',
+      'meta_pixel_id',
+      'meta_pixel_enabled',
+      'meta_domain_verification_token',
+      'meta_capi_enabled',
+      'commercial_register',
+      'tax_id',
+      'vat_rate',
+      'data_retention_months',
+      'dpo_contact_email',
+      'store_email',
+      'store_maps_url',
+      'print_settings',
+      'sahl_sync_settings',
+      'deposit_settings',
+      'free_shipping_enabled',
+      'points_settings',
+      'coupons',
+      'shipping_fee_default',
+      'custom_shipping_rates',
+      'free_shipping_threshold'
+    ]) {
+      if (incoming[cfgKey] === undefined && current[cfgKey] !== undefined) {
+        incoming[cfgKey] = current[cfgKey];
+      }
+    }
+    if (incoming.deposit_settings !== undefined) {
+      if (!canEditProtectedSettings) {
+        if (current.deposit_settings !== undefined) incoming.deposit_settings = current.deposit_settings;
+        else delete incoming.deposit_settings;
+      } else if (incoming.deposit_settings && typeof incoming.deposit_settings === 'object') {
+        const prevDeposit = current.deposit_settings && typeof current.deposit_settings === 'object' ? current.deposit_settings : {};
+        const nextAllowCod =
+          incoming.deposit_settings.allow_cod !== undefined
+            ? incoming.deposit_settings.allow_cod === true
+            : prevDeposit.allow_cod === true;
+        incoming.deposit_settings = {
+          ...prevDeposit,
+          ...incoming.deposit_settings,
+          allow_cod: nextAllowCod
+        };
+        if (!deps && user && (prevDeposit.allow_cod === true) !== nextAllowCod) {
+          await logAudit({
+            actorId: user.id,
+            actorName: user.name,
+            action: nextAllowCod ? 'TEST_NO_PAYMENT_MODE_ENABLED' : 'TEST_NO_PAYMENT_MODE_DISABLED',
+            entity: 'settings',
+            entityId: 'deposit_settings.allow_cod',
+            after: { allow_cod: nextAllowCod }
+          }).catch(() => {});
         }
       }
-      if (incoming.deposit_settings !== undefined) {
-        const canEditDeposit = isFullAdmin(user) || hasAny(user, ['settings', 'overview']);
-        if (!canEditDeposit) {
-          if (current.deposit_settings !== undefined) incoming.deposit_settings = current.deposit_settings;
-          else delete incoming.deposit_settings;
-        } else if (incoming.deposit_settings && typeof incoming.deposit_settings === 'object') {
-          const prevDeposit = current.deposit_settings && typeof current.deposit_settings === 'object' ? current.deposit_settings : {};
-          const nextAllowCod =
-            incoming.deposit_settings.allow_cod !== undefined
-              ? incoming.deposit_settings.allow_cod === true
-              : prevDeposit.allow_cod === true;
-          incoming.deposit_settings = {
-            ...prevDeposit,
-            ...incoming.deposit_settings,
-            allow_cod: nextAllowCod
-          };
-          if (!deps && user && (prevDeposit.allow_cod === true) !== nextAllowCod) {
-            await logAudit({
-              actorId: user.id,
-              actorName: user.name,
-              action: nextAllowCod ? 'TEST_NO_PAYMENT_MODE_ENABLED' : 'TEST_NO_PAYMENT_MODE_DISABLED',
-              entity: 'settings',
-              entityId: 'deposit_settings.allow_cod',
-              after: { allow_cod: nextAllowCod }
-            }).catch(() => {});
-          }
-        }
-      }
-      if (incoming.points_settings && typeof incoming.points_settings === 'object') {
-        incoming.points_settings = resolvePointsSettings(incoming);
-      }
-      if (incoming.print_settings && typeof incoming.print_settings === 'object' && current.print_settings?.print_station_token) {
-        incoming.print_settings = {
-          ...incoming.print_settings,
-          print_station_token: current.print_settings.print_station_token
-        };
-      }
-      if (incoming.sahl_sync_settings && typeof incoming.sahl_sync_settings === 'object' && current.sahl_sync_settings?.agent_token) {
-        incoming.sahl_sync_settings = {
-          ...incoming.sahl_sync_settings,
-          agent_token: current.sahl_sync_settings.agent_token
-        };
-      }
-      delete incoming.payment_gateway_public;
-      delete incoming.has_print_station_token;
-      delete incoming.has_sahl_agent_token;
-    } catch {}
+    }
+    if (incoming.points_settings && typeof incoming.points_settings === 'object') {
+      incoming.points_settings = resolvePointsSettings(incoming);
+    }
+    if (incoming.print_settings && typeof incoming.print_settings === 'object' && current.print_settings?.print_station_token) {
+      incoming.print_settings = {
+        ...incoming.print_settings,
+        print_station_token: current.print_settings.print_station_token
+      };
+    }
+    if (incoming.sahl_sync_settings && typeof incoming.sahl_sync_settings === 'object' && current.sahl_sync_settings?.agent_token) {
+      incoming.sahl_sync_settings = {
+        ...incoming.sahl_sync_settings,
+        agent_token: current.sahl_sync_settings.agent_token
+      };
+    }
+    delete incoming.payment_gateway_public;
+    delete incoming.has_print_station_token;
+    delete incoming.has_sahl_agent_token;
     printAuthCache = null;
     return store.updateStoreSettings ? store.updateStoreSettings(incoming) : {success:true};
   }
@@ -1986,8 +2159,11 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     if (pcRow && Array.isArray(mapped?.items) && mapped.items.length > 0) {
       const pIds = Array.from(new Set(mapped.items.map((i: any) => String(i?.product?.id || '')).filter(Boolean)));
       if (pIds.length) {
-        const dbProds = await sql`SELECT id, stock_quantity, is_active FROM products WHERE id = ANY(${pIds});`.catch(() => []);
-        if (Array.isArray(dbProds) && dbProds.length > 0) {
+        const dbProds = await sql`SELECT id, stock_quantity, is_active FROM products WHERE id = ANY(${pIds});`;
+        if (!Array.isArray(dbProds) || ((!deps || dbProds.length > 0) && dbProds.length !== pIds.length)) {
+          throw fail(400, 'أحد المنتجات في هذا الطلب لم يعد متوفراً. حدّث السلة.');
+        }
+        if (dbProds.length > 0) {
           const mapP = new Map(dbProds.map((r: any) => [r.id, r]));
           for (const it of mapped.items) {
             const p: any = mapP.get(it?.product?.id);
@@ -2191,7 +2367,10 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       try {
         const productIds = Array.from(new Set(order.items.map((i: any) => String(i.product.id))));
         const dbProducts = await sql`SELECT id, price, stock_quantity, is_active FROM products WHERE id = ANY(${productIds});`;
-        if (Array.isArray(dbProducts) && dbProducts.length > 0) {
+        if (!Array.isArray(dbProducts) || ((!deps || dbProducts.length > 0) && dbProducts.length !== productIds.length)) {
+          throw fail(400, 'أحد المنتجات غير متاح حالياً.');
+        }
+        if (dbProducts.length > 0) {
           const priceMap = new Map(dbProducts.map((r: any) => [r.id, r]));
           authoritativeItems = order.items.map((i: any) => {
             const dbRow: any = priceMap.get(i.product.id);
@@ -2210,6 +2389,9 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         }
       } catch (priceErr: any) {
         if (priceErr?.status) throw priceErr;
+        if (!deps) {
+          throw fail(503, 'تعذر التحقق من أسعار وتوفر المنتجات حالياً. حاول مرة أخرى.');
+        }
       }
     }
 
@@ -2455,19 +2637,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       );
       const primaryRedeemer = redeemerCandidates[0] || 'customer';
       try {
-        if (!couponTableReadySet.has(sql)) {
-          await sql.query(
-            `CREATE TABLE IF NOT EXISTS coupon_redemptions (
-               coupon_code TEXT NOT NULL,
-               redeemer_key TEXT NOT NULL,
-               order_id TEXT,
-               order_number TEXT,
-               created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-               PRIMARY KEY (coupon_code, redeemer_key)
-             )`
-          ).catch(() => {});
-          couponTableReadySet.add(sql);
-        }
+        await ensureCouponRedemptionsTable(sql).catch(() => {});
         const claimRows = await sql.query(
           `WITH existing AS (
              SELECT 1 AS hit
@@ -2595,8 +2765,9 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       }
     }
 
-    // Server-side coupon redemption persistence so customers cannot tamper or fail settings ACL
-    if (couponResult.couponCode && Array.isArray(orderSettings?.coupons) && store.updateStoreSettings) {
+    // Atomic coupon_redemptions table already prevents duplicate redemption without racy full-row store_settings overwrites.
+    // Only fall back to legacy store_settings update when sql.query wasn't available to claim in coupon_redemptions.
+    if (couponResult.couponCode && !claimedCouponCode && typeof sql?.query !== 'function' && Array.isArray(orderSettings?.coupons) && store.updateStoreSettings) {
       try {
         const redeemer = user?.id || user?.email || phone || 'customer';
         const nextCoupons = orderSettings.coupons.map((cp: any) =>
@@ -2963,6 +3134,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const message = String(payload.message || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 320);
     if (!kind || !message) throw fail(400, 'بيانات التقرير غير مكتملة.');
     const path = String(payload.path || '/').replace(/[^a-zA-Z0-9/_-]/g, '').slice(0, 140) || '/';
+    const routeBucket = '/' + (path.split('/').filter(Boolean)[0] || '');
     const detail = payload.detail ? String(payload.detail).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ').trim().slice(0, 600) : '';
     const durationMs = Number.isFinite(Number(payload.durationMs)) ? Math.max(0, Math.min(600_000, Math.round(Number(payload.durationMs)))) : undefined;
     const ip = extractClientIp(req);
@@ -2972,7 +3144,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const alertSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => null) : null;
     const severity = kind === 'slow_page' ? 'warn' : 'critical';
     const userAgent = String(req?.headers?.['user-agent'] || '').slice(0, 180);
-    const dedupeKey = `client:${kind}:${path}`;
+    const dedupeKey = `client:${kind}:${routeBucket}`;
     await recordOperationalAlert(sql, {
       severity,
       source: `client.${kind}`,
@@ -3291,9 +3463,11 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
                 : [];
         if (ragIds.length > 0) {
           void import('../server/aiAgent/rag.js')
-            .then(({ syncSingleProductToRag }) =>
-              Promise.all(ragIds.slice(0, 25).map(pid => syncSingleProductToRag(sql, pid).catch(() => {})))
-            )
+            .then(async ({ syncSingleProductToRag }) => {
+              for (const pid of ragIds.slice(0, 10)) {
+                await syncSingleProductToRag(sql, pid).catch(() => {});
+              }
+            })
             .catch(() => {});
         }
       } catch {}
@@ -3472,10 +3646,11 @@ export default async function handler(req:any,res:any,deps?:any) {
         backgroundJobs: bgJobCounts
       });
     } catch (err: any) {
+      console.error('[store] watchdog-status error:', err?.message || err);
       return res.status(500).json({
         ok: false,
         dbLatencyMs: Date.now() - dbStart,
-        error: String(err?.message || err).slice(0, 240)
+        error: 'Internal Server Error'
       });
     }
   }

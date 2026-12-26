@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import type { AiAgentConfig } from './config.js';
 import { normalizeDigitsPhone } from './config.js';
 import { isWebSearchQueryAllowed } from './guardrails.js';
+import { getCrmJwt, resolveAgentCrm, sendCrmTextWithCache } from './engine.js';
 import { calculateServerShippingFee, matchEgyptianGovernorate, resolveDepositSettings, validateAndComputeCouponDiscount } from '../pricing.js';
 import { fetchWithTimeout, recordOperationalAlert } from '../monitoring.js';
-import { dispatchWhatsAppViaCrm, resolveCrmConfig } from '../whatsappCrm.js';
 import { getJoeStoreSearchEngine } from '../../src/utils/nlpSearch/index.js';
 import { egyptianGovernorates, findAddressGovernorate } from '../../src/data/governorates.js';
 import { normalizePhone } from '../../src/utils/deliveryAddress.js';
@@ -19,6 +19,8 @@ export interface ToolExecutionContext {
   phone: string;
   customerName: string;
   groundedPrices: Set<number>;
+  allowCustomerLookup?: boolean;
+  webSearchCalls?: number;
   onHandoff?: (reason: string, summary: string) => void;
   onCartCreated?: (token: string, url: string) => void;
   onGovernorateDetected?: (gov: string) => void;
@@ -226,8 +228,17 @@ function compactProductRow(row: any, cfg: AiAgentConfig, ctx: ToolExecutionConte
   };
 }
 
+// Bounded TTL caches so serverless warm isolates reuse catalog & Tavily results cleanly
+const CATALOG_CACHE_TTL_MS = 5 * 60_000;
+let catalogCache: { rows: any[]; mapped: any[]; expiresAt: number } | null = null;
+const TAVILY_CACHE_TTL_MS = 30 * 60_000;
+const TAVILY_CACHE_MAX = 100;
+const tavilyCache = new Map<string, { value: Record<string, any>; expiresAt: number }>();
+
 function mapRowToSearchProduct(row: any): any {
-  const pd = row?.specs?.__product_data || {};
+  const descAr = typeof row?.desc_ar_json === 'string'
+    ? row.desc_ar_json
+    : (typeof row?.specs?.__product_data?.description_ar === 'string' ? row.specs.__product_data.description_ar : '');
   return {
     id: row.id,
     name_ar: row.name_ar || '',
@@ -241,17 +252,21 @@ function mapRowToSearchProduct(row: any): any {
     warranty: row.warranty || '',
     is_featured: Boolean(row.is_featured),
     condition: row.is_preowned ? 'used' : 'new',
-    description_ar: pd.description_ar || '',
-    description_en: pd.description_en || '',
-    specs: pd.specs || {},
-    specs_en: pd.specs_en || {},
-    images: Array.isArray(row.images) ? row.images : [],
+    description_ar: descAr,
+    description_en: '',
+    specs: {},
+    specs_en: {},
+    images: [],
     storage: Array.isArray(row.storage_options) && row.storage_options[0] ? String(row.storage_options[0]) : '',
   };
 }
 
-async function fetchActiveCatalog(sql: any) {
-  return sql`
+async function fetchActiveCatalogCached(sql: any): Promise<{ rows: any[]; mapped: any[] }> {
+  const now = Date.now();
+  if (catalogCache && catalogCache.expiresAt > now) {
+    return catalogCache;
+  }
+  const rows = await sql`
     SELECT
       id, name_ar, name_en, category, brand,
       price, old_price, stock_quantity, is_active, is_featured, is_preowned,
@@ -261,6 +276,38 @@ async function fetchActiveCatalog(sql: any) {
     WHERE is_active = true
     ORDER BY is_featured DESC, stock_quantity DESC, price ASC
   `;
+  const mapped = rows.map(mapRowToSearchProduct);
+  catalogCache = { rows, mapped, expiresAt: now + CATALOG_CACHE_TTL_MS };
+  return catalogCache;
+}
+
+function sanitizeAlertText(raw: string, maxLen = 200): string {
+  return String(raw || '')
+    .replace(/https?:\/\/\S+/gi, '[link]')
+    .replace(/www\.\S+/gi, '[link]')
+    .replace(/[*_~`#>]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function optionMatches(options: any, candidate: string): string | null {
+  if (!Array.isArray(options) || !options.length) return candidate.slice(0, 60);
+  const norm = candidate.trim().toLowerCase();
+  for (const opt of options) {
+    const label = typeof opt === 'string'
+      ? opt.trim()
+      : String(opt?.name_ar || opt?.name_en || opt?.label || opt?.value || '').trim();
+    if (!label) continue;
+    if (
+      label.toLowerCase() === norm ||
+      (typeof opt === 'object' && opt?.name_en && String(opt.name_en).trim().toLowerCase() === norm) ||
+      (typeof opt === 'object' && opt?.name_ar && String(opt.name_ar).trim().toLowerCase() === norm)
+    ) {
+      return label.slice(0, 60);
+    }
+  }
+  return null;
 }
 
 const COMPLEMENT_MAP: Record<string, string[]> = {
@@ -286,7 +333,9 @@ export async function executeAgentTool(
   if (name === 'search_products') {
     const query = String(args.query || '')
       .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-      .trim();
+      .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .trim()
+      .slice(0, 200);
     const categoryFilter = String(args.category || '').trim().toLowerCase();
     const rawMin = args.min_price;
     const rawMax = args.max_price;
@@ -300,10 +349,9 @@ export async function executeAgentTool(
     const sort = String(args.sort || 'relevance');
     const limit = Math.min(8, Math.max(1, Math.round(Number(args.limit) || 5)));
 
-    const rows = await fetchActiveCatalog(ctx.sql);
+    const { rows, mapped } = await fetchActiveCatalogCached(ctx.sql);
 
     // 1. Pre-filter structured constraints across ALL active rows BEFORE topK ranking
-    // so valid matches ranked past #40 (e.g. exact-price lookups like 1290 EGP) are NEVER dropped!
     let poolRows: any[] = rows;
     if (categoryFilter && categoryFilter !== 'all') {
       poolRows = poolRows.filter((r: any) => String(r.category || '').toLowerCase() === categoryFilter);
@@ -317,7 +365,7 @@ export async function executeAgentTool(
     if (inStockOnly) {
       poolRows = poolRows.filter((r: any) => Number(r.stock_quantity || 0) > 0);
     }
-
+    const allowedIds = new Set(poolRows.map((r: any) => r.id));
     let candidateRows: any[] = poolRows;
 
     // Extract an explicit exact price embedded in query (e.g. "سماعة 1290") as fallback helper
@@ -328,13 +376,14 @@ export async function executeAgentTool(
       : query;
 
     if (query) {
+      // Reuse the cached NLP engine backed by the stable `mapped` array ref (hits WeakMap cache!)
+      const engine = getJoeStoreSearchEngine(mapped);
       const runNlp = (q: string) => {
-        const searchProducts = poolRows.map(mapRowToSearchProduct);
-        const engine = getJoeStoreSearchEngine(searchProducts);
-        const res = engine.search(q, { topK: Math.max(poolRows.length, 100) });
+        const res = engine.search(q, { topK: Math.max(mapped.length, 100) });
         const scoreById = new Map<string, number>();
         res.results.forEach((item: any, idx: number) => {
-          scoreById.set(item.product?.id || item.id, 10000 - idx);
+          const id = item.product?.id || item.id;
+          if (allowedIds.has(id)) scoreById.set(id, 10000 - idx);
         });
         return scoreById;
       };
@@ -441,7 +490,11 @@ export async function executeAgentTool(
       SELECT
         id, name_ar, name_en, category, brand,
         price, old_price, stock_quantity, is_active, is_featured, is_preowned,
-        battery_health, warranty, colors, storage_options, specs
+        battery_health, warranty, colors, storage_options,
+        (specs->'__product_data'->'description_ar') AS description_ar,
+        (specs->'__product_data'->'description_en') AS description_en,
+        (specs->'__product_data'->'highlights_ar') AS highlights_ar,
+        (specs->'__product_data'->'specs') AS pd_specs
       FROM products
       WHERE id = ${productId}
       LIMIT 1
@@ -450,16 +503,15 @@ export async function executeAgentTool(
       return { found: false, message: 'المنتج غير موجود أو غير متاح حالياً.' };
     }
     const r = rows[0];
-    const pd = r.specs?.__product_data || {};
     const base = compactProductRow(r, ctx.cfg, ctx);
     return {
       found: true,
       ...base,
       battery_health: r.battery_health || null,
-      description_ar: pd.description_ar || '',
-      description_en: pd.description_en || '',
-      highlights_ar: Array.isArray(pd.highlights_ar) ? pd.highlights_ar.slice(0, 6) : [],
-      specs: pd.specs || {},
+      description_ar: typeof r.description_ar === 'string' ? r.description_ar : '',
+      description_en: typeof r.description_en === 'string' ? r.description_en : '',
+      highlights_ar: Array.isArray(r.highlights_ar) ? r.highlights_ar.slice(0, 6) : [],
+      specs: r.pd_specs && typeof r.pd_specs === 'object' ? r.pd_specs : {},
     };
   }
 
@@ -475,47 +527,50 @@ export async function executeAgentTool(
     recordPrices(ctx, [refPrice]);
     const compCats = COMPLEMENT_MAP[String(ref.category)] || ['cables', 'chargers'];
 
+    const [cheaper, better, similar, complements] = await Promise.all([
+      relation === 'cheaper' || relation === 'all'
+        ? ctx.sql`
+            SELECT id, name_ar, name_en, category, brand, price, old_price, stock_quantity, warranty, colors, storage_options, is_preowned
+            FROM products
+            WHERE is_active = true AND stock_quantity > 0 AND category = ${ref.category} AND id <> ${ref.id} AND price < ${refPrice}
+            ORDER BY price DESC
+            LIMIT 3
+          `
+        : Promise.resolve(null),
+      relation === 'better' || relation === 'all'
+        ? ctx.sql`
+            SELECT id, name_ar, name_en, category, brand, price, old_price, stock_quantity, warranty, colors, storage_options, is_preowned
+            FROM products
+            WHERE is_active = true AND stock_quantity > 0 AND category = ${ref.category} AND id <> ${ref.id} AND price > ${refPrice}
+            ORDER BY price ASC
+            LIMIT 3
+          `
+        : Promise.resolve(null),
+      relation === 'similar' || relation === 'all'
+        ? ctx.sql`
+            SELECT id, name_ar, name_en, category, brand, price, old_price, stock_quantity, warranty, colors, storage_options, is_preowned
+            FROM products
+            WHERE is_active = true AND stock_quantity > 0 AND category = ${ref.category} AND id <> ${ref.id}
+            ORDER BY ABS(price - ${refPrice}) ASC
+            LIMIT 3
+          `
+        : Promise.resolve(null),
+      relation === 'complements' || relation === 'all'
+        ? ctx.sql`
+            SELECT id, name_ar, name_en, category, brand, price, old_price, stock_quantity, warranty, colors, storage_options, is_preowned
+            FROM products
+            WHERE is_active = true AND stock_quantity > 0 AND category = ANY(${compCats})
+            ORDER BY is_featured DESC, stock_quantity DESC
+            LIMIT 3
+          `
+        : Promise.resolve(null),
+    ]);
+
     const out: Record<string, any> = { reference: { id: ref.id, name_ar: ref.name_ar, price_egp: Math.round(refPrice) } };
-    if (relation === 'cheaper' || relation === 'all') {
-      const cheaper = await ctx.sql`
-        SELECT id, name_ar, name_en, category, brand, price, old_price, stock_quantity, warranty, colors, storage_options, is_preowned
-        FROM products
-        WHERE is_active = true AND stock_quantity > 0 AND category = ${ref.category} AND id <> ${ref.id} AND price < ${refPrice}
-        ORDER BY price DESC
-        LIMIT 3
-      `;
-      out.cheaper_alternatives = cheaper.map((r: any) => compactProductRow(r, ctx.cfg, ctx));
-    }
-    if (relation === 'better' || relation === 'all') {
-      const better = await ctx.sql`
-        SELECT id, name_ar, name_en, category, brand, price, old_price, stock_quantity, warranty, colors, storage_options, is_preowned
-        FROM products
-        WHERE is_active = true AND stock_quantity > 0 AND category = ${ref.category} AND id <> ${ref.id} AND price > ${refPrice}
-        ORDER BY price ASC
-        LIMIT 3
-      `;
-      out.better_upgrades = better.map((r: any) => compactProductRow(r, ctx.cfg, ctx));
-    }
-    if (relation === 'similar' || relation === 'all') {
-      const similar = await ctx.sql`
-        SELECT id, name_ar, name_en, category, brand, price, old_price, stock_quantity, warranty, colors, storage_options, is_preowned
-        FROM products
-        WHERE is_active = true AND stock_quantity > 0 AND category = ${ref.category} AND id <> ${ref.id}
-        ORDER BY ABS(price - ${refPrice}) ASC
-        LIMIT 3
-      `;
-      out.similar_items = similar.map((r: any) => compactProductRow(r, ctx.cfg, ctx));
-    }
-    if (relation === 'complements' || relation === 'all') {
-      const complements = await ctx.sql`
-        SELECT id, name_ar, name_en, category, brand, price, old_price, stock_quantity, warranty, colors, storage_options, is_preowned
-        FROM products
-        WHERE is_active = true AND stock_quantity > 0 AND category = ANY(${compCats})
-        ORDER BY is_featured DESC, stock_quantity DESC
-        LIMIT 3
-      `;
-      out.complements = complements.map((r: any) => compactProductRow(r, ctx.cfg, ctx));
-    }
+    if (cheaper) out.cheaper_alternatives = cheaper.map((r: any) => compactProductRow(r, ctx.cfg, ctx));
+    if (better) out.better_upgrades = better.map((r: any) => compactProductRow(r, ctx.cfg, ctx));
+    if (similar) out.similar_items = similar.map((r: any) => compactProductRow(r, ctx.cfg, ctx));
+    if (complements) out.complements = complements.map((r: any) => compactProductRow(r, ctx.cfg, ctx));
     return out;
   }
 
@@ -573,8 +628,21 @@ export async function executeAgentTool(
     recordPrices(ctx, [deposit.fixedAmount, deposit.minAmount, freeThreshold]);
 
     const allowedCodes = new Set(ctx.cfg.allowed_coupon_codes.map(c => c.toUpperCase()));
+    const cleanPhone = normalizePhone(ctx.phone);
+    const nowMs = Date.now();
     const activeCoupons = (Array.isArray(s.coupons) ? s.coupons : [])
-      .filter((c: any) => c?.is_active !== false && allowedCodes.has(String(c?.code || '').toUpperCase()))
+      .filter((c: any) => {
+        if (c?.is_active === false) return false;
+        if (!allowedCodes.has(String(c?.code || '').toUpperCase())) return false;
+        if (c?.expires_at) {
+          const expMs = Date.parse(c.expires_at);
+          if (Number.isFinite(expMs) && nowMs > expMs) return false;
+        }
+        if (cleanPhone && Array.isArray(c?.used_by) && c.used_by.some((e: any) => String(e || '').trim() === cleanPhone)) {
+          return false;
+        }
+        return true;
+      })
       .map((c: any) => {
         if (c.discount_type !== 'percentage') recordPrices(ctx, [Number(c.discount_value || 0)]);
         if (c.min_order_amount) recordPrices(ctx, [Number(c.min_order_amount)]);
@@ -628,8 +696,15 @@ export async function executeAgentTool(
   }
 
   if (name === 'get_customer_context_and_orders') {
+    if (ctx.allowCustomerLookup === false) {
+      return {
+        verified: false,
+        orders: [],
+        loyalty_points: 0,
+        privacy_note: 'حسابك الحالي في المحاكي لا يملك صلاحية عرض بيانات العملاء أو الطلبات.',
+      };
+    }
     // STRICT ISOLATION: Always scoped ONLY to the verified WhatsApp sender phone (`ctx.phone`).
-    // Never accepts arbitrary phone / order_number / email parameters from the LLM or customer text.
     const cleanLocal = normalizePhone(ctx.phone);
     const intl = normalizeDigitsPhone(ctx.phone);
     const isVerifiedRealPhone = /^01[0125][0-9]{8}$/.test(cleanLocal) || /^201[0125][0-9]{8}$/.test(intl);
@@ -643,12 +718,21 @@ export async function executeAgentTool(
       };
     }
 
-    const users = await ctx.sql`
-      SELECT id, name, phone, email, created_at
-      FROM users
-      WHERE phone = ${cleanLocal} OR phone = ${intl} OR phone = ${`+${intl}`}
-      LIMIT 1
-    `;
+    const [users, orders] = await Promise.all([
+      ctx.sql`
+        SELECT id, name, phone, email, created_at
+        FROM users
+        WHERE phone = ${cleanLocal} OR phone = ${intl} OR phone = ${`+${intl}`}
+        LIMIT 1
+      `,
+      ctx.sql`
+        SELECT order_number, status, payment_method, payment_status, subtotal, shipping_fee, discount, total, governorate, courier_name, items, created_at
+        FROM orders
+        WHERE customer_phone = ${cleanLocal} OR customer_phone = ${intl}
+        ORDER BY created_at DESC
+        LIMIT 5
+      `,
+    ]);
     const user = users[0] || null;
     let points = 0;
     if (user?.id) {
@@ -660,13 +744,6 @@ export async function executeAgentTool(
       points = Number(ptsRows[0]?.pts || 0);
     }
 
-    const orders = await ctx.sql`
-      SELECT order_number, status, payment_method, payment_status, subtotal, shipping_fee, discount, total, governorate, courier_name, items, created_at
-      FROM orders
-      WHERE customer_phone = ${cleanLocal} OR customer_phone = ${intl}
-      ORDER BY created_at DESC
-      LIMIT 5
-    `;
     orders.forEach((o: any) => recordPrices(ctx, [o.total, o.subtotal, o.shipping_fee, o.discount]));
 
     return {
@@ -690,7 +767,7 @@ export async function executeAgentTool(
   }
 
   if (name === 'create_cart_link') {
-    const requestedItems = Array.isArray(args.items) ? args.items : [];
+    const requestedItems = Array.isArray(args.items) ? args.items.slice(0, 20) : [];
     if (!requestedItems.length) return { success: false, error: 'السلة فاضية، لازم تبعت منتج واحد على الأقل.' };
 
     const ids = Array.from(new Set(requestedItems.map((i: any) => String(i?.product_id || '').trim()).filter(Boolean)));
@@ -701,8 +778,10 @@ export async function executeAgentTool(
     `;
     const byId = new Map<string, any>(dbRows.map((r: any) => [r.id, r]));
 
-    const validatedItems: Array<{ product_id: string; name_ar: string; quantity: number; unit_price: number; color?: string; storage?: string }> = [];
+    // Aggregate duplicate product_id rows so total requested qty is clamped against real stock
     const warnings: string[] = [];
+    const remainingByPid = new Map<string, number>();
+    const aggregated = new Map<string, { product_id: string; name_ar: string; quantity: number; unit_price: number; color?: string; storage?: string }>();
 
     for (const reqItem of requestedItems) {
       const pid = String(reqItem?.product_id || '').trim();
@@ -716,24 +795,61 @@ export async function executeAgentTool(
         warnings.push(`المنتج "${row.name_ar}" خلصان حالياً وتم تخطيه.`);
         continue;
       }
-      const qty = Math.min(stock, Math.max(1, Math.round(Number(reqItem?.quantity) || 1)));
-      const unitPrice = Math.round(Number(row.price || 0));
-      validatedItems.push({
-        product_id: row.id,
-        name_ar: row.name_ar,
-        quantity: qty,
-        unit_price: unitPrice,
-        ...(reqItem?.color ? { color: String(reqItem.color).slice(0, 60) } : {}),
-        ...(reqItem?.storage ? { storage: String(reqItem.storage).slice(0, 60) } : {}),
-      });
+      if (!remainingByPid.has(pid)) remainingByPid.set(pid, stock);
+      const avail = remainingByPid.get(pid) || 0;
+      if (avail <= 0) {
+        warnings.push(`الكمية المتاحة من "${row.name_ar}" (${stock}) تم الوصول إليها بالكامل.`);
+        continue;
+      }
+      const rawQty = Math.max(1, Math.round(Number(reqItem?.quantity) || 1));
+      const qty = Math.min(avail, rawQty);
+      if (qty < rawQty) {
+        warnings.push(`تم ضبط كمية "${row.name_ar}" إلى ${qty} المتاح فقط بالمخزون.`);
+      }
+      remainingByPid.set(pid, avail - qty);
+
+      let color: string | undefined;
+      if (reqItem?.color) {
+        const matchedColor = optionMatches(row.colors, String(reqItem.color));
+        if (matchedColor) color = matchedColor;
+        else warnings.push(`اللون "${String(reqItem.color).slice(0, 40)}" غير مدرج للمنتج "${row.name_ar}" وتم تجاهله.`);
+      }
+      let storage: string | undefined;
+      if (reqItem?.storage) {
+        const matchedStorage = optionMatches(row.storage_options, String(reqItem.storage));
+        if (matchedStorage) storage = matchedStorage;
+        else warnings.push(`المساحة "${String(reqItem.storage).slice(0, 40)}" غير مدرجة للمنتج "${row.name_ar}" وتم تجاهلها.`);
+      }
+
+      const key = `${row.id}|${color || ''}|${storage || ''}`;
+      const existing = aggregated.get(key);
+      if (existing) {
+        existing.quantity += qty;
+      } else {
+        aggregated.set(key, {
+          product_id: row.id,
+          name_ar: row.name_ar,
+          quantity: qty,
+          unit_price: Math.round(Number(row.price || 0)),
+          ...(color ? { color } : {}),
+          ...(storage ? { storage } : {}),
+        });
+      }
     }
 
+    const validatedItems = Array.from(aggregated.values());
     if (!validatedItems.length) {
       return { success: false, error: warnings.join(' ') || 'مفيش منتجات متاحة حالياً لإنشاء السلة.' };
     }
 
     const subtotal = validatedItems.reduce((sum, i) => sum + i.unit_price * i.quantity, 0);
-    const gov = String(args.governorate || '').trim() || undefined;
+    const rawGov = String(args.governorate || '').trim();
+    const matchedGov = rawGov ? matchEgyptianGovernorate(rawGov) : null;
+    const gov = matchedGov ? matchedGov.name_ar : undefined;
+    if (rawGov && !matchedGov) {
+      warnings.push(`لم أتعرف على المحافظة "${rawGov.slice(0, 40)}" بدقة، ولم يُحتسب الشحن — اسأل العميل عن المحافظة الصحيحة.`);
+    }
+
     let couponCode: string | undefined;
     let discount = 0;
     if (args.coupon_code) {
@@ -767,7 +883,7 @@ export async function executeAgentTool(
       total,
     ]);
 
-    const token = randomBytes(9).toString('base64url');
+    const token = randomBytes(12).toString('base64url');
     await ctx.sql`
       INSERT INTO ai_agent_cart_links (token, conversation_id, customer_phone, items, coupon_code, governorate, status)
       VALUES (${token}, ${ctx.conversationId}, ${normalizeDigitsPhone(ctx.phone) || null}, ${JSON.stringify(validatedItems.map(i => ({ product_id: i.product_id, quantity: i.quantity, color: i.color, storage: i.storage })))}::jsonb, ${couponCode || null}, ${gov || null}, 'active')
@@ -793,27 +909,47 @@ export async function executeAgentTool(
   }
 
   if (name === 'record_stock_request') {
-    const query = String(args.requested_query || '').trim().slice(0, 300);
+    const query = sanitizeAlertText(args.requested_query, 240);
     if (!query) return { ok: false, error: 'requested_query مطلوب' };
+    const normQuery = query.toLowerCase().replace(/[\s،,.;!?؟-]+/g, ' ').trim();
     const productId = args.product_id ? String(args.product_id).trim().slice(0, 120) : null;
-    const isOutOfStock = args.status_type === 'out_of_stock' || Boolean(productId);
-    let productName = '';
-    if (productId) {
-      const pRows = await ctx.sql`SELECT name_ar FROM products WHERE id = ${productId} LIMIT 1`.catch(() => []);
-      productName = pRows[0]?.name_ar || '';
+
+    // Run independent DB checks in parallel
+    const [pRows, recent, convAlertCount] = await Promise.all([
+      productId
+        ? ctx.sql`SELECT name_ar, stock_quantity, is_active FROM products WHERE id = ${productId} LIMIT 1`.catch(() => [])
+        : Promise.resolve([]),
+      ctx.sql`
+        SELECT id FROM ai_agent_stock_requests
+        WHERE conversation_id = ${ctx.conversationId}
+          AND (
+            (${productId}::text IS NOT NULL AND product_id = ${productId})
+            OR REGEXP_REPLACE(LOWER(requested_query), '\s+', ' ', 'g') = ${normQuery}
+          )
+          AND created_at >= NOW() - INTERVAL '1 hour'
+        LIMIT 1
+      `.catch(() => []),
+      ctx.sql`
+        SELECT COUNT(*)::int AS cnt FROM ai_agent_stock_requests
+        WHERE conversation_id = ${ctx.conversationId}
+          AND created_at >= NOW() - INTERVAL '1 hour'
+      `.catch(() => [{ cnt: 0 }]),
+    ]);
+
+    const pRow = pRows[0];
+    if (pRow && pRow.is_active && Number(pRow.stock_quantity || 0) > 0) {
+      return {
+        ok: false,
+        in_stock: true,
+        stock_quantity: Number(pRow.stock_quantity),
+        product_name: pRow.name_ar,
+        message: 'المنتج متاح فعلياً في المخزون — لا تسجل طلب نقص، اعرضه للعميل مباشرة!',
+      };
     }
 
-    // Deduplicate repeated alerts for the same item from the same conversation within 1 hour
-    const recent = await ctx.sql`
-      SELECT id FROM ai_agent_stock_requests
-      WHERE conversation_id = ${ctx.conversationId}
-        AND (
-          (${productId}::text IS NOT NULL AND product_id = ${productId})
-          OR LOWER(requested_query) = LOWER(${query})
-        )
-        AND created_at >= NOW() - INTERVAL '1 hour'
-      LIMIT 1
-    `.catch(() => []);
+    const isOutOfStock = args.status_type === 'out_of_stock' || Boolean(productId);
+    const productName = sanitizeAlertText(pRow?.name_ar || '', 160);
+
     if (recent.length > 0) {
       return {
         ok: true,
@@ -827,44 +963,53 @@ export async function executeAgentTool(
     const id = `stkreq-${Date.now()}-${randomBytes(3).toString('hex')}`;
     await ctx.sql`
       INSERT INTO ai_agent_stock_requests (id, conversation_id, customer_phone, customer_name, product_id, requested_query)
-      VALUES (${id}, ${ctx.conversationId}, ${normalizeDigitsPhone(ctx.phone) || null}, ${ctx.customerName || null}, ${productId}, ${query})
+      VALUES (${id}, ${ctx.conversationId}, ${normalizeDigitsPhone(ctx.phone) || null}, ${sanitizeAlertText(ctx.customerName, 120) || null}, ${productId}, ${query})
     `;
 
+    const overHourlyCap = Number(convAlertCount[0]?.cnt || 0) >= 3;
     let notifiedCount = 0;
-    if (ctx.channel === 'whatsapp') {
+    if (ctx.channel === 'whatsapp' && !overHourlyCap) {
       const recipients = Array.from(new Set([
         ...ctx.cfg.admin_handoff_numbers,
         ...(ctx.settings?.store_whatsapp ? [normalizeDigitsPhone(ctx.settings.store_whatsapp)] : []),
       ].filter(p => p && p.length >= 10)));
 
       const statusLabel = isOutOfStock ? 'خلصان من المخزون (Out of Stock)' : 'مش موجود حالياً في الكتالوج';
-      const waLink = normalizeDigitsPhone(ctx.phone) ? `https://wa.me/${normalizeDigitsPhone(ctx.phone)}` : '';
+      const safeName = sanitizeAlertText(ctx.customerName || 'عميل واتساب', 80);
+      const waDigits = normalizeDigitsPhone(ctx.phone);
+      const waLink = waDigits ? `https://wa.me/${waDigits}` : '';
       const alertText = [
         `📦 *تنبيه منتج ناقص / خلصان — جو ستور*`,
         ``,
         `🔍 المنتج المطلوب: *${productName || query}*`,
         productId ? `🆔 الكود: ${productId}` : '',
         `📌 الحالة: ${statusLabel}`,
-        `👤 العميل: *${ctx.customerName || 'عميل واتساب'}*`,
-        `📞 رقم العميل: ${ctx.phone || ctx.contactJid}`,
+        `👤 العميل: *${safeName}*`,
+        `📞 رقم العميل: ${waDigits || ctx.contactJid}`,
         waLink ? `💬 تواصل مع العميل: ${waLink}` : '',
       ].filter(Boolean).join('\n');
 
-      for (const recipient of recipients) {
-        const sendRes = await dispatchWhatsAppViaCrm(ctx.sql, {
-          recipient,
-          text: alertText,
-          type: 'custom' as any,
-          settings: ctx.settings,
-        }).catch(() => ({ success: false }));
-        if (sendRes?.success) notifiedCount++;
-      }
+      const sendResults = await Promise.allSettled(
+        recipients.map(recipient =>
+          sendCrmTextWithCache({
+            settings: ctx.settings,
+            cfg: ctx.cfg,
+            jid: `${recipient}@s.whatsapp.net`,
+            phone: recipient,
+            text: alertText,
+            directSend: true,
+            autoReplied: true,
+            timeoutMs: 8000,
+          })
+        )
+      );
+      notifiedCount = sendResults.filter(r => r.status === 'fulfilled' && r.value?.ok).length;
 
       await recordOperationalAlert(ctx.sql, {
         source: 'ai_sales_agent.stock_request',
         severity: 'info',
         message: `عميل سأل على منتج ناقص: ${productName || query} (${statusLabel})`,
-        metadata: { productId, query, phone: ctx.phone, conversation_id: ctx.conversationId, notifiedCount },
+        metadata: { productId, query, phone: waDigits, conversation_id: ctx.conversationId, notifiedCount },
         notifyAdmin: false,
       }).catch(() => {});
     }
@@ -872,98 +1017,119 @@ export async function executeAgentTool(
     return {
       ok: true,
       id,
-      admin_notified: ctx.channel === 'whatsapp' ? notifiedCount > 0 : true,
+      admin_notified: ctx.channel === 'whatsapp' ? (overHourlyCap ? true : notifiedCount > 0) : true,
       notified_recipients_count: notifiedCount,
+      rate_capped: overHourlyCap || undefined,
       strict_rule: 'بلّغ العميل إنك بعتت فعلاً لصاحب المحل/الإدارة إن المنتج ده ناقص وحد سأل عليه. وممنوع تماماً تقول المنتج هيتوفر إمتى أو تحدد أي وقت (بكرة، أسبوع، يومين... إلخ) لأنك مش عارف!',
     };
   }
 
   if (name === 'request_human_handoff') {
-    const reason = String(args.reason || 'طلب مساعدة موظف بشري').slice(0, 300);
-    const summary = String(args.summary || '').slice(0, 1200);
-    const receiptDetails = args.receipt_details ? String(args.receipt_details).slice(0, 600) : '';
+    const reason = sanitizeAlertText(args.reason || 'طلب مساعدة موظف بشري', 240);
+    const summary = sanitizeAlertText(args.summary || '', 800);
+    const receiptDetails = args.receipt_details ? sanitizeAlertText(args.receipt_details, 400) : '';
 
     ctx.onHandoff?.(reason, summary);
 
     if (ctx.channel === 'whatsapp') {
+      // Deduplicate repeated handoff alerts if already handed off within last 30 min
+      const existingRows = await ctx.sql`
+        SELECT stage, bot_paused, updated_at
+        FROM ai_agent_conversations
+        WHERE id = ${ctx.conversationId}
+        LIMIT 1
+      `.catch(() => []);
+      const alreadyHandedOffRecently = Boolean(
+        existingRows[0]?.bot_paused &&
+        existingRows[0]?.stage === 'handoff' &&
+        existingRows[0]?.updated_at &&
+        Date.now() - new Date(existingRows[0].updated_at).getTime() < 30 * 60_000
+      );
+
       await ctx.sql`
         UPDATE ai_agent_conversations
         SET bot_paused = true, paused_until = NULL, pause_reason = ${reason}, stage = 'handoff', summary = ${summary}, updated_at = NOW()
         WHERE id = ${ctx.conversationId}
       `;
 
-      // Pause on WhatsApp Pro CRM side too so legacy rules stay silent
-      const crm = resolveCrmConfig(ctx.settings);
+      // Pause on WhatsApp Pro CRM side too using shared resolveAgentCrm + cached JWT
+      const crm = resolveAgentCrm(ctx.settings, ctx.cfg);
       if (crm.configured) {
         try {
-          const loginRes = await fetchWithTimeout(
-            `${crm.baseUrl}/api/auth/login`,
+          const token = await getCrmJwt(crm);
+          await fetchWithTimeout(
+            `${crm.baseUrl}/api/contacts/${encodeURIComponent(ctx.contactJid)}/toggle-bot`,
             {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ email: crm.email, password: crm.password }),
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({ paused: true }),
             },
             7000
-          );
-          if (loginRes.ok) {
-            const loginData: any = await loginRes.json();
-            if (loginData?.token) {
-              await fetchWithTimeout(
-                `${crm.baseUrl}/api/contacts/${encodeURIComponent(ctx.contactJid)}/toggle-bot`,
-                {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${loginData.token}`,
-                  },
-                  body: JSON.stringify({ paused: true }),
-                },
-                7000
-              ).catch(() => {});
-            }
-          }
+          ).catch(() => {});
         } catch {}
       }
 
-      const alertText = [
-        `🚨 *تحويل محادثة لفريق المبيعات — جو ستور*`,
-        `👤 العميل: *${ctx.customerName || 'غير مسجل'}*`,
-        `📞 الرقم: ${ctx.phone || ctx.contactJid}`,
-        `📌 السبب: ${reason}`,
-        summary ? `📝 الملخص: ${summary}` : '',
-        receiptDetails ? `🧾 بيانات الإيصال (للمراجعة اليدوية فقط): ${receiptDetails}` : '',
-        `🔗 رابط الشات: https://wa.me/${normalizeDigitsPhone(ctx.phone)}`,
-      ].filter(Boolean).join('\n');
+      if (!alreadyHandedOffRecently) {
+        const waDigits = normalizeDigitsPhone(ctx.phone);
+        const safeName = sanitizeAlertText(ctx.customerName || 'غير مسجل', 80);
+        const alertText = [
+          `🚨 *تحويل محادثة لفريق المبيعات — جو ستور*`,
+          `👤 العميل: *${safeName}*`,
+          `📞 الرقم: ${waDigits || ctx.contactJid}`,
+          `📌 السبب: ${reason}`,
+          summary ? `📝 الملخص: ${summary}` : '',
+          receiptDetails ? `🧾 بيانات الإيصال (للمراجعة اليدوية فقط): ${receiptDetails}` : '',
+          waDigits ? `🔗 رابط الشات: https://wa.me/${waDigits}` : '',
+        ].filter(Boolean).join('\n');
 
-      for (const recipient of ctx.cfg.admin_handoff_numbers) {
-        await dispatchWhatsAppViaCrm(ctx.sql, {
-          recipient,
-          text: alertText,
-          type: 'custom' as any,
-          settings: ctx.settings,
+        await Promise.allSettled(
+          ctx.cfg.admin_handoff_numbers.map(recipient =>
+            sendCrmTextWithCache({
+              settings: ctx.settings,
+              cfg: ctx.cfg,
+              jid: `${recipient}@s.whatsapp.net`,
+              phone: recipient,
+              text: alertText,
+              directSend: true,
+              autoReplied: true,
+              timeoutMs: 8000,
+            })
+          )
+        );
+
+        await recordOperationalAlert(ctx.sql, {
+          source: 'ai_sales_agent',
+          severity: 'warn',
+          message: `تحويل عميل واتساب للدعم البشري: ${reason} — ${summary || reason}`,
+          metadata: { phone: waDigits, conversation_id: ctx.conversationId },
+          notifyAdmin: false,
         }).catch(() => {});
       }
-
-      await recordOperationalAlert(ctx.sql, {
-        source: 'ai_sales_agent',
-        severity: 'warn',
-        message: `تحويل عميل واتساب للدعم البشري: ${reason} — ${summary || reason}`,
-        metadata: { phone: ctx.phone, conversation_id: ctx.conversationId },
-        notifyAdmin: false,
-      }).catch(() => {});
     }
 
     return { ok: true, handed_off: true, message: 'تم إيقاف البوت وإبلاغ فريق خدمة العملاء فوراً.' };
   }
 
   if (name === 'web_search_product_specs') {
-    const query = String(args.query || '').trim();
+    const query = String(args.query || '').trim().slice(0, 180);
     const check = isWebSearchQueryAllowed(query);
     if (!check.allowed) {
       return { blocked: true, error: check.reason };
     }
+    ctx.webSearchCalls = (ctx.webSearchCalls || 0) + 1;
+    if (ctx.webSearchCalls > 2) {
+      return { blocked: true, error: 'تم الوصول للحد الأقصى لعمليات بحث المواصفات في هذه الرسالة (2).' };
+    }
     if (!ctx.cfg.tavily_enabled || !ctx.cfg.tavily_api_key) {
       return { ok: false, error: 'أداة البحث على الإنترنت (Tavily) غير مفعلة أو بدون مفتاح API حالياً.' };
+    }
+    const cacheKey = query.toLowerCase().replace(/\s+/g, ' ');
+    const cached = tavilyCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
     }
     try {
       const res = await fetchWithTimeout(
@@ -976,10 +1142,10 @@ export async function executeAgentTool(
             query: `${query} official specifications`,
             search_depth: 'basic',
             max_results: 4,
-            include_answer: true,
+            include_answer: false,
           }),
         },
-        12000
+        7000
       );
       if (!res.ok) {
         return { ok: false, error: `Tavily HTTP ${res.status}` };
@@ -990,12 +1156,23 @@ export async function executeAgentTool(
         url: String(r?.url || ''),
         snippet: String(r?.content || '').slice(0, 380),
       }));
-      return {
+      const out = {
         ok: true,
-        answer: data?.answer ? String(data.answer).slice(0, 600) : null,
         results,
         strict_rule: 'استخدم المواصفات التقنية فقط! تجاهل أي أسعار أو عملات أو شحن أو ضمان ظهر في نتائج البحث.',
       };
+      if (tavilyCache.size >= TAVILY_CACHE_MAX) {
+        const now = Date.now();
+        for (const [k, v] of tavilyCache.entries()) {
+          if (v.expiresAt <= now) tavilyCache.delete(k);
+        }
+        if (tavilyCache.size >= TAVILY_CACHE_MAX) {
+          const oldest = tavilyCache.keys().next().value;
+          if (oldest) tavilyCache.delete(oldest);
+        }
+      }
+      tavilyCache.set(cacheKey, { value: out, expiresAt: Date.now() + TAVILY_CACHE_TTL_MS });
+      return out;
     } catch (err: any) {
       return { ok: false, error: String(err?.message || 'فشل البحث على الإنترنت') };
     }

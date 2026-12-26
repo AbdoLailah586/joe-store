@@ -1,4 +1,6 @@
-export async function ensureAiAgentSchema(sql: any): Promise<void> {
+let schemaReadyPromise: Promise<void> | null = null;
+
+async function runAiAgentSchemaDdl(sql: any): Promise<void> {
   await sql.query(`
     CREATE TABLE IF NOT EXISTS ai_agent_conversations (
       id VARCHAR(140) PRIMARY KEY,
@@ -13,6 +15,7 @@ export async function ensureAiAgentSchema(sql: any): Promise<void> {
       pause_reason TEXT,
       pending_debounce_at TIMESTAMPTZ,
       debounce_lock_token VARCHAR(80),
+      debounce_locked_at TIMESTAMPTZ,
       last_customer_msg_at TIMESTAMPTZ,
       last_bot_msg_at TIMESTAMPTZ,
       last_human_msg_at TIMESTAMPTZ,
@@ -104,6 +107,28 @@ export async function ensureAiAgentSchema(sql: any): Promise<void> {
       sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
+  await sql.query(`ALTER TABLE ai_agent_conversations ADD COLUMN IF NOT EXISTS debounce_locked_at TIMESTAMPTZ;`).catch(() => {});
+  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_conv_phone ON ai_agent_conversations(phone) WHERE phone IS NOT NULL;`).catch(() => {});
+  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_conv_stage ON ai_agent_conversations(stage, updated_at DESC);`).catch(() => {});
+  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_conv_updated ON ai_agent_conversations(updated_at DESC);`).catch(() => {});
+  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_conv_followup ON ai_agent_conversations(stage, last_bot_msg_at) WHERE last_cart_token IS NOT NULL AND followup_sent_at IS NULL;`).catch(() => {});
+  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_msg_conv_time ON ai_agent_messages(conversation_id, created_at DESC);`).catch(() => {});
+  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_msg_unprocessed ON ai_agent_messages(conversation_id, created_at ASC) WHERE direction = 'inbound' AND processed_by_ai = false;`).catch(() => {});
+  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_runs_conv ON ai_agent_runs(conversation_id, created_at DESC);`).catch(() => {});
+  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_runs_created ON ai_agent_runs(created_at DESC);`).catch(() => {});
+  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_cart_phone ON ai_agent_cart_links(customer_phone, created_at DESC) WHERE customer_phone IS NOT NULL;`).catch(() => {});
+  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_stock_req_status ON ai_agent_stock_requests(status, created_at DESC);`).catch(() => {});
+  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_cart_reminders_phone_sent ON ai_agent_cart_reminders(phone, sent_at DESC) WHERE phone IS NOT NULL;`).catch(() => {});
+}
+
+export function ensureAiAgentSchema(sql: any): Promise<void> {
+  if (!schemaReadyPromise) {
+    schemaReadyPromise = runAiAgentSchemaDdl(sql).catch(err => {
+      schemaReadyPromise = null;
+      throw err;
+    });
+  }
+  return schemaReadyPromise;
 }
 
 export async function getAiAgentAnalytics(sql: any) {

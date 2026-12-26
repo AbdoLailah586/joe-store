@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { AiAgentConfig } from './config.js';
-import { normalizeDigitsPhone, resolveActiveLlmTargets, resolveAiAgentConfig } from './config.js';
+import { isSafeExternalHttpsUrl, normalizeDigitsPhone, resolveActiveLlmTargets, resolveAiAgentConfig } from './config.js';
 import { createLangSmithTracer } from './langsmith.js';
 import {
   containsForbiddenRestockEta,
@@ -10,7 +10,9 @@ import {
   extractNumbersFromTexts,
   hasFakeCartLinkLabel,
   isAutomatedSystemBroadcast,
+  isClearlyOffTopicMessage,
   isNudgeMessage,
+  redactSensitiveDataForTelemetry,
   shouldAgentRespondByMode,
   verifyGroundedPrices,
 } from './guardrails.js';
@@ -65,14 +67,23 @@ export interface AgentRunResult {
   error?: string;
 }
 
-const DEFAULT_FALLBACK_ORDER = [
-  'nvidia/nemotron-3.5-super-vl:free',
-  'google/gemma-4-31b-it:free',
-  'openrouter/free',
-];
-
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function setBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, maxSize = 200): void {
+  if (map.size >= maxSize && !map.has(key)) {
+    const now = Date.now();
+    for (const [k, v] of map.entries()) {
+      const exp = typeof v === 'number' ? v : (v as any)?.expiresAt;
+      if (typeof exp === 'number' && exp <= now) map.delete(k);
+    }
+    if (map.size >= maxSize) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+    }
+  }
+  map.set(key, value);
 }
 
 function buildConversationId(channel: 'whatsapp' | 'simulator', jidOrId: string): string {
@@ -80,7 +91,7 @@ function buildConversationId(channel: 'whatsapp' | 'simulator', jidOrId: string)
   return channel === 'simulator' ? `sim:${clean}` : clean;
 }
 
-function resolveAgentCrm(settings: any, cfg: AiAgentConfig) {
+export function resolveAgentCrm(settings: any, cfg: AiAgentConfig) {
   if (cfg.override_crm_url && cfg.override_crm_email && cfg.override_crm_password) {
     return {
       baseUrl: normalizeCrmBaseUrl(cfg.override_crm_url),
@@ -94,7 +105,10 @@ function resolveAgentCrm(settings: any, cfg: AiAgentConfig) {
 
 const crmJwtCache = new Map<string, { token: string; expiresAt: number }>();
 
-async function getCrmJwt(crm: { baseUrl: string; email: string; password: string }, forceRefresh = false): Promise<string> {
+export async function getCrmJwt(crm: { baseUrl: string; email: string; password: string }, forceRefresh = false): Promise<string> {
+  if (!isSafeExternalHttpsUrl(crm.baseUrl)) {
+    throw new Error('CRM base URL blocked by SSRF policy');
+  }
   const key = `${crm.baseUrl}|${crm.email}`;
   const cached = crmJwtCache.get(key);
   if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
@@ -112,8 +126,72 @@ async function getCrmJwt(crm: { baseUrl: string; email: string; password: string
   if (!res.ok) throw new Error(`CRM login HTTP ${res.status}`);
   const data: any = await res.json();
   if (!data?.token) throw new Error('No CRM JWT returned');
-  crmJwtCache.set(key, { token: data.token, expiresAt: Date.now() + 6 * 60 * 60_000 });
+  setBoundedMap(crmJwtCache, key, { token: data.token, expiresAt: Date.now() + 6 * 60 * 60_000 }, 50);
   return data.token;
+}
+
+export async function sendCrmTextWithCache(params: {
+  settings: any;
+  cfg: AiAgentConfig;
+  jid: string;
+  phone?: string;
+  text: string;
+  directSend?: boolean;
+  autoReplied?: boolean;
+  autoPauseBot?: boolean;
+  replyToMessageId?: string | null;
+  replyToText?: string | null;
+  typingMs?: number;
+  aiModel?: string | null;
+  aiTokensUsed?: number;
+  intent?: string;
+  sentiment?: string;
+  timeoutMs?: number;
+}): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const crm = resolveAgentCrm(params.settings, params.cfg);
+  if (!crm.configured) return { ok: false, error: 'CRM غير مضبوط' };
+  const timeoutMs = params.timeoutMs ?? 12000;
+  try {
+    let token = await getCrmJwt(crm);
+    const makeHeaders = (tok: string) => ({
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${tok}`,
+    });
+    const endpoint = params.directSend
+      ? `${crm.baseUrl}/api/send`
+      : `${crm.baseUrl}/api/contacts/${encodeURIComponent(params.jid)}/send`;
+    const body = params.directSend
+      ? JSON.stringify({
+          to: normalizeDigitsPhone(params.phone || params.jid.split('@')[0]),
+          text: params.text,
+          autoReplied: params.autoReplied ?? true,
+        })
+      : JSON.stringify({
+          text: params.text,
+          autoReplied: params.autoReplied ?? true,
+          ...(params.autoPauseBot !== undefined ? { autoPauseBot: params.autoPauseBot } : {}),
+          replyToMessageId: params.replyToMessageId || undefined,
+          replyToText: params.replyToText || undefined,
+          typingMs: params.typingMs ?? 0,
+          aiModel: params.aiModel || undefined,
+          aiTokensUsed: params.aiTokensUsed ?? 0,
+          intent: params.intent || undefined,
+          sentiment: params.sentiment || undefined,
+        });
+
+    let sendRes = await fetchWithTimeout(endpoint, { method: 'POST', headers: makeHeaders(token), body }, timeoutMs);
+    if (sendRes.status === 401) {
+      token = await getCrmJwt(crm, true);
+      sendRes = await fetchWithTimeout(endpoint, { method: 'POST', headers: makeHeaders(token), body }, timeoutMs);
+    }
+    if (!sendRes.ok) {
+      const bodyErr = await sendRes.text().catch(() => '');
+      return { ok: false, status: sendRes.status, error: `HTTP ${sendRes.status}: ${bodyErr.slice(0, 120)}` };
+    }
+    return { ok: true, status: sendRes.status };
+  } catch (err: any) {
+    return { ok: false, error: String(err?.message || 'send error') };
+  }
 }
 
 async function sendBubblesViaCrm(params: {
@@ -129,71 +207,56 @@ async function sendBubblesViaCrm(params: {
 }): Promise<Array<{ ok: boolean; error?: string }>> {
   const crm = resolveAgentCrm(params.settings, params.cfg);
   if (!crm.configured) return params.bubbles.map(() => ({ ok: false, error: 'CRM غير مضبوط' }));
-  let token = await getCrmJwt(crm);
-  let headers = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
-  };
-
-  if (params.cfg.mark_read_enabled && params.readMessageIds.length > 0) {
-    // Non-blocking blue ticks so replies never wait on read receipts
-    void fetchWithTimeout(
-      `${crm.baseUrl}/api/contacts/${encodeURIComponent(params.jid)}/mark-read`,
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ messageIds: params.readMessageIds }),
-      },
-      4000
-    ).catch(() => {});
+  let token: string;
+  try {
+    token = await getCrmJwt(crm);
+  } catch (err: any) {
+    return params.bubbles.map(() => ({ ok: false, error: String(err?.message || 'CRM login error') }));
   }
+
+  const markReadPromise = params.cfg.mark_read_enabled && params.readMessageIds.length > 0
+    ? fetchWithTimeout(
+        `${crm.baseUrl}/api/contacts/${encodeURIComponent(params.jid)}/mark-read`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ messageIds: params.readMessageIds }),
+        },
+        2500
+      ).catch(() => {})
+    : Promise.resolve();
 
   const results: Array<{ ok: boolean; error?: string }> = [];
   for (let i = 0; i < params.bubbles.length; i++) {
     const bubble = params.bubbles[i];
-    if (!bubble.text.trim()) continue;
+    if (!bubble.text.trim()) {
+      results.push({ ok: false, error: 'empty bubble' });
+      continue;
+    }
     const typingMs = params.cfg.typing_enabled
-      ? Math.min(1100, Math.max(350, bubble.text.length * 8))
+      ? Math.min(900, Math.max(300, bubble.text.length * 7))
       : 0;
-    try {
-      const payload = JSON.stringify({
-        text: bubble.text,
-        autoReplied: true,
-        replyToMessageId: bubble.replyToMessageId || undefined,
-        replyToText: bubble.replyToText || undefined,
-        typingMs,
-        aiModel: params.modelUsed || undefined,
-        aiTokensUsed: i === 0 ? params.totalTokens : 0,
-        intent: params.intent || undefined,
-        sentiment: params.sentiment || undefined,
-      });
-      let sendRes = await fetchWithTimeout(
-        `${crm.baseUrl}/api/contacts/${encodeURIComponent(params.jid)}/send`,
-        { method: 'POST', headers, body: payload },
-        18000
-      );
-      if (sendRes.status === 401) {
-        token = await getCrmJwt(crm, true);
-        headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-        sendRes = await fetchWithTimeout(
-          `${crm.baseUrl}/api/contacts/${encodeURIComponent(params.jid)}/send`,
-          { method: 'POST', headers, body: payload },
-          18000
-        );
-      }
-      if (!sendRes.ok) {
-        const bodyErr = await sendRes.text().catch(() => '');
-        results.push({ ok: false, error: `HTTP ${sendRes.status}: ${bodyErr.slice(0, 120)}` });
-      } else {
-        results.push({ ok: true });
-      }
-      if (i < params.bubbles.length - 1) {
-        await sleep(500);
-      }
-    } catch (err: any) {
-      results.push({ ok: false, error: String(err?.message || 'send error') });
+    const sendRes = await sendCrmTextWithCache({
+      settings: params.settings,
+      cfg: params.cfg,
+      jid: params.jid,
+      text: bubble.text,
+      autoReplied: true,
+      replyToMessageId: bubble.replyToMessageId,
+      replyToText: bubble.replyToText,
+      typingMs,
+      aiModel: params.modelUsed,
+      aiTokensUsed: i === 0 ? params.totalTokens : 0,
+      intent: params.intent,
+      sentiment: params.sentiment,
+      timeoutMs: 12000,
+    });
+    results.push({ ok: sendRes.ok, error: sendRes.error });
+    if (i < params.bubbles.length - 1) {
+      await sleep(350);
     }
   }
+  await markReadPromise;
   return results;
 }
 
@@ -209,7 +272,9 @@ function unescapePartialJsonString(raw: string): string {
 
 export function looksLikeRawJsonPayload(text: string): boolean {
   const s = String(text || '').trim();
-  return /^\{[\s\S]*?"(?:replies|reply|text)"\s*:/.test(s) || s.includes('"replies":');
+  return /^```(?:json)?/i.test(s)
+    || /^\{[\s\S]*?"(?:replies|reply|text|stage|detectedGovernorate|detectedBudgetMax|intent|sentiment)"\s*:/.test(s)
+    || /"(?:replies|detectedGovernorate|detectedBudgetMax)"\s*:/.test(s);
 }
 
 export function parseStructuredReplies(raw: string, defaultQuoteId?: string | null): {
@@ -339,7 +404,7 @@ function formatInboundForPrompt(msg: {
   return parts.join(' ');
 }
 
-// Per-target cooldown after HTTP 429, plus per-provider-model cooldown after HTTP 503 overload spikes
+// Bounded per-target cooldown after HTTP 429/auth/not-found/timeout, plus model-level cooldown after 503/529
 const targetCooldownUntil = new Map<string, number>();
 const modelCooldownUntil = new Map<string, number>();
 
@@ -347,15 +412,15 @@ async function callLlmWithFailover(params: {
   cfg: AiAgentConfig;
   messages: any[];
   withTools: boolean;
+  deadlineAt: number;
   fallbackAttempts: Array<{ model: string; status: string; error?: string; latencyMs: number }>;
 }) {
-  const { cfg, messages, withTools, fallbackAttempts } = params;
+  const { cfg, messages, withTools, deadlineAt, fallbackAttempts } = params;
   const allTargets = resolveActiveLlmTargets(cfg, { requireTools: withTools });
   const now = Date.now();
   const readyTargets = allTargets.filter(
     t => (targetCooldownUntil.get(t.id) || 0) <= now && (modelCooldownUntil.get(`${t.provider}:${t.model}`) || 0) <= now
   );
-  // If every target is cooling down, still try them all as last resort
   const targets = readyTargets.length > 0 ? readyTargets : allTargets;
   if (!targets.length) {
     throw new Error('لا يوجد أي مزود LLM نشط ومزود بمفتاح API في الإعدادات.');
@@ -363,6 +428,16 @@ async function callLlmWithFailover(params: {
 
   let lastError = 'No LLM provider succeeded';
   for (const target of targets) {
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs < 3500) {
+      lastError = 'تجاوز الوقت المسموح لتشغيل مزود الذكاء الاصطناعي (timeout budget)';
+      break;
+    }
+    if (!isSafeExternalHttpsUrl(target.endpoint)) {
+      fallbackAttempts.push({ model: `${target.provider}:${target.model}`, status: 'blocked_ssrf', latencyMs: 0 });
+      lastError = `${target.label} -> endpoint blocked`;
+      continue;
+    }
     const modelKey = `${target.provider}:${target.model}`;
     if ((modelCooldownUntil.get(modelKey) || 0) > Date.now() && readyTargets.length > 0) {
       continue;
@@ -395,7 +470,7 @@ async function callLlmWithFailover(params: {
           headers,
           body: JSON.stringify(body),
         },
-        24000
+        Math.min(18000, Math.max(3500, remainingMs - 1500))
       );
       const latencyMs = Date.now() - t0;
       const attemptLabel = `${target.provider}:${target.model} (${target.label})`;
@@ -405,7 +480,7 @@ async function callLlmWithFailover(params: {
         if (res.status === 429) {
           let cooldownMs = 30_000;
           if (/free-models-per-day|per day/i.test(errText)) {
-            cooldownMs = 10 * 60_000; // daily quota exhausted: skip for 10m
+            cooldownMs = 10 * 60_000;
           } else if (/concurrent requests/i.test(errText)) {
             cooldownMs = 5_000;
           } else {
@@ -420,11 +495,11 @@ async function callLlmWithFailover(params: {
               cooldownMs = Math.min(60_000, Math.max(3_000, Math.ceil(parsedSec * 1000)));
             }
           }
-          targetCooldownUntil.set(target.id, Date.now() + cooldownMs);
-        }
-        if (res.status === 503 || res.status === 529) {
-          // Model-level overload spike: skip remaining keys for the same overloaded model for 60s
-          modelCooldownUntil.set(modelKey, Date.now() + 60_000);
+          setBoundedMap(targetCooldownUntil, target.id, Date.now() + cooldownMs, 200);
+        } else if (res.status === 401 || res.status === 402 || res.status === 403 || res.status === 404) {
+          setBoundedMap(targetCooldownUntil, target.id, Date.now() + 5 * 60_000, 200);
+        } else if (res.status === 503 || res.status === 529) {
+          setBoundedMap(modelCooldownUntil, modelKey, Date.now() + 60_000, 200);
         }
         fallbackAttempts.push({ model: attemptLabel, status: res.status === 429 ? 'rate_limited' : 'failed', error: msg, latencyMs });
         lastError = `${attemptLabel} -> ${msg}`;
@@ -440,6 +515,7 @@ async function callLlmWithFailover(params: {
         continue;
       }
       targetCooldownUntil.delete(target.id);
+      modelCooldownUntil.delete(modelKey);
       fallbackAttempts.push({ model: attemptLabel, status: 'ok', latencyMs });
       return {
         modelUsed: `${target.provider}:${String(data?.model || target.model)}`,
@@ -452,6 +528,9 @@ async function callLlmWithFailover(params: {
     } catch (err: any) {
       const latencyMs = Date.now() - t0;
       const errMsg = String(err?.message || err);
+      if (/timed?\s*out|abort/i.test(errMsg)) {
+        setBoundedMap(targetCooldownUntil, target.id, Date.now() + 45_000, 200);
+      }
       fallbackAttempts.push({ model: `${target.provider}:${target.model}`, status: 'error', error: errMsg.slice(0, 140), latencyMs });
       lastError = `${target.label} -> ${errMsg}`;
     }
@@ -470,9 +549,11 @@ export async function runAgentBatch(params: {
   customerName: string;
   batchMessages: Array<{ id: string; text: string; media_type: string; media_meta: any; created_at?: any }>;
   existingConv: any;
+  allowCustomerLookup?: boolean;
 }): Promise<AgentRunResult> {
-  const { sql, settings, cfg, conversationId, channel, contactJid, phone, customerName, batchMessages, existingConv } = params;
+  const { sql, settings, cfg, conversationId, channel, contactJid, phone, customerName, batchMessages, existingConv, allowCustomerLookup } = params;
   const startedAt = Date.now();
+  const softDeadlineAt = startedAt + 45_000;
   const runId = `run-${Date.now()}-${randomBytes(4).toString('hex')}`;
   const guardrailFlags: string[] = [];
   const toolsCalled: Array<{ name: string; args: any; ok: boolean }> = [];
@@ -555,22 +636,22 @@ export async function runAgentBatch(params: {
 
   const tracer = createLangSmithTracer(cfg, {
     name: `joe-store-wa-agent-${channel}`,
-    inputs: {
+    inputs: redactSensitiveDataForTelemetry({
       conversationId,
       phone,
       customerName,
       batchCount: batchMessages.length,
       batch: batchMessages.map(m => ({ id: m.id, text: m.text, mediaType: m.media_type, quoted: m.media_meta?.quotedText || null })),
-    },
+    }),
     tags: ['joe-store', channel, cfg.mode],
-    metadata: { phone, contactJid, stage: existingConv?.stage || 'new' },
+    metadata: redactSensitiveDataForTelemetry({ phone, contactJid, stage: existingConv?.stage || 'new' }),
   });
 
   // Persist-run helper so every outcome is logged to Neon & LangSmith
   const saveRunAndTrace = async (status: AgentRunResult['status'], replies: AgentReplyBubble[], errMsg?: string) => {
     const latencyMs = Date.now() - startedAt;
     await tracer.finish({
-      outputs: { status, replies, modelUsed, guardrailFlags, toolsCalled },
+      outputs: redactSensitiveDataForTelemetry({ status, replies, modelUsed, guardrailFlags, toolsCalled }),
       error: errMsg,
       extra: {
         usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: totalTokens },
@@ -586,7 +667,7 @@ export async function runAgentBatch(params: {
       ) VALUES (
         ${runId}, ${conversationId}, ${channel}, ${tracer.rootRunId}, ${tracer.traceUrl},
         ${modelUsed}, ${JSON.stringify(fallbackAttempts)}::jsonb, ${JSON.stringify(toolsCalled)}::jsonb,
-        ${JSON.stringify(batchMessages.map(m => ({ id: m.id, text: m.text, media_type: m.media_type, quoted: m.media_meta?.quotedText || null })))}::jsonb,
+        ${JSON.stringify(redactSensitiveDataForTelemetry(batchMessages.map(m => ({ id: m.id, text: m.text, media_type: m.media_type, quoted: m.media_meta?.quotedText || null }))))}::jsonb,
         ${JSON.stringify(replies)}::jsonb, ${JSON.stringify(guardrailFlags)}::jsonb,
         ${promptTokens}, ${completionTokens}, ${totalTokens},
         ${estimatedCostUsd}, ${latencyMs}, ${status}, ${errMsg || null}
@@ -664,6 +745,7 @@ export async function runAgentBatch(params: {
     phone,
     customerName,
     groundedPrices,
+    allowCustomerLookup: allowCustomerLookup ?? true,
     onHandoff: () => { handedOff = true; },
     onCartCreated: (tok: string) => { createdCartToken = tok; },
     onGovernorateDetected: (gov: string) => { detectedGov = gov; },
@@ -740,8 +822,9 @@ export async function runAgentBatch(params: {
       const fastModel = isPureClosing ? 'fast-path:closing' : 'fast-path:greeting';
       const fastIntent = isPureClosing ? 'smalltalk' : 'smalltalk';
       const replies: AgentReplyBubble[] = [{ text: fastText, replyToMessageId: null }];
+      let fastSendOk = true;
       if (channel === 'whatsapp') {
-        await sendBubblesViaCrm({
+        const sr = await sendBubblesViaCrm({
           settings,
           cfg,
           jid: contactJid,
@@ -752,21 +835,24 @@ export async function runAgentBatch(params: {
           intent: fastIntent,
           sentiment: 'positive',
         });
+        fastSendOk = Boolean(sr[0]?.ok);
       }
       const outId = `ai-${Date.now()}-${randomBytes(4).toString('hex')}`;
       await sql`
         INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, media_meta, processed_by_ai, ai_run_id, sent_status)
-        VALUES (${outId}, ${conversationId}, 'outbound', 'ai_agent', ${fastText}, 'text', '{}'::jsonb, true, ${runId}, 'sent')
+        VALUES (${outId}, ${conversationId}, 'outbound', 'ai_agent', ${fastText}, 'text', '{}'::jsonb, true, ${runId}, ${fastSendOk ? 'sent' : 'failed'})
       `.catch(() => {});
-      await sql`
-        UPDATE ai_agent_conversations
-        SET last_bot_msg_at = NOW(), updated_at = NOW()
-        WHERE id = ${conversationId}
-      `.catch(() => {});
+      if (fastSendOk) {
+        await sql`
+          UPDATE ai_agent_conversations
+          SET last_bot_msg_at = NOW(), updated_at = NOW()
+          WHERE id = ${conversationId}
+        `.catch(() => {});
+      }
       modelUsed = fastModel;
-      const latencyMs = await saveRunAndTrace('ok', replies);
+      const latencyMs = await saveRunAndTrace(fastSendOk ? 'ok' : 'error', replies, fastSendOk ? undefined : 'CRM send failed');
       return {
-        status: 'ok',
+        status: fastSendOk ? 'ok' : 'error',
         runId,
         langsmithTraceUrl: tracer.traceUrl,
         modelUsed: fastModel,
@@ -783,14 +869,70 @@ export async function runAgentBatch(params: {
         latencyMs,
       };
     }
+
+    // 0-token off-topic pre-LLM guardrail (blocks recipes, homework, politics, sports, trivia, etc.)
+    if (!isNudgeMessage(combinedText) && isClearlyOffTopicMessage(combinedText)) {
+      const offTopicText = 'أنا مساعد المبيعات الخاص بمتجر جو ستور (JOE Store) بس 😊 أقدر أساعدك في أي سؤال عن منتجاتنا من موبايلات وسماعات وشواحن وساعات وجرابات، أو الأسعار والشحن وطلباتك!';
+      const offModel = 'fast-path:off_topic';
+      const replies: AgentReplyBubble[] = [{ text: offTopicText, replyToMessageId: null }];
+      let offSendOk = true;
+      if (channel === 'whatsapp') {
+        const sr = await sendBubblesViaCrm({
+          settings,
+          cfg,
+          jid: contactJid,
+          bubbles: replies,
+          readMessageIds: batchMessages.map(m => m.id),
+          modelUsed: offModel,
+          totalTokens: 0,
+          intent: 'off_topic',
+          sentiment: 'neutral',
+        });
+        offSendOk = Boolean(sr[0]?.ok);
+      }
+      const outId = `ai-${Date.now()}-${randomBytes(4).toString('hex')}`;
+      await sql`
+        INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, media_meta, processed_by_ai, ai_run_id, sent_status)
+        VALUES (${outId}, ${conversationId}, 'outbound', 'ai_agent', ${offTopicText}, 'text', '{}'::jsonb, true, ${runId}, ${offSendOk ? 'sent' : 'failed'})
+      `.catch(() => {});
+      if (offSendOk) {
+        await sql`
+          UPDATE ai_agent_conversations
+          SET last_bot_msg_at = NOW(), updated_at = NOW()
+          WHERE id = ${conversationId}
+        `.catch(() => {});
+      }
+      guardrailFlags.push('off_topic_blocked');
+      modelUsed = offModel;
+      const latencyMs = await saveRunAndTrace(offSendOk ? 'blocked' : 'error', replies, offSendOk ? undefined : 'CRM send failed');
+      return {
+        status: offSendOk ? 'blocked' : 'error',
+        reason: 'off_topic',
+        runId,
+        langsmithTraceUrl: tracer.traceUrl,
+        modelUsed: offModel,
+        replies,
+        stage: existingConv?.stage || 'new',
+        intent: 'off_topic',
+        sentiment: 'neutral',
+        toolsCalled,
+        guardrailFlags,
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        estimatedCostUsd: 0,
+        latencyMs,
+      };
+    }
   }
 
-  // Fetch recent conversation history (excluding current batch)
+  // Fetch recent conversation history (excluding current batch and system alert broadcasts)
   const batchIds = new Set(batchMessages.map(m => m.id));
   const histRows = await sql`
     SELECT id, direction, sender_role, text, media_type, media_meta, created_at
     FROM ai_agent_messages
     WHERE conversation_id = ${conversationId}
+      AND sender_role <> 'system'
     ORDER BY created_at DESC
     LIMIT ${cfg.history_window + batchMessages.length}
   `;
@@ -798,17 +940,6 @@ export async function runAgentBatch(params: {
     .filter((r: any) => !batchIds.has(r.id))
     .reverse()
     .slice(-cfg.history_window);
-
-  // Also seed previously verified AI agent quoted prices so follow-up turns citing
-  // the same product price (e.g. "R60i NC بـ 1590 جنيه") do not trigger false-positive rewrite passes.
-  for (const h of history) {
-    if (h.direction === 'outbound' && h.sender_role === 'ai_agent' && h.text) {
-      const prevNums = extractNumbersFromTexts([String(h.text)]);
-      prevNums.forEach(n => {
-        if (n >= 10) groundedPrices.add(n);
-      });
-    }
-  }
 
   // Pull brief Cairo time + customer memory summary
   const cairoNow = new Date().toLocaleString('ar-EG', {
@@ -858,13 +989,16 @@ export async function runAgentBatch(params: {
     query: combinedText,
     intentHint: existingConv?.stage || undefined,
     settings,
-  }).catch(() => ({
-    playbooks: [] as any[],
-    policies: [] as any[],
-    products: [] as any[],
-    custom: [] as any[],
-    mode: 'lexical_trgm' as const,
-  }));
+  }).catch((err: any) => {
+    console.warn('[AI Agent] RAG retrieval failed:', err?.message || err);
+    return {
+      playbooks: [] as any[],
+      policies: [] as any[],
+      products: [] as any[],
+      custom: [] as any[],
+      mode: 'lexical_trgm' as const,
+    };
+  });
   for (const p of rag.products) {
     if (p.live_product) {
       groundedPrices.add(p.live_product.price_egp);
@@ -935,22 +1069,29 @@ export async function runAgentBatch(params: {
 
   let finalRaw = '';
   try {
-    // Tool-calling agent loop (max 5 rounds)
+    // Tool-calling agent loop (max 5 rounds, bounded by remaining deadline budget)
+    let tracedMsgCursor = 0;
     for (let round = 0; round < 5; round++) {
-      const roundMessagesSnapshot = messages.map(m => ({ ...m }));
+      if (Date.now() > softDeadlineAt - 3500) {
+        if (!finalRaw) throw new Error('تجاوز الوقت المسموح لتنفيذ دورة الأدوات');
+        break;
+      }
+      const traceSlice = round === 0 ? messages.map(m => ({ ...m })) : messages.slice(tracedMsgCursor).map(m => ({ ...m }));
+      tracedMsgCursor = messages.length;
       const llmRunId = tracer.startChild({
         name: `llm-round-${round + 1}`,
         runType: 'llm',
-        inputs: {
-          messages: roundMessagesSnapshot,
-          messagesCount: roundMessagesSnapshot.length,
+        inputs: redactSensitiveDataForTelemetry({
+          messagesDelta: traceSlice,
+          messagesCount: messages.length,
           withTools: round < 4,
-        },
+        }),
       });
       const llmRes = await callLlmWithFailover({
         cfg,
         messages,
         withTools: round < 4,
+        deadlineAt: softDeadlineAt,
         fallbackAttempts,
       });
       modelUsed = llmRes.modelUsed;
@@ -1025,12 +1166,14 @@ export async function runAgentBatch(params: {
       cfg.reply_with_quote_when_nudged ? (nudgedQuoted?.id || null) : null
     );
 
-    // Post-generation verifier: ungrounded prices, forbidden restock ETA, and fake /product/ cart links
+    // Post-generation verifier: ungrounded prices, forbidden restock ETA (any unavailable reply), and fake cart links
     const allRepliesText = parsed.replies.map(r => r.text).join('\n');
     const priceCheck = verifyGroundedPrices(allRepliesText, groundedPrices, customerMentionedNumbers);
-    const hasForbiddenEta = toolsCalled.some(t => t.name === 'record_stock_request') && containsForbiddenRestockEta(allRepliesText);
-    const hasFakeCartUrl = hasFakeCartLinkLabel(allRepliesText);
-    if ((!priceCheck.ok && priceCheck.ungroundedPrices.length > 0) || hasForbiddenEta || hasFakeCartUrl) {
+    const mentionsUnavailable = toolsCalled.some(t => t.name === 'record_stock_request')
+      || /(?:خلصان|نفد|غير\s*متاح|مش\s*موجود|ناقص|out\s*of\s*stock)/i.test(allRepliesText);
+    const hasForbiddenEta = mentionsUnavailable && containsForbiddenRestockEta(allRepliesText);
+    const hasFakeCartUrl = hasFakeCartLinkLabel(allRepliesText, createdCartToken);
+    if (((!priceCheck.ok && priceCheck.ungroundedPrices.length > 0) || hasForbiddenEta || hasFakeCartUrl) && Date.now() < softDeadlineAt - 5000) {
       if (!priceCheck.ok && priceCheck.ungroundedPrices.length > 0) {
         guardrailFlags.push(`ungrounded_prices:${priceCheck.ungroundedPrices.join(',')}`);
       }
@@ -1048,7 +1191,7 @@ export async function runAgentBatch(params: {
           ? 'ممنوع تماماً تحديد أي موعد لتوفر المنتج الناقص (لا بكرة ولا خلال يومين ولا الأسبوع الجاي) لأننا لا نعرف موعد التوفر — قل فقط إنك أبلغت صاحب المحل/الإدارة وإننا سنتواصل فور توفره.'
           : '',
         hasFakeCartUrl
-          ? 'وضعت رابط صفحة منتج (/product/...) ووصفته خطأً بأنه "رابط السلة"! لو لم تنادِ create_cart_link أو لا تعرف محافظة العميل بعد، صفه بأنه "رابط المنتج" فقط واسأله عن المحافظة لتجهيز رابط السلة (/cart?c=...) — ولا تذكر سعر شحن مفترض.'
+          ? 'وضعت رابط صفحة منتج (/product/...) أو رابط سلة غير مطابق ووصفته خطأً بأنه "رابط السلة"! لو لم تنادِ create_cart_link أو لا تعرف محافظة العميل بعد، صفه بأنه "رابط المنتج" فقط واسأله عن المحافظة لتجهيز رابط السلة (/cart?c=...) — ولا تذكر سعر شحن مفترض.'
           : '',
       ].filter(Boolean).join(' ');
       const fixMessages = [
@@ -1062,12 +1205,13 @@ export async function runAgentBatch(params: {
       const fixRunId = tracer.startChild({
         name: 'llm-guardrail-fix',
         runType: 'llm',
-        inputs: { messages: fixMessages, reason: fixInstructions },
+        inputs: redactSensitiveDataForTelemetry({ reason: fixInstructions, assistantDraft: finalRaw.slice(0, 1500) }),
       });
       const fixRes = await callLlmWithFailover({
         cfg,
         messages: fixMessages,
         withTools: false,
+        deadlineAt: softDeadlineAt,
         fallbackAttempts,
       }).catch(() => null);
       if (fixRes?.message?.content) {
@@ -1078,11 +1222,11 @@ export async function runAgentBatch(params: {
         estimatedCostUsd += Number(fixRes.usage?.cost || 0);
         const [fixProv, ...fixModelParts] = String(fixRes.modelUsed || '').split(':');
         tracer.endChild(fixRunId, {
-          outputs: {
+          outputs: redactSensitiveDataForTelemetry({
             model: fixRes.modelUsed,
             content: String(fixRes.message.content),
             ...(fixRes.message?.reasoning_content ? { reasoning_content: String(fixRes.message.reasoning_content) } : {}),
-          },
+          }),
           extra: {
             usage: fixRes.usage,
             metadata: {
@@ -1094,11 +1238,17 @@ export async function runAgentBatch(params: {
           },
         });
         const reparsed = parseStructuredReplies(String(fixRes.message.content), nudgedQuoted?.id || null);
-        // Only adopt the rewrite if it produced clean non-truncated replies (never overwrite good text with broken JSON!)
+        // Re-verify the rewrite — only adopt if clean, non-truncated, and fixes the violations!
         if (reparsed.replies.length > 0 && !reparsed.recoveredFromBrokenJson && fixRes.finishReason !== 'length') {
-          parsed = reparsed;
-        } else if (reparsed.replies.length > 0 && hasFakeCartUrl) {
-          parsed = reparsed;
+          const rewriteText = reparsed.replies.map(r => r.text).join('\n');
+          const rewritePricesOk = verifyGroundedPrices(rewriteText, groundedPrices, customerMentionedNumbers).ok;
+          const rewriteEtaBad = mentionsUnavailable && containsForbiddenRestockEta(rewriteText);
+          const rewriteFakeCart = hasFakeCartLinkLabel(rewriteText, createdCartToken);
+          if ((rewritePricesOk || priceCheck.ok) && !rewriteEtaBad && !rewriteFakeCart) {
+            parsed = reparsed;
+          } else if (!rewriteFakeCart && !rewriteEtaBad && hasFakeCartUrl) {
+            parsed = reparsed;
+          }
         }
       } else {
         tracer.endChild(fixRunId, { error: 'guardrail_fix_failed_or_empty' });
@@ -1131,8 +1281,9 @@ export async function runAgentBatch(params: {
       };
     });
 
+    let sendResults: Array<{ ok: boolean; error?: string }> = bubblesToSend.map(() => ({ ok: true }));
     if (channel === 'whatsapp') {
-      await sendBubblesViaCrm({
+      sendResults = await sendBubblesViaCrm({
         settings,
         cfg,
         jid: contactJid,
@@ -1144,26 +1295,33 @@ export async function runAgentBatch(params: {
         sentiment: parsed.sentiment,
       });
     }
+    const anySent = sendResults.some(r => r.ok);
+    const allFailed = channel === 'whatsapp' && bubblesToSend.length > 0 && !anySent;
 
-    // Save outbound messages to DB
-    for (const b of bubblesToSend) {
-      const outId = `ai-${Date.now()}-${randomBytes(4).toString('hex')}`;
-      await sql`
-        INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, media_meta, processed_by_ai, ai_run_id, sent_status)
-        VALUES (${outId}, ${conversationId}, 'outbound', 'ai_agent', ${b.text}, 'text', ${JSON.stringify({ replyToMessageId: b.replyToMessageId || null })}::jsonb, true, ${runId}, 'sent')
-      `.catch(() => {});
-    }
+    // Persist outbound messages in parallel with accurate per-bubble delivery status
+    await Promise.all(
+      bubblesToSend.map((b, i) => {
+        const outId = `ai-${Date.now()}-${i}-${randomBytes(3).toString('hex')}`;
+        const ok = sendResults[i]?.ok !== false;
+        const err = sendResults[i]?.error || null;
+        return sql`
+          INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, media_meta, processed_by_ai, ai_run_id, sent_status, error_message)
+          VALUES (${outId}, ${conversationId}, 'outbound', 'ai_agent', ${b.text}, 'text', ${JSON.stringify({ replyToMessageId: b.replyToMessageId || null })}::jsonb, true, ${runId}, ${ok ? 'sent' : 'failed'}, ${err})
+        `.catch(() => {});
+      })
+    );
 
-    const nextStage = handedOff
+    const rawNextStage = handedOff
       ? 'handoff'
-      : createdCartToken
+      : (createdCartToken && anySent)
         ? 'cart_sent'
         : parsed.stage || existingConv?.stage || 'discovering';
+    const nextStage = String(rawNextStage || 'discovering').slice(0, 40);
 
     await sql`
       UPDATE ai_agent_conversations
       SET stage = ${nextStage},
-          last_bot_msg_at = NOW(),
+          last_bot_msg_at = CASE WHEN ${anySent} THEN NOW() ELSE last_bot_msg_at END,
           last_cart_token = COALESCE(${createdCartToken}, last_cart_token),
           preferred_governorate = COALESCE(${parsed.detectedGovernorate || detectedGov}, preferred_governorate),
           preferred_budget_max = COALESCE(${parsed.detectedBudgetMax || null}, preferred_budget_max),
@@ -1172,8 +1330,9 @@ export async function runAgentBatch(params: {
       WHERE id = ${conversationId}
     `.catch(() => {});
 
-    const status: AgentRunResult['status'] = handedOff ? 'handoff' : 'ok';
-    const latencyMs = await saveRunAndTrace(status, bubblesToSend);
+    const status: AgentRunResult['status'] = allFailed ? 'error' : (handedOff ? 'handoff' : 'ok');
+    const sendErr = allFailed ? (sendResults.find(r => r.error)?.error || 'CRM send failed') : undefined;
+    const latencyMs = await saveRunAndTrace(status, bubblesToSend, sendErr);
     return {
       status,
       runId,
@@ -1191,6 +1350,7 @@ export async function runAgentBatch(params: {
       totalTokens,
       estimatedCostUsd,
       latencyMs,
+      ...(sendErr ? { error: sendErr } : {}),
     };
   } catch (err: any) {
     const errMsg = String(err?.message || err);
@@ -1279,17 +1439,63 @@ export async function handleWhatsAppWebhookEvent(params: {
   skipDebounce?: boolean;
 }): Promise<Record<string, any>> {
   const { sql, settings, event, message, contact, skipDebounce } = params;
-  await ensureAiAgentSchema(sql);
-  const cfg = resolveAiAgentConfig(settings);
 
+  // Filter non-DM / ignored events BEFORE touching DDL or DB!
   const remoteJid = String(message?.remoteJid || contact?.jid || '').trim();
   if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid.endsWith('@broadcast') || remoteJid.endsWith('@newsletter')) {
     return { ok: true, skipped: 'non_dm' };
   }
+  if (event !== 'human_replied' && (event !== 'message_received' || message?.fromMe)) {
+    return { ok: true, skipped: 'ignored_event' };
+  }
+
+  await ensureAiAgentSchema(sql);
+  const cfg = resolveAiAgentConfig(settings);
+
   const rawPhone = message?.resolvedPhone || contact?.phone || remoteJid.split('@')[0];
   const phone = normalizeDigitsPhone(rawPhone);
   const customerName = String(contact?.name || message?.senderName || '').trim();
   const convId = buildConversationId('whatsapp', remoteJid);
+
+  if (event === 'human_replied') {
+    const isSystemBroadcast = isAutomatedSystemBroadcast(message?.text || '');
+    // Do NOT inject automated admin/system broadcasts into customer LLM conversation threads
+    if (isSystemBroadcast) {
+      return { ok: true, skipped: 'automated_system_broadcast' };
+    }
+    await sql`
+      INSERT INTO ai_agent_conversations (id, channel, contact_jid, phone, customer_name, stage, updated_at)
+      VALUES (${convId}, 'whatsapp', ${remoteJid}, ${phone || null}, ${customerName || null}, 'new', NOW())
+      ON CONFLICT (id) DO UPDATE SET
+        phone = COALESCE(NULLIF(EXCLUDED.phone, ''), ai_agent_conversations.phone),
+        customer_name = COALESCE(NULLIF(EXCLUDED.customer_name, ''), ai_agent_conversations.customer_name),
+        updated_at = NOW()
+    `;
+    if (message?.id && message?.text) {
+      await sql`
+        INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, processed_by_ai, sent_status)
+        VALUES (${String(message.id)}, ${convId}, 'outbound', 'human_agent', ${String(message.text)}, ${String(message.mediaType || 'text')}, true, 'sent')
+        ON CONFLICT (id) DO NOTHING
+      `;
+    }
+    // Preserve permanent manual/handoff pauses (paused_until = NULL when already permanently paused)
+    await sql`
+      UPDATE ai_agent_conversations
+      SET bot_paused = true,
+          paused_until = CASE
+            WHEN bot_paused = true AND paused_until IS NULL THEN NULL
+            ELSE NOW() + (${cfg.human_pause_minutes} * INTERVAL '1 minute')
+          END,
+          pause_reason = CASE
+            WHEN bot_paused = true AND paused_until IS NULL THEN COALESCE(pause_reason, 'رد موظف بشري يدوياً')
+            ELSE 'رد موظف بشري يدوياً — إيقاف مؤقت تلقائي'
+          END,
+          last_human_msg_at = NOW(),
+          updated_at = NOW()
+      WHERE id = ${convId}
+    `;
+    return { ok: true, pausedMinutes: cfg.human_pause_minutes };
+  }
 
   // Ensure conversation row exists & auto-resume expired human pauses
   await sql`
@@ -1303,46 +1509,69 @@ export async function handleWhatsAppWebhookEvent(params: {
       updated_at = NOW()
   `;
 
-  if (event === 'human_replied') {
-    const isSystemBroadcast = isAutomatedSystemBroadcast(message?.text || '');
-    if (message?.id && message?.text) {
-      await sql`
-        INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, processed_by_ai, sent_status)
-        VALUES (${String(message.id)}, ${convId}, 'outbound', ${isSystemBroadcast ? 'system' : 'human_agent'}, ${String(message.text)}, ${String(message.mediaType || 'text')}, true, 'sent')
-        ON CONFLICT (id) DO NOTHING
-      `;
-    }
-    if (isSystemBroadcast) {
-      return { ok: true, skipped: 'automated_system_broadcast' };
-    }
-    await sql`
-      UPDATE ai_agent_conversations
-      SET bot_paused = true,
-          paused_until = NOW() + (${cfg.human_pause_minutes} * INTERVAL '1 minute'),
-          pause_reason = 'رد موظف بشري يدوياً — إيقاف مؤقت تلقائي',
-          last_human_msg_at = NOW(),
-          updated_at = NOW()
-      WHERE id = ${convId}
-    `;
-    return { ok: true, pausedMinutes: cfg.human_pause_minutes };
-  }
-
-  if (event !== 'message_received' || message?.fromMe) {
-    return { ok: true, skipped: 'ignored_event' };
-  }
-
   const msgId = String(message.id || `wa-${Date.now()}-${randomBytes(4).toString('hex')}`);
   const mediaType = message.mediaType || 'text';
   const mediaMeta: Record<string, any> = { ...(message.mediaMeta || {}) };
 
-  // Pre-process media (voice notes / images / location pin)
+  // Idempotent insert FIRST so webhook retries NEVER pay for duplicate Whisper/Vision calls!
+  const inserted = await sql`
+    INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, media_meta, processed_by_ai, sent_status)
+    VALUES (${msgId}, ${convId}, 'inbound', 'customer', ${String(message.text || '')}, ${mediaType}, ${JSON.stringify(mediaMeta)}::jsonb, false, 'received')
+    ON CONFLICT (id) DO NOTHING
+    RETURNING id
+  `;
+  if (!inserted.length) {
+    return { ok: true, skipped: 'duplicate_message' };
+  }
+
+  const debounceSec = skipDebounce ? 0 : Math.min(10, cfg.debounce_seconds);
+  await sql`
+    UPDATE ai_agent_conversations
+    SET last_customer_msg_at = NOW(),
+        message_count = message_count + 1,
+        pending_debounce_at = NOW() + (${debounceSec} * INTERVAL '1 second'),
+        updated_at = NOW()
+    WHERE id = ${convId}
+  `;
+
+  // Check bot_paused, enabled, mode, and rate limit BEFORE expensive Whisper/Vision API calls!
+  const convCheck = await sql`SELECT bot_paused FROM ai_agent_conversations WHERE id = ${convId} LIMIT 1`;
+  const isPaused = Boolean(convCheck[0]?.bot_paused) || Number(contact?.bot_paused) === 1;
+  if (isPaused || !cfg.enabled || cfg.mode === 'disabled') {
+    await sql`UPDATE ai_agent_messages SET processed_by_ai = true, sent_status = 'skipped' WHERE id = ${msgId}`;
+    return { ok: true, skipped: isPaused ? 'bot_paused' : 'agent_disabled' };
+  }
+  const preMode = shouldAgentRespondByMode({
+    cfg,
+    phone,
+    text: String(message.text || ''),
+    hasMedia: mediaType !== 'text',
+  });
+  if (!preMode.respond) {
+    await sql`UPDATE ai_agent_messages SET processed_by_ai = true, sent_status = 'skipped' WHERE id = ${msgId}`;
+    return { ok: true, skipped: preMode.reason };
+  }
+  const rlPre = await checkRateLimit(sql, {
+    key: `ai_wa_pre:${normalizeDigitsPhone(phone) || remoteJid}`,
+    maxHits: cfg.max_messages_per_minute,
+    windowSeconds: 60,
+  });
+  if (!rlPre.allowed) {
+    await sql`UPDATE ai_agent_messages SET processed_by_ai = true, sent_status = 'rate_limited' WHERE id = ${msgId}`;
+    return { ok: true, skipped: 'rate_limited' };
+  }
+
+  // Now pre-process media (Whisper / Vision / Location pin) ONLY for active, non-duplicate, allowed messages
+  let mediaMetaUpdated = false;
   if (mediaType === 'audio' && message.mediaBase64) {
     const tr = await transcribeVoiceNote({ cfg, base64: message.mediaBase64, mimeType: message.mimeType || undefined });
     if (tr.ok && tr.text) {
       mediaMeta.transcription = tr.text;
       mediaMeta.transcriptionProvider = tr.provider;
+      mediaMetaUpdated = true;
     } else if (tr.error) {
       mediaMeta.transcriptionError = tr.error;
+      mediaMetaUpdated = true;
     }
   } else if (mediaType === 'image' && message.mediaBase64 && !mediaMeta.isSticker) {
     const vis = await analyzeCustomerImage({
@@ -1356,12 +1585,15 @@ export async function handleWhatsAppWebhookEvent(params: {
       mediaMeta.isReceipt = vis.isReceipt;
       if (vis.productQuery) mediaMeta.productQuery = vis.productQuery;
       if (vis.receiptData) mediaMeta.receiptData = vis.receiptData;
+      mediaMetaUpdated = true;
     } else if (vis.error) {
       mediaMeta.visionError = vis.error;
+      mediaMetaUpdated = true;
     }
   } else if (mediaType === 'location' && mediaMeta.location) {
     const locRes = resolveGovernorateFromLocation(mediaMeta.location);
     mediaMeta.locationHint = locRes.hintText;
+    mediaMetaUpdated = true;
     if (locRes.governorateName) {
       mediaMeta.resolvedGovernorate = locRes.governorateName;
       await sql`
@@ -1371,61 +1603,43 @@ export async function handleWhatsAppWebhookEvent(params: {
       `;
     }
   }
-
-  // Insert inbound message (idempotent by WhatsApp message ID)
-  const inserted = await sql`
-    INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, media_meta, processed_by_ai, sent_status)
-    VALUES (${msgId}, ${convId}, 'inbound', 'customer', ${String(message.text || '')}, ${mediaType}, ${JSON.stringify(mediaMeta)}::jsonb, false, 'received')
-    ON CONFLICT (id) DO NOTHING
-    RETURNING id
-  `;
-  if (!inserted.length) {
-    return { ok: true, skipped: 'duplicate_message' };
-  }
-
-  const debounceSec = skipDebounce ? 0 : cfg.debounce_seconds;
-  await sql`
-    UPDATE ai_agent_conversations
-    SET last_customer_msg_at = NOW(),
-        message_count = message_count + 1,
-        pending_debounce_at = NOW() + (${debounceSec} * INTERVAL '1 second'),
-        updated_at = NOW()
-    WHERE id = ${convId}
-  `;
-
-  // Respect CRM-side or local bot_paused before waiting
-  const convCheck = await sql`SELECT * FROM ai_agent_conversations WHERE id = ${convId} LIMIT 1`;
-  const conv = convCheck[0];
-  if (conv?.bot_paused || Number(contact?.bot_paused) === 1 || !cfg.enabled || cfg.mode === 'disabled') {
-    await sql`UPDATE ai_agent_messages SET processed_by_ai = true, sent_status = 'skipped' WHERE id = ${msgId}`;
-    return { ok: true, skipped: conv?.bot_paused || Number(contact?.bot_paused) === 1 ? 'bot_paused' : 'agent_disabled' };
+  if (mediaMetaUpdated) {
+    await sql`
+      UPDATE ai_agent_messages SET media_meta = ${JSON.stringify(mediaMeta)}::jsonb WHERE id = ${msgId}
+    `.catch(() => {});
   }
 
   // Atomic serverless debounce wait — lets rapid-fire messages coalesce into 1 smart batch!
   if (debounceSec > 0) {
     await sleep(debounceSec * 1000 + 250);
     const recheck = await sql`
-      SELECT pending_debounce_at, (pending_debounce_at > NOW()) AS still_waiting
+      SELECT bot_paused, pending_debounce_at, (pending_debounce_at > NOW()) AS still_waiting
       FROM ai_agent_conversations
       WHERE id = ${convId}
       LIMIT 1
     `;
+    if (recheck[0]?.bot_paused) {
+      await sql`UPDATE ai_agent_messages SET processed_by_ai = true, sent_status = 'skipped' WHERE id = ${msgId}`;
+      return { ok: true, skipped: 'bot_paused_during_debounce' };
+    }
     if (recheck[0]?.still_waiting) {
       return { ok: true, skipped: 'coalesced_into_newer_batch' };
     }
   }
 
-  // Claim lock atomically so concurrent serverless invocations never double-reply
+  // Claim lock atomically using dedicated `debounce_locked_at` (never self-renewed by `updated_at`!)
   const lockToken = randomBytes(8).toString('hex');
   const claimed = await sql`
     UPDATE ai_agent_conversations
-    SET debounce_lock_token = ${lockToken}
+    SET debounce_lock_token = ${lockToken},
+        debounce_locked_at = NOW()
     WHERE id = ${convId}
-      AND (debounce_lock_token IS NULL OR updated_at < NOW() - INTERVAL '45 seconds')
+      AND bot_paused = false
+      AND (debounce_lock_token IS NULL OR debounce_locked_at IS NULL OR debounce_locked_at < NOW() - INTERVAL '45 seconds')
     RETURNING *
   `;
   if (!claimed.length) {
-    return { ok: true, skipped: 'locked_by_active_batch' };
+    return { ok: true, skipped: 'locked_or_paused' };
   }
 
   try {
@@ -1444,7 +1658,7 @@ export async function handleWhatsAppWebhookEvent(params: {
     const ids = unprocessed.map((r: any) => r.id);
     await sql`
       UPDATE ai_agent_messages
-      SET processed_by_ai = true, batch_id = ${batchId}
+      SET batch_id = ${batchId}
       WHERE id = ANY(${ids})
     `;
 
@@ -1459,56 +1673,104 @@ export async function handleWhatsAppWebhookEvent(params: {
       customerName,
       batchMessages: unprocessed,
       existingConv: claimed[0],
+      allowCustomerLookup: true,
     });
+
+    // Only mark messages processed after terminal outcome (leave false on retryable error!)
+    if (result.status !== 'error') {
+      await sql`
+        UPDATE ai_agent_messages
+        SET processed_by_ai = true, sent_status = ${result.status === 'skipped' ? 'skipped' : 'processed'}
+        WHERE id = ANY(${ids})
+      `.catch(() => {});
+    } else {
+      await sql`
+        UPDATE ai_agent_messages
+        SET batch_id = NULL, sent_status = 'retry_pending', error_message = ${String(result.error || '').slice(0, 200)}
+        WHERE id = ANY(${ids})
+      `.catch(() => {});
+    }
     return { ok: true, ...result };
   } finally {
     await sql`
       UPDATE ai_agent_conversations
-      SET debounce_lock_token = NULL, pending_debounce_at = NULL
+      SET debounce_lock_token = NULL, debounce_locked_at = NULL, pending_debounce_at = NULL
       WHERE id = ${convId} AND debounce_lock_token = ${lockToken}
     `.catch(() => {});
   }
 }
 
 /**
- * Abandoned Cart follow-up job (sends at most 1 gentle reminder per converted cart link).
+ * Abandoned Cart follow-up job (sends at most 1 gentle reminder per cart/phone window).
  */
 export async function runAbandonedCartFollowups(sql: any, settings: any): Promise<{ sent: number; checked: number }> {
   await ensureAiAgentSchema(sql);
   const cfg = resolveAiAgentConfig(settings);
-  if (!cfg.enabled || !cfg.abandoned_cart_followup_enabled) {
+  if (!cfg.enabled || !cfg.abandoned_cart_followup_enabled || cfg.mode !== 'live_all') {
     return { sent: 0, checked: 0 };
   }
 
   const delayHours = Math.max(0.5, Number(cfg.abandoned_cart_delay_hours || 3));
-  const candidates = await sql`
-    SELECT c.id, c.contact_jid, c.phone, c.customer_name, c.last_cart_token, l.status AS cart_status
-    FROM ai_agent_conversations c
-    JOIN ai_agent_cart_links l ON l.token = c.last_cart_token
-    WHERE c.channel = 'whatsapp'
-      AND c.bot_paused = false
-      AND c.stage = 'cart_sent'
-      AND c.followup_sent_at IS NULL
-      AND l.status IN ('active', 'opened')
-      AND l.expires_at > NOW()
-      AND c.last_bot_msg_at < NOW() - (${delayHours} * INTERVAL '1 hour')
-      AND c.last_bot_msg_at > NOW() - INTERVAL '48 hours'
-    LIMIT 20
-  `;
+  const [candidates, storefrontCarts] = await Promise.all([
+    sql`
+      SELECT c.id, c.contact_jid, c.phone, c.customer_name, c.last_cart_token, l.status AS cart_status
+      FROM ai_agent_conversations c
+      JOIN ai_agent_cart_links l ON l.token = c.last_cart_token
+      WHERE c.channel = 'whatsapp'
+        AND c.bot_paused = false
+        AND c.stage = 'cart_sent'
+        AND c.followup_sent_at IS NULL
+        AND l.status IN ('active', 'opened')
+        AND l.expires_at > NOW()
+        AND c.last_bot_msg_at < NOW() - (${delayHours} * INTERVAL '1 hour')
+        AND c.last_bot_msg_at > NOW() - INTERVAL '48 hours'
+        AND NOT EXISTS (
+          SELECT 1 FROM ai_agent_cart_reminders r
+          WHERE r.reminder_key = ('wa_cart:' || c.last_cart_token)
+        )
+      LIMIT 10
+    `,
+    sql`
+      SELECT session_id, customer_name, customer_phone, items, subtotal, last_updated_at
+      FROM active_carts
+      WHERE recovered = false
+        AND customer_phone IS NOT NULL
+        AND LENGTH(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g')) >= 10
+        AND jsonb_typeof(items) = 'array'
+        AND jsonb_array_length(items) > 0
+        AND last_updated_at < NOW() - (${delayHours} * INTERVAL '1 hour')
+        AND last_updated_at > NOW() - INTERVAL '48 hours'
+      ORDER BY last_updated_at DESC
+      LIMIT 10
+    `.catch(() => []),
+  ]);
 
   let sent = 0;
-  let storefrontChecked = 0;
 
-  // 1. WhatsApp AI-created cart links (conversations where we have phone/JID)
-  for (const row of candidates) {
+  const runBounded = async <T>(items: T[], limit: number, fn: (item: T) => Promise<void>) => {
+    let idx = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(limit, items.length) }, async () => {
+        while (idx < items.length) await fn(items[idx++]);
+      })
+    );
+  };
+
+  // 1. WhatsApp AI-created cart links
+  await runBounded(candidates, 3, async (row: any) => {
     const reminderKey = `wa_cart:${row.last_cart_token}`;
-    const already = await sql`SELECT reminder_key FROM ai_agent_cart_reminders WHERE reminder_key = ${reminderKey} LIMIT 1`.catch(() => []);
-    if (already.length > 0) continue;
+    const claimed = await sql`
+      INSERT INTO ai_agent_cart_reminders (reminder_key, channel, phone)
+      VALUES (${reminderKey}, 'whatsapp', ${row.phone || null})
+      ON CONFLICT (reminder_key) DO NOTHING
+      RETURNING reminder_key
+    `.catch(() => []);
+    if (!claimed.length) return;
 
     const cartUrl = `${cfg.store_public_url}/cart?c=${encodeURIComponent(row.last_cart_token)}`;
     const text = cfg.abandoned_cart_message
-      .replace(/\{customer_name\}/g, row.customer_name || 'فندم')
-      .replace(/\{cart_url\}/g, cartUrl);
+      .replace(/\{customer_name\}/g, () => row.customer_name || 'فندم')
+      .replace(/\{cart_url\}/g, () => cartUrl);
 
     const res = await sendBubblesViaCrm({
       settings,
@@ -1524,49 +1786,39 @@ export async function runAbandonedCartFollowups(sql: any, settings: any): Promis
 
     if (res[0]?.ok) {
       sent++;
-      await sql`
-        INSERT INTO ai_agent_cart_reminders (reminder_key, channel, phone)
-        VALUES (${reminderKey}, 'whatsapp', ${row.phone || null})
-        ON CONFLICT (reminder_key) DO NOTHING
-      `.catch(() => {});
-      await sql`UPDATE ai_agent_conversations SET followup_sent_at = NOW(), updated_at = NOW() WHERE id = ${row.id}`;
       const msgId = `ai-fu-${Date.now()}-${randomBytes(3).toString('hex')}`;
-      await sql`
-        INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, processed_by_ai, sent_status)
-        VALUES (${msgId}, ${row.id}, 'outbound', 'ai_agent', ${text}, 'text', true, 'sent')
-      `.catch(() => {});
+      await Promise.all([
+        sql`UPDATE ai_agent_conversations SET followup_sent_at = NOW(), updated_at = NOW() WHERE id = ${row.id}`.catch(() => {}),
+        sql`
+          INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, processed_by_ai, sent_status)
+          VALUES (${msgId}, ${row.id}, 'outbound', 'ai_agent', ${text}, 'text', true, 'sent')
+        `.catch(() => {}),
+      ]);
+    } else {
+      await sql`DELETE FROM ai_agent_cart_reminders WHERE reminder_key = ${reminderKey}`.catch(() => {});
     }
-  }
+  });
 
-  // 2. Storefront active_carts where we HAVE a valid Egyptian phone number (1 reminder per session/cart)
-  const storefrontCarts = await sql`
-    SELECT session_id, customer_name, customer_phone, items, subtotal, last_updated_at
-    FROM active_carts
-    WHERE recovered = false
-      AND customer_phone IS NOT NULL
-      AND LENGTH(REGEXP_REPLACE(customer_phone, '[^0-9]', '', 'g')) >= 10
-      AND jsonb_typeof(items) = 'array'
-      AND jsonb_array_length(items) > 0
-      AND last_updated_at < NOW() - (${delayHours} * INTERVAL '1 hour')
-      AND last_updated_at > NOW() - INTERVAL '48 hours'
-    ORDER BY last_updated_at DESC
-    LIMIT 20
-  `.catch(() => []);
-  storefrontChecked = storefrontCarts.length;
-
-  for (const sc of storefrontCarts) {
+  // 2. Storefront active_carts where we have a valid Egyptian phone number
+  await runBounded(storefrontCarts, 3, async (sc: any) => {
     const cleanPhone = normalizeDigitsPhone(sc.customer_phone);
-    if (!/^201[0125][0-9]{8}$/.test(cleanPhone)) continue;
+    if (!/^201[0125][0-9]{8}$/.test(cleanPhone)) return;
     const reminderKey = `store_cart:${sc.session_id}:${Math.round(Number(sc.subtotal || 0))}`;
-    const already = await sql`
-      SELECT reminder_key FROM ai_agent_cart_reminders
-      WHERE reminder_key = ${reminderKey}
-         OR (phone = ${cleanPhone} AND sent_at >= NOW() - INTERVAL '24 hours')
+    const recentPhone = await sql`
+      SELECT 1 FROM ai_agent_cart_reminders
+      WHERE phone = ${cleanPhone} AND sent_at >= NOW() - INTERVAL '24 hours'
       LIMIT 1
     `.catch(() => []);
-    if (already.length > 0) continue;
+    if (recentPhone.length > 0) return;
 
-    // Create a server-backed cart link from the stored product IDs + quantities only
+    const claimed = await sql`
+      INSERT INTO ai_agent_cart_reminders (reminder_key, channel, phone, session_id)
+      VALUES (${reminderKey}, 'whatsapp', ${cleanPhone}, ${sc.session_id})
+      ON CONFLICT (reminder_key) DO NOTHING
+      RETURNING reminder_key
+    `.catch(() => []);
+    if (!claimed.length) return;
+
     const rawItems: any[] = Array.isArray(sc.items) ? sc.items : [];
     const safeItems = rawItems
       .map(it => ({
@@ -1576,18 +1828,31 @@ export async function runAbandonedCartFollowups(sql: any, settings: any): Promis
         storage: it?.selected_storage ? String(it.selected_storage).slice(0, 60) : undefined,
       }))
       .filter(it => it.product_id);
-    if (!safeItems.length) continue;
+    if (!safeItems.length) {
+      await sql`DELETE FROM ai_agent_cart_reminders WHERE reminder_key = ${reminderKey}`.catch(() => {});
+      return;
+    }
 
-    const token = randomBytes(9).toString('base64url');
-    await sql`
-      INSERT INTO ai_agent_cart_links (token, customer_phone, items, status)
-      VALUES (${token}, ${cleanPhone}, ${JSON.stringify(safeItems)}::jsonb, 'active')
-    `.catch(() => {});
+    const token = randomBytes(12).toString('base64url');
+    let insertedCart: any[] = [];
+    try {
+      insertedCart = await sql`
+        INSERT INTO ai_agent_cart_links (token, customer_phone, items, status)
+        VALUES (${token}, ${cleanPhone}, ${JSON.stringify(safeItems)}::jsonb, 'active')
+        RETURNING token
+      `;
+    } catch {
+      insertedCart = [];
+    }
+    if (!insertedCart.length) {
+      await sql`DELETE FROM ai_agent_cart_reminders WHERE reminder_key = ${reminderKey}`.catch(() => {});
+      return;
+    }
 
     const cartUrl = `${cfg.store_public_url}/cart?c=${encodeURIComponent(token)}`;
     const text = cfg.abandoned_cart_message
-      .replace(/\{customer_name\}/g, sc.customer_name || 'فندم')
-      .replace(/\{cart_url\}/g, cartUrl);
+      .replace(/\{customer_name\}/g, () => sc.customer_name || 'فندم')
+      .replace(/\{cart_url\}/g, () => cartUrl);
 
     const res = await sendBubblesViaCrm({
       settings,
@@ -1603,13 +1868,13 @@ export async function runAbandonedCartFollowups(sql: any, settings: any): Promis
 
     if (res[0]?.ok) {
       sent++;
-      await sql`
-        INSERT INTO ai_agent_cart_reminders (reminder_key, channel, phone, session_id)
-        VALUES (${reminderKey}, 'whatsapp', ${cleanPhone}, ${sc.session_id})
-        ON CONFLICT (reminder_key) DO NOTHING
-      `.catch(() => {});
+    } else {
+      await Promise.all([
+        sql`DELETE FROM ai_agent_cart_reminders WHERE reminder_key = ${reminderKey}`.catch(() => {}),
+        sql`DELETE FROM ai_agent_cart_links WHERE token = ${token}`.catch(() => {}),
+      ]);
     }
-  }
+  });
 
-  return { sent, checked: candidates.length + storefrontChecked };
+  return { sent, checked: candidates.length + storefrontCarts.length };
 }

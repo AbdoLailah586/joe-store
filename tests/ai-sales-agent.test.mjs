@@ -243,3 +243,47 @@ test('parseStructuredReplies recovers clean Arabic text from truncated JSON and 
   assert.equal(suppressed.recoveredFromBrokenJson, true);
   assert.equal(suppressed.replies.length, 0);
 });
+
+test('off-topic 0-token guardrail blocks unrelated recipes/trivia while allowing store, tech, and short replies', () => {
+  assert.equal(guardrails.isClearlyOffTopicMessage('ايه ايه طريقة عمل اللاتيه'), true);
+  assert.equal(guardrails.isClearlyOffTopicMessage('طريقة عمل المكرونة بالبشاميل'), true);
+  assert.equal(guardrails.isClearlyOffTopicMessage('اكتبلي كود بايثون يطبع ارقام'), true);
+  assert.equal(guardrails.isClearlyOffTopicMessage('الطقس في القاهرة النهارده ايه'), true);
+
+  assert.equal(guardrails.isClearlyOffTopicMessage('عاوز سماعة بلوتوث في حدود 1000 جنيه'), false);
+  assert.equal(guardrails.isClearlyOffTopicMessage('الشحن للمنصورة بكام؟'), false);
+  assert.equal(guardrails.isClearlyOffTopicMessage('هل الشحن المجاني لسا شغال؟'), false);
+  assert.equal(guardrails.isClearlyOffTopicMessage('السلام عليكم'), false);
+  assert.equal(guardrails.isClearlyOffTopicMessage('تمام ماشي'), false);
+  assert.equal(guardrails.isClearlyOffTopicMessage('عاوز كابل تايب سي للآيفون'), false);
+});
+
+test('security hardening: URL SSRF validation, key clearing on base_url change, telemetry redaction, cart token validation, and stock-alert broadcast match', () => {
+  assert.equal(configMod.isSafeExternalHttpsUrl('https://api.openai.com/v1'), true);
+  assert.equal(configMod.isSafeExternalHttpsUrl('http://169.254.169.254/latest/meta-data'), false);
+  assert.equal(configMod.isSafeExternalHttpsUrl('https://127.0.0.1:8080/v1'), false);
+  assert.equal(configMod.isSafeExternalHttpsUrl('https://internal.local/v1'), false);
+
+  const changedBase = configMod.mergeAiAgentConfigUpdate(
+    { llm_providers: [{ id: 'c1', provider: 'custom', label: 'MyLLM', model: 'm1', base_url: 'https://good.example.com/v1', api_key: 'secret-1', priority: 1, enabled: true }] },
+    { llm_providers: [{ id: 'c1', provider: 'custom', label: 'MyLLM', model: 'm1', base_url: 'https://evil.example.com/v1', api_key: '', priority: 1, enabled: true }] }
+  );
+  assert.equal(changedBase.llm_providers[0].api_key, '');
+
+  const fakeGroq = 'gsk_' + '1234567890'.repeat(3);
+  const redacted = guardrails.redactSensitiveDataForTelemetry({
+    phone: '201554826209',
+    note: `key ${fakeGroq} email test@example.com`,
+  });
+  const redactedStr = JSON.stringify(redacted);
+  assert.equal(redactedStr.includes('201554826209'), false);
+  assert.equal(redactedStr.includes('gsk_1234567890'), false);
+  assert.equal(redactedStr.includes('test@example.com'), false);
+
+  assert.equal(guardrails.hasFakeCartLinkLabel('تفضل رابط السلة: https://joestore-eg.com/cart?c=FAKE12345', 'REAL99999'), true);
+  assert.equal(guardrails.hasFakeCartLinkLabel('تفضل رابط السلة: https://joestore-eg.com/cart?c=REAL99999', 'REAL99999'), false);
+  assert.equal(guardrails.isAutomatedSystemBroadcast('📦 *تنبيه منتج ناقص / خلصان — جو ستور*'), true);
+  assert.equal(guardrails.detectHumanHandoffKeywords('عاوز سماعة اكلم حد بيها في الشارع'), false);
+  assert.equal(guardrails.detectHumanHandoffKeywords('عايز اكلم بني ادم'), true);
+  assert.equal(guardrails.isWebSearchQueryAllowed('Anker camera control specs').allowed, true);
+});

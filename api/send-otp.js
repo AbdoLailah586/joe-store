@@ -95,7 +95,7 @@ export default async function handler(req, res, deps) {
     }
 
     // 3. Resolve dynamic template values (escaped to neutralize HTML/phishing injection in emails)
-    const headerTitle = String(templateConfig.email_header_title || templateConfig.store_name_ar || 'JOE Store | متجر جو ستور').slice(0, 140);
+    const headerTitle = String(templateConfig.email_header_title || templateConfig.store_name_ar || 'JOE Store | متجر جو ستور').replace(/[\r\n"]/g, ' ').trim().slice(0, 140);
     const headerSubtitle = String(templateConfig.email_header_subtitle || 'وجهتك الموثوقة للهواتف والإكسسوارات الأصلية - المنصورة').slice(0, 200);
     const welcomeMsg = String(templateConfig.email_welcome_msg || 'سعداء بانضمامك إلى عائلة جو ستور. لإتمام إنشاء حسابك والتحقق من بريدك الإلكتروني، يرجى استخدام رمز الأمان التالي:').slice(0, 600);
     const supportPhone = String(templateConfig.email_support_phone || templateConfig.store_phone || '01554826209').slice(0, 40);
@@ -208,9 +208,9 @@ export default async function handler(req, res, deps) {
                 user: SMTP_USER,
                 pass: SMTP_PASS
               },
-              connectionTimeout: 10000,
-              greetingTimeout: 10000,
-              socketTimeout: 15000
+              connectionTimeout: 4000,
+              greetingTimeout: 4000,
+              socketTimeout: 5000
             }
           : {
               host: SMTP_HOST,
@@ -220,9 +220,9 @@ export default async function handler(req, res, deps) {
                 user: SMTP_USER,
                 pass: SMTP_PASS
               },
-              connectionTimeout: 10000,
-              greetingTimeout: 10000,
-              socketTimeout: 15000
+              connectionTimeout: 4000,
+              greetingTimeout: 4000,
+              socketTimeout: 5000
             };
 
         const transporter = nodemailer.createTransport(transporterConfig);
@@ -248,7 +248,7 @@ export default async function handler(req, res, deps) {
     if (!deliverySuccess && BREVO_API_KEY) {
       try {
         const brevoController = new AbortController();
-        const brevoTimer = setTimeout(() => brevoController.abort(), 10000);
+        const brevoTimer = setTimeout(() => brevoController.abort(), 4500);
         const brevoRes = await fetch('https://api.brevo.com/v3/smtp/email', {
           method: 'POST',
           signal: brevoController.signal,
@@ -283,7 +283,7 @@ export default async function handler(req, res, deps) {
     if (!deliverySuccess && !SMTP_USER && RESEND_API_KEY) {
       try {
         const resendController = new AbortController();
-        const resendTimer = setTimeout(() => resendController.abort(), 10000);
+        const resendTimer = setTimeout(() => resendController.abort(), 4500);
         const resendRes = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           signal: resendController.signal,

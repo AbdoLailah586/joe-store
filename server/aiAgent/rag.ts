@@ -27,6 +27,9 @@ export interface RagRetrievedChunk {
   };
 }
 
+let ragSchemaReadyPromise: Promise<void> | null = null;
+let geminiEmbedCooldownUntil = 0;
+
 function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
@@ -57,6 +60,7 @@ export async function embedTextWithGemini(params: {
 }): Promise<number[] | null> {
   const { text, taskType, apiKey, title } = params;
   if (!apiKey || !text.trim()) return null;
+  if (Date.now() < geminiEmbedCooldownUntil) return null;
   try {
     const body: Record<string, any> = {
       model: `models/${EMBED_MODEL}`,
@@ -68,48 +72,67 @@ export async function embedTextWithGemini(params: {
       body.title = title.slice(0, 200);
     }
     const res = await fetchWithTimeout(
-      `https://generativelanguage.googleapis.com/v1beta/models/${EMBED_MODEL}:embedContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${EMBED_MODEL}:embedContent`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         body: JSON.stringify(body),
       },
-      12000
+      9000
     );
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      if (res.status === 429 || res.status === 401 || res.status === 403) {
+        geminiEmbedCooldownUntil = Date.now() + 60_000;
+      }
+      console.warn(`[RAG] Gemini embed HTTP ${res.status}:`, errBody.slice(0, 160));
+      return null;
+    }
     const data: any = await res.json();
     const values = data?.embedding?.values;
     if (!Array.isArray(values) || values.length !== EMBED_DIM) return null;
     return l2Normalize(values.map(Number));
-  } catch {
+  } catch (err: any) {
+    console.warn('[RAG] Gemini embed failed:', err?.message || err);
     return null;
   }
 }
 
 export async function ensureAiRagSchema(sql: any): Promise<void> {
-  await sql.query(`CREATE EXTENSION IF NOT EXISTS vector;`).catch(() => {});
-  await sql.query(`CREATE EXTENSION IF NOT EXISTS pg_trgm;`).catch(() => {});
-  await sql.query(`
-    CREATE TABLE IF NOT EXISTS ai_rag_chunks (
-      id VARCHAR(180) PRIMARY KEY,
-      collection VARCHAR(40) NOT NULL,
-      title VARCHAR(300) NOT NULL,
-      source_book VARCHAR(200),
-      product_id VARCHAR(140),
-      content TEXT NOT NULL,
-      content_hash VARCHAR(64) NOT NULL,
-      tags TEXT[] NOT NULL DEFAULT '{}',
-      embedding vector(768),
-      embedding_model VARCHAR(80),
-      active BOOLEAN NOT NULL DEFAULT true,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `);
-  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_rag_collection ON ai_rag_chunks(collection) WHERE active = true;`).catch(() => {});
-  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_rag_product ON ai_rag_chunks(product_id) WHERE product_id IS NOT NULL;`).catch(() => {});
-  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_rag_content_trgm ON ai_rag_chunks USING gin (content gin_trgm_ops);`).catch(() => {});
-  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_rag_title_trgm ON ai_rag_chunks USING gin (title gin_trgm_ops);`).catch(() => {});
-  await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_rag_embedding_hnsw ON ai_rag_chunks USING hnsw (embedding vector_cosine_ops);`).catch(() => {});
+  if (!ragSchemaReadyPromise) {
+    ragSchemaReadyPromise = (async () => {
+      await sql.query(`CREATE EXTENSION IF NOT EXISTS vector;`).catch(() => {});
+      await sql.query(`CREATE EXTENSION IF NOT EXISTS pg_trgm;`).catch(() => {});
+      await sql.query(`
+        CREATE TABLE IF NOT EXISTS ai_rag_chunks (
+          id VARCHAR(180) PRIMARY KEY,
+          collection VARCHAR(40) NOT NULL,
+          title VARCHAR(300) NOT NULL,
+          source_book VARCHAR(200),
+          product_id VARCHAR(140),
+          content TEXT NOT NULL,
+          content_hash VARCHAR(64) NOT NULL,
+          tags TEXT[] NOT NULL DEFAULT '{}',
+          embedding vector(768),
+          embedding_model VARCHAR(80),
+          active BOOLEAN NOT NULL DEFAULT true,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_rag_collection ON ai_rag_chunks(collection) WHERE active = true;`).catch(() => {});
+      await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_rag_product ON ai_rag_chunks(product_id) WHERE product_id IS NOT NULL;`).catch(() => {});
+      await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_rag_content_trgm ON ai_rag_chunks USING gin (content gin_trgm_ops);`).catch(() => {});
+      await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_rag_title_trgm ON ai_rag_chunks USING gin (title gin_trgm_ops);`).catch(() => {});
+      await sql.query(`CREATE INDEX IF NOT EXISTS idx_ai_rag_embedding_hnsw ON ai_rag_chunks USING hnsw (embedding vector_cosine_ops);`).catch(() => {});
+    })().catch(err => {
+      ragSchemaReadyPromise = null;
+      throw err;
+    });
+  }
+  await ragSchemaReadyPromise;
 }
 
 function buildProductChunkText(row: any): { title: string; content: string; tags: string[] } {
@@ -199,19 +222,20 @@ async function upsertRagChunk(
     tags?: string[];
   },
   embedApiKey: string,
-  forceEmbed = false
+  opts?: { forceEmbed?: boolean; preloaded?: { hash: string; hasEmb: boolean } | null }
 ): Promise<'inserted' | 'updated' | 'embedded' | 'unchanged'> {
   const hash = sha256(`${chunk.title}\n${chunk.content}\n${(chunk.tags || []).join(',')}`);
-  const existing = await sql`
-    SELECT content_hash, (embedding IS NOT NULL) AS has_emb
-    FROM ai_rag_chunks
-    WHERE id = ${chunk.id}
-    LIMIT 1
-  `.catch(() => []);
+  const row = opts && 'preloaded' in opts
+    ? (opts.preloaded ? { content_hash: opts.preloaded.hash, has_emb: opts.preloaded.hasEmb } : null)
+    : ((await sql`
+        SELECT content_hash, (embedding IS NOT NULL) AS has_emb
+        FROM ai_rag_chunks
+        WHERE id = ${chunk.id}
+        LIMIT 1
+      `.catch(() => []))[0] || null);
 
-  const row = existing[0];
   const needsTextUpdate = !row || row.content_hash !== hash;
-  const needsEmbed = Boolean(embedApiKey && (forceEmbed || needsTextUpdate || !row?.has_emb));
+  const needsEmbed = Boolean(embedApiKey && (opts?.forceEmbed || needsTextUpdate || !row?.has_emb));
 
   if (!needsTextUpdate && !needsEmbed) {
     return 'unchanged';
@@ -254,8 +278,8 @@ async function upsertRagChunk(
   }
 
   await sql.query(
-    `INSERT INTO ai_rag_chunks (id, collection, title, source_book, product_id, content, content_hash, tags, active, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text[], true, NOW())
+    `INSERT INTO ai_rag_chunks (id, collection, title, source_book, product_id, content, content_hash, tags, embedding, embedding_model, active, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text[], NULL, NULL, true, NOW())
      ON CONFLICT (id) DO UPDATE SET
        collection = EXCLUDED.collection,
        title = EXCLUDED.title,
@@ -264,11 +288,25 @@ async function upsertRagChunk(
        content = EXCLUDED.content,
        content_hash = EXCLUDED.content_hash,
        tags = EXCLUDED.tags,
+       embedding = CASE WHEN ai_rag_chunks.content_hash <> EXCLUDED.content_hash THEN NULL ELSE ai_rag_chunks.embedding END,
+       embedding_model = CASE WHEN ai_rag_chunks.content_hash <> EXCLUDED.content_hash THEN NULL ELSE ai_rag_chunks.embedding_model END,
        active = true,
        updated_at = NOW()`,
     [chunk.id, chunk.collection, chunk.title.slice(0, 300), chunk.source_book || null, chunk.product_id || null, chunk.content, hash, chunk.tags || []]
   );
   return !row ? 'inserted' : 'updated';
+}
+
+async function runWithConcurrency<T>(items: T[], concurrency: number, fn: (item: T) => Promise<void>): Promise<void> {
+  const limit = Math.max(1, concurrency);
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (idx < items.length) {
+      const current = items[idx++];
+      await fn(current);
+    }
+  });
+  await Promise.all(workers);
 }
 
 /**
@@ -277,13 +315,21 @@ async function upsertRagChunk(
 export async function seedSalesPlaybookRag(sql: any, cfg: AiAgentConfig): Promise<{ seeded: number; embedded: number }> {
   await ensureAiRagSchema(sql);
   const apiKey = resolveGeminiEmbeddingKey(cfg);
+  const existingRows = await sql`
+    SELECT id, content_hash, (embedding IS NOT NULL) AS has_emb
+    FROM ai_rag_chunks
+    WHERE collection = 'sales_playbook'
+  `.catch(() => []);
+  const existingMap = new Map<string, { hash: string; hasEmb: boolean }>(
+    existingRows.map((r: any) => [r.id, { hash: r.content_hash, hasEmb: Boolean(r.has_emb) }])
+  );
   let seeded = 0;
   let embedded = 0;
-  for (const pb of SALES_PLAYBOOK_SEED) {
-    const status = await upsertRagChunk(sql, pb, apiKey);
+  await runWithConcurrency(SALES_PLAYBOOK_SEED, 5, async pb => {
+    const status = await upsertRagChunk(sql, pb, apiKey, { preloaded: existingMap.get(pb.id) || null });
     if (status === 'inserted' || status === 'updated' || status === 'embedded') seeded++;
     if (apiKey && (status === 'inserted' || status === 'updated' || status === 'embedded')) embedded++;
-  }
+  });
   return { seeded, embedded };
 }
 
@@ -316,59 +362,94 @@ export async function syncFullRagIndex(
   }
 
   let policiesSynced = 0;
-  for (const pol of buildPolicyChunks(settings)) {
-    const st = await upsertRagChunk(sql, { ...pol, collection: 'store_policies', source_book: 'JOE Store Live Settings' }, apiKey);
-    if (st !== 'unchanged') policiesSynced++;
-  }
-
-  // Sync products incrementally using SHA-256 content hashes
-  const products = await sql`
-    SELECT id, name_ar, name_en, category, brand, is_preowned, warranty, colors, storage_options,
-           (CASE WHEN specs IS NULL THEN '{}'::jsonb WHEN jsonb_typeof(specs->'__product_data') = 'object' THEN jsonb_build_object('__product_data', jsonb_build_object('description_ar', specs->'__product_data'->'description_ar', 'description_en', specs->'__product_data'->'description_en')) ELSE '{}'::jsonb END) AS specs
-    FROM products
-    WHERE is_active = true
-  `;
-
-  const existingRows = await sql`
+  const existingPolRows = await sql`
     SELECT id, content_hash, (embedding IS NOT NULL) AS has_emb
     FROM ai_rag_chunks
-    WHERE collection = 'products_catalog'
-  `;
+    WHERE collection = 'store_policies'
+  `.catch(() => []);
+  const existingPolMap = new Map<string, { hash: string; hasEmb: boolean }>(
+    existingPolRows.map((r: any) => [r.id, { hash: r.content_hash, hasEmb: Boolean(r.has_emb) }])
+  );
+  await Promise.all(
+    buildPolicyChunks(settings).map(async pol => {
+      const st = await upsertRagChunk(
+        sql,
+        { ...pol, collection: 'store_policies', source_book: 'JOE Store Live Settings' },
+        apiKey,
+        { preloaded: existingPolMap.get(pol.id) || null }
+      );
+      if (st !== 'unchanged') policiesSynced++;
+    })
+  );
+
+  // Sync products incrementally using SHA-256 content hashes (zero per-row SELECTs!)
+  const [products, existingRows] = await Promise.all([
+    sql`
+      SELECT id, name_ar, name_en, category, brand, is_preowned, warranty, colors, storage_options,
+             (CASE WHEN specs IS NULL THEN '{}'::jsonb WHEN jsonb_typeof(specs->'__product_data') = 'object' THEN jsonb_build_object('__product_data', jsonb_build_object('description_ar', specs->'__product_data'->'description_ar', 'description_en', specs->'__product_data'->'description_en')) ELSE '{}'::jsonb END) AS specs
+      FROM products
+      WHERE is_active = true
+    `,
+    sql`
+      SELECT id, content_hash, (embedding IS NOT NULL) AS has_emb
+      FROM ai_rag_chunks
+      WHERE collection = 'products_catalog'
+    `,
+  ]);
   const existingMap = new Map<string, { hash: string; hasEmb: boolean }>(
     existingRows.map((r: any) => [r.id, { hash: r.content_hash, hasEmb: Boolean(r.has_emb) }])
   );
 
   const activeIds = new Set<string>();
-  let productsChanged = 0;
+  const toUpsert: Array<{
+    chunkId: string;
+    productId: string;
+    title: string;
+    content: string;
+    tags: string[];
+    preloaded: { hash: string; hasEmb: boolean } | null;
+    useKey: string;
+  }> = [];
 
   for (const p of products) {
     const chunkId = `product:${p.id}`;
     activeIds.add(chunkId);
     const { title, content, tags } = buildProductChunkText(p);
     const hash = sha256(`${title}\n${content}\n${tags.join(',')}`);
-    const prev = existingMap.get(chunkId);
+    const prev = existingMap.get(chunkId) || null;
     const needsText = !prev || prev.hash !== hash;
     const needsEmbed = Boolean(apiKey && embedsUsed < maxEmbeds && (needsText || !prev?.hasEmb));
-
     if (!needsText && !needsEmbed) continue;
-
-    const useKey = needsEmbed ? apiKey : '';
     if (needsEmbed) embedsUsed++;
+    toUpsert.push({
+      chunkId,
+      productId: p.id,
+      title,
+      content,
+      tags,
+      preloaded: prev,
+      useKey: needsEmbed ? apiKey : '',
+    });
+  }
+
+  let productsChanged = 0;
+  await runWithConcurrency(toUpsert, 5, async item => {
     await upsertRagChunk(
       sql,
       {
-        id: chunkId,
+        id: item.chunkId,
         collection: 'products_catalog',
-        title,
+        title: item.title,
         source_book: 'JOE Store Live Catalog',
-        product_id: p.id,
-        content,
-        tags,
+        product_id: item.productId,
+        content: item.content,
+        tags: item.tags,
       },
-      useKey
+      item.useKey,
+      { preloaded: item.preloaded }
     );
     productsChanged++;
-  }
+  });
 
   // Deactivate removed/hidden products from RAG immediately
   const staleIds = Array.from(existingMap.keys()).filter(id => !activeIds.has(id));
@@ -442,75 +523,10 @@ export async function retrieveRagContext(params: {
   mode: 'hybrid_vector_trgm' | 'lexical_trgm';
 }> {
   const { sql, cfg, query, intentHint, settings } = params;
-  const cleanQuery = String(query || '').trim();
+  const cleanQuery = String(query || '').trim().slice(0, 1000);
   if (!cleanQuery) {
     return { playbooks: [], policies: [], products: [], custom: [], mode: 'lexical_trgm' };
   }
-
-  await ensureAiRagSchema(sql);
-  const apiKey = resolveGeminiEmbeddingKey(cfg);
-  const queryVec = apiKey
-    ? await embedTextWithGemini({ text: `${cleanQuery} ${intentHint || ''}`.trim(), taskType: 'RETRIEVAL_QUERY', apiKey })
-    : null;
-
-  const qLower = cleanQuery.toLowerCase();
-  const qTokens = qLower.split(/[\s،,.;!?؟]+/).filter(t => t.length >= 2).slice(0, 12);
-
-  // Pull candidate chunks across collections using vector (if available) + trigram/keyword match
-  const runCollectionSearch = async (collection: string, limit: number): Promise<RagRetrievedChunk[]> => {
-    const vecLit = queryVec ? toVectorLiteral(queryVec) : null;
-    const rows = vecLit
-      ? await sql.query(
-          `SELECT
-             c.id, c.collection, c.title, c.source_book, c.product_id, c.content, c.tags,
-             COALESCE(CASE WHEN c.embedding IS NOT NULL THEN 1 - (c.embedding <=> $1::vector) ELSE 0 END, 0) AS vec_score,
-             GREATEST(similarity(c.title, $2), similarity(c.content, $2)) AS trgm_score
-           FROM ai_rag_chunks c
-           WHERE c.active = true AND c.collection = $3
-           ORDER BY
-             (COALESCE(CASE WHEN c.embedding IS NOT NULL THEN 1 - (c.embedding <=> $1::vector) ELSE 0 END, 0) * 0.72)
-             + (GREATEST(similarity(c.title, $2), similarity(c.content, $2)) * 0.28) DESC
-           LIMIT $4`,
-          [vecLit, cleanQuery, collection, limit * 2]
-        ).catch(() => [])
-      : await sql.query(
-          `SELECT
-             c.id, c.collection, c.title, c.source_book, c.product_id, c.content, c.tags,
-             0::float AS vec_score,
-             GREATEST(similarity(c.title, $1), similarity(c.content, $1)) AS trgm_score
-           FROM ai_rag_chunks c
-           WHERE c.active = true AND c.collection = $2
-           ORDER BY trgm_score DESC, c.updated_at DESC
-           LIMIT $3`,
-          [cleanQuery, collection, Math.max(limit * 4, 18)]
-        ).catch(() => []);
-
-    const scored = (rows || []).map((r: any) => {
-      const hay = `${r.title} ${r.content} ${(Array.isArray(r.tags) ? r.tags.join(' ') : '')}`.toLowerCase();
-      let tagHits = 0;
-      for (const tok of qTokens) {
-        if (hay.includes(tok)) tagHits++;
-      }
-      if (Array.isArray(r.tags)) {
-        for (const tg of r.tags) {
-          if (tg && qLower.includes(String(tg).toLowerCase())) tagHits += 2;
-        }
-      }
-      const totalScore = Number(r.vec_score || 0) * 1.0 + Number(r.trgm_score || 0) * 0.8 + tagHits * 0.18;
-      return {
-        id: r.id,
-        collection: r.collection,
-        title: r.title,
-        source_book: r.source_book,
-        product_id: r.product_id,
-        content: r.content,
-        score: Number(totalScore.toFixed(4)),
-      } as RagRetrievedChunk;
-    });
-
-    scored.sort((a: RagRetrievedChunk, b: RagRetrievedChunk) => b.score - a.score);
-    return scored.filter((c: RagRetrievedChunk) => c.score > 0.05 || collection === 'sales_playbook').slice(0, limit);
-  };
 
   const isTinyChitChat = (() => {
     if (cleanQuery.length > 36) return false;
@@ -528,6 +544,110 @@ export async function retrieveRagContext(params: {
     return normalized.split(' ').every(tok => chitChatWords.has(tok));
   })();
 
+  await ensureAiRagSchema(sql);
+  const apiKey = resolveGeminiEmbeddingKey(cfg);
+  // Skip Gemini embedding entirely for tiny chit-chat turns!
+  const queryVec = !isTinyChitChat && apiKey
+    ? await embedTextWithGemini({ text: `${cleanQuery} ${intentHint || ''}`.trim(), taskType: 'RETRIEVAL_QUERY', apiKey })
+    : null;
+
+  const qLower = cleanQuery.toLowerCase();
+  const qTokens = qLower.split(/[\s،,.;!?؟]+/).filter(t => t.length >= 2).slice(0, 12);
+  const escapedLike = cleanQuery.replace(/[\\%_]/g, '\\$&');
+  const vecLit = queryVec ? toVectorLiteral(queryVec) : null;
+
+  // Separate index-friendly vector top-K (HNSW) and trigram/ILIKE top-K (GIN) fused via RRF
+  const RRF_K = 60;
+  const runCollectionSearch = async (collection: string, limit: number): Promise<RagRetrievedChunk[]> => {
+    const candidateK = Math.max(limit * 2, 6);
+    const [vecRows, trgmRows] = await Promise.all([
+      vecLit
+        ? sql.query(
+            `SELECT c.id, c.collection, c.title, c.source_book, c.product_id, c.content, c.tags,
+                    (1 - (c.embedding <=> $1::vector)) AS vec_score
+             FROM ai_rag_chunks c
+             WHERE c.active = true AND c.collection = $2 AND c.embedding IS NOT NULL
+             ORDER BY c.embedding <=> $1::vector ASC
+             LIMIT $3`,
+            [vecLit, collection, candidateK]
+          ).catch(() => [])
+        : Promise.resolve([]),
+      sql.query(
+        `SELECT c.id, c.collection, c.title, c.source_book, c.product_id, c.content, c.tags,
+                GREATEST(similarity(c.title, $1), similarity(c.content, $1)) AS trgm_score
+         FROM ai_rag_chunks c
+         WHERE c.active = true AND c.collection = $2
+           AND (c.title % $1 OR c.content % $1 OR c.title ILIKE $3 ESCAPE '\\' OR c.content ILIKE $3 ESCAPE '\\')
+         ORDER BY trgm_score DESC, c.updated_at DESC
+         LIMIT $4`,
+        [cleanQuery, collection, `%${escapedLike}%`, candidateK]
+      ).catch(() => []),
+    ]);
+
+    const merged = new Map<string, { row: any; rrf: number; vecScore: number; trgmScore: number }>();
+    (vecRows || []).forEach((r: any, idx: number) => {
+      const prev = merged.get(r.id);
+      const contrib = 1 / (RRF_K + idx + 1);
+      merged.set(r.id, {
+        row: r,
+        rrf: (prev?.rrf || 0) + contrib * 1.2,
+        vecScore: Number(r.vec_score || 0),
+        trgmScore: prev?.trgmScore || 0,
+      });
+    });
+    (trgmRows || []).forEach((r: any, idx: number) => {
+      const prev = merged.get(r.id);
+      const contrib = 1 / (RRF_K + idx + 1);
+      merged.set(r.id, {
+        row: prev?.row || r,
+        rrf: (prev?.rrf || 0) + contrib,
+        vecScore: prev?.vecScore || 0,
+        trgmScore: Number(r.trgm_score || 0),
+      });
+    });
+
+    // If neither index hit on sales_playbook (short generic query), pull top updated active rows
+    if (merged.size === 0 && collection === 'sales_playbook') {
+      const fallbackRows = await sql.query(
+        `SELECT c.id, c.collection, c.title, c.source_book, c.product_id, c.content, c.tags, 0::float AS trgm_score
+         FROM ai_rag_chunks c
+         WHERE c.active = true AND c.collection = $1
+         ORDER BY c.updated_at DESC
+         LIMIT $2`,
+        [collection, limit]
+      ).catch(() => []);
+      (fallbackRows || []).forEach((r: any, idx: number) => {
+        merged.set(r.id, { row: r, rrf: 1 / (RRF_K + idx + 1), vecScore: 0, trgmScore: 0 });
+      });
+    }
+
+    const scored: RagRetrievedChunk[] = Array.from(merged.values()).map(({ row: r, rrf, vecScore, trgmScore }) => {
+      const hay = `${r.title} ${r.content} ${(Array.isArray(r.tags) ? r.tags.join(' ') : '')}`.toLowerCase();
+      let tagHits = 0;
+      for (const tok of qTokens) {
+        if (hay.includes(tok)) tagHits++;
+      }
+      if (Array.isArray(r.tags)) {
+        for (const tg of r.tags) {
+          if (tg && qLower.includes(String(tg).toLowerCase())) tagHits += 2;
+        }
+      }
+      const totalScore = rrf * 10 + vecScore * 0.5 + trgmScore * 0.4 + tagHits * 0.12;
+      return {
+        id: r.id,
+        collection: r.collection,
+        title: r.title,
+        source_book: r.source_book,
+        product_id: r.product_id,
+        content: r.content,
+        score: Number(totalScore.toFixed(4)),
+      };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored.filter(c => c.score > 0.05 || collection === 'sales_playbook').slice(0, limit);
+  };
+
   const [playbooks, dbPolicies, productHits, custom] = await Promise.all([
     runCollectionSearch('sales_playbook', isTinyChitChat ? 1 : 2),
     isTinyChitChat || settings ? Promise.resolve([] as RagRetrievedChunk[]) : runCollectionSearch('store_policies', 1),
@@ -539,7 +659,7 @@ export async function retrieveRagContext(params: {
   // (free shipping toggle, deposit rules, payment methods, hours) take effect instantly on the next message!
   let policies: RagRetrievedChunk[] = dbPolicies;
   if (!isTinyChitChat && settings && typeof settings === 'object') {
-    const livePols = buildStorePolicyChunks(settings);
+    const livePols = buildPolicyChunks(settings);
     policies = livePols
       .filter(p => p.id !== 'policy:store-identity' || /(?:عنوان|فرع|مواعيد|مكان|فون|تواصل|address|hours|فين|ساكن|لوكيشن|خريطة)/.test(qLower))
       .map(p => ({

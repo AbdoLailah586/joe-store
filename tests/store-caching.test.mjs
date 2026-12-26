@@ -349,7 +349,8 @@ test('api/payment-callback triggers print push only when payment is verified and
     '../server/rateLimit.js': { extractClientIp: () => '127.0.0.1', checkRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
     '../server/erpSync.js': { notifySahlErp: async () => ({ ok: true }) },
     '../server/jobs.js': { enqueueBackgroundJob: async () => ({ queued: true }) },
-    '../server/sahlDesktop.js': { ensureSahlDesktopTables: async () => {}, enqueueOrderToSahlDesktop: async () => {} }
+    '../server/sahlDesktop.js': { ensureSahlDesktopTables: async () => {}, enqueueOrderToSahlDesktop: async () => {} },
+    '../server/monitoring.js': { recordOperationalAlert: async () => {} }
   });
 
   const deps = {

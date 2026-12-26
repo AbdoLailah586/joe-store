@@ -87,15 +87,17 @@ export default async function handler(req, res, deps) {
     const marketingOptIn = Boolean(marketing_opt_in);
     const aiOptIn = Boolean(ai_training_opt_in);
     const parentalAt = parental_consent ? new Date().toISOString() : null;
+    const cleanName = typeof name === 'string' ? name.replace(/[\r\n]/g, ' ').trim().slice(0, 150) : '';
+    const newPasswordHash = password ? passwordHash(password) : '';
 
     const userRows = await sql`
       INSERT INTO users (id, name, email, phone, password_hash, role, provider, email_verified, marketing_opt_in, ai_training_opt_in, parental_consent_at)
       VALUES (
         ${userId}, 
-        ${name || 'عميل جو ستور'}, 
+        ${cleanName || 'عميل جو ستور'}, 
         ${cleanEmail}, 
         ${phone || ''}, 
-        ${password ? passwordHash(password) : ''},
+        ${newPasswordHash},
         ${defaultRole}, 
         'email', 
         true,
@@ -104,7 +106,7 @@ export default async function handler(req, res, deps) {
         ${parentalAt}
       )
       ON CONFLICT (email) DO UPDATE SET
-        name = COALESCE(EXCLUDED.name, users.name),
+        name = CASE WHEN ${cleanName} <> '' THEN ${cleanName} ELSE users.name END,
         phone = COALESCE(NULLIF(EXCLUDED.phone, ''), users.phone),
         password_hash = COALESCE(NULLIF(EXCLUDED.password_hash, ''), users.password_hash),
         marketing_opt_in = EXCLUDED.marketing_opt_in,
@@ -118,6 +120,10 @@ export default async function handler(req, res, deps) {
     const user = userRows[0];
     if (user?.is_new_user) {
       await grantWelcomeBonusPoints(sql, user.id).catch(() => {});
+    }
+    // Setting or overwriting password via OTP must revoke all existing device sessions.
+    if (newPasswordHash && user && !user.is_new_user) {
+      await sql`DELETE FROM app_sessions WHERE user_id = ${user.id}`;
     }
     await issueSession(req,res,user.id,sql,!user.totp_enabled);
     if(user.totp_enabled) return res.status(200).json({success:false,requiresTotp:true,code:'TOTP_REQUIRED',error:'أدخل كود تطبيق المصادقة لإكمال الدخول.'});
