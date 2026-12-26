@@ -162,8 +162,27 @@ function buildPolicyChunks(settings: any): Array<{ id: string; title: string; co
     {
       id: 'policy:payment-deposit',
       title: 'طرق الدفع وقواعد العربون وتأكيد التحويل',
-      tags: ['دفع', 'كاش', 'استلام', 'انستاباي', 'فودافون كاش', 'فيزا', 'عربون', 'إيصال', 'payment'],
-      content: `طرق الدفع المتاحة في جو ستور: الدفع عند الاستلام (كاش)، إنستاباي (InstaPay)، فودافون كاش، والبطاقة البنكية أونلاين حسب تفعيلها في المتجر. قواعد العربون الحالية: ${deposit.mode} (${deposit.allowCod ? 'متاح COD بدون عربون' : 'راجع تفاصيل العربون من أداة get_store_policies_and_payment'}). أي صورة إيصال تحويل تُحوَّل فوراً للمراجعة البشرية ولا يتم تأكيدها آلياً.`,
+      tags: ['دفع', 'كاش', 'استلام', 'انستاباي', 'فودافون كاش', 'محفظة', 'فيزا', 'عربون', 'إيصال', 'payment'],
+      content: (() => {
+        const enabled: string[] = [];
+        const disabled: string[] = [];
+        if (s.payment_gateway_enable_card) enabled.push('البطاقة البنكية أونلاين (فيزا / ماستركارد)');
+        else disabled.push('البطاقة البنكية أونلاين');
+        if (s.payment_gateway_enable_wallet) enabled.push('المحافظ الإلكترونية (فودافون كاش / المحافظ الذكية)');
+        else disabled.push('المحافظ الإلكترونية');
+        if (s.payment_gateway_enable_instapay) enabled.push('إنستاباي (InstaPay)');
+        else disabled.push('إنستاباي (InstaPay)');
+        if (deposit.allowCod) enabled.push('الدفع عند الاستلام بالكامل بدون عربون');
+        else disabled.push('الدفع عند الاستلام بالكامل بدون عربون');
+
+        const depRule = deposit.allowCod
+          ? 'الدفع عند الاستلام بدون عربون متاح حالياً.'
+          : deposit.mode === 'shipping_fee'
+            ? 'لا يوجد دفع عند الاستلام بدون عربون — يجب دفع عربون أونلاين أولاً يساوي قيمة الشحن فقط، ويدفع العميل باقي ثمن المنتجات وقت الاستلام (أو الدفع الكامل أونلاين).'
+            : `لا يوجد دفع عند الاستلام بدون عربون — راجع قيمة العربون الدقيقة من أداة get_store_policies_and_payment.`;
+
+        return `سياسة الدفع والعربون الحية: ${depRule}\nالطرق المفعّلة على الموقع فقط: ${enabled.join('، ') || 'غير محددة'}.\nالطرق غير المتاحة حالياً (ممنوع تقول إنها متاحة!): ${disabled.join('، ') || 'لا يوجد'}.\nأي صورة إيصال تحويل تُحوَّل فوراً للمراجعة البشرية ولا يتم تأكيدها آلياً.`;
+      })(),
     },
   ];
 }

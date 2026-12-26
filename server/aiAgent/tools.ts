@@ -584,11 +584,22 @@ export async function executeAgentTool(
       });
 
     const methods = [
-      { id: 'cod', label: 'الدفع عند الاستلام (كاش)', available: true },
-      { id: 'instapay', label: 'إنستاباي (InstaPay)', available: Boolean(s.instapay_address || s.payment_gateway_enable_instapay) },
-      { id: 'vodafone_cash', label: 'فودافون كاش', available: Boolean(s.vodafone_cash_number || s.payment_gateway_enable_wallet) },
-      { id: 'card', label: 'بطاقة بنكية أونلاين', available: Boolean(s.payment_gateway_enable_card) },
+      { id: 'cod_no_deposit', label: 'الدفع عند الاستلام بالكامل بدون عربون', available: deposit.allowCod === true },
+      { id: 'card', label: 'بطاقة بنكية أونلاين (فيزا / ماستركارد)', available: Boolean(s.payment_gateway_enable_card) },
+      { id: 'e_wallet', label: 'محفظة إلكترونية (فودافون كاش / المحافظ الذكية)', available: Boolean(s.payment_gateway_enable_wallet) },
+      { id: 'instapay', label: 'إنستاباي (InstaPay)', available: Boolean(s.payment_gateway_enable_instapay) },
     ];
+
+    const availableMethodLabels = methods.filter(m => m.available).map(m => m.label);
+    const unavailableMethodLabels = methods.filter(m => !m.available).map(m => m.label);
+
+    const depositSummaryAr = deposit.allowCod === true
+      ? 'الدفع عند الاستلام بدون عربون متاح حالياً.'
+      : deposit.mode === 'shipping_fee'
+        ? 'لا يوجد دفع عند الاستلام بدون عربون. لتأكيد أي طلب: لازم العميل يدفع عربون أونلاين أولاً يساوي قيمة الشحن فقط، ويدفع باقي ثمن المنتجات كاش عند الاستلام (أو يقدر يدفع كامل المبلغ أونلاين).'
+        : deposit.mode === 'percentage'
+          ? `لا يوجد دفع عند الاستلام بدون عربون. لتأكيد أي طلب: دفع عربون أونلاين بنسبة ${deposit.percentage}% (بحد أدنى ${deposit.minAmount} جنيه) والباقي عند الاستلام، أو الدفع الكامل أونلاين.`
+          : `لا يوجد دفع عند الاستلام بدون عربون. لتأكيد أي طلب: دفع عربون أونلاين بمبلغ ${deposit.fixedAmount} جنيه والباقي عند الاستلام، أو الدفع الكامل أونلاين.`;
 
     return {
       store_name: s.store_name_ar || 'جو ستور (JOE Store)',
@@ -597,6 +608,9 @@ export async function executeAgentTool(
       store_phone: s.store_phone || '',
       maps_url: s.store_maps_url || '',
       payment_methods: methods,
+      available_payment_methods_ar: availableMethodLabels,
+      unavailable_payment_methods_ar: unavailableMethodLabels,
+      payment_explanation_ar: `${depositSummaryAr} طرق الدفع المفعلة حالياً على الموقع فقط: ${availableMethodLabels.join('، ') || 'غير محددة'}. الطرق غير المتاحة حالياً (ممنوع تقول إنها متاحة!): ${unavailableMethodLabels.join('، ') || 'لا يوجد'}.`,
       deposit_policy: {
         mode: deposit.mode,
         fixed_amount_egp: deposit.fixedAmount,
@@ -606,7 +620,7 @@ export async function executeAgentTool(
       },
       free_shipping_threshold_egp: s.free_shipping_enabled !== false ? freeThreshold : null,
       allowed_coupons: activeCoupons,
-      note: 'ممنوع إعطاء أرقام تحويل سرية غير مذكورة أو تأكيد دفع أي إيصال تلقائياً. الدفع وتأكيد الطلب يتم على الموقع الرسمي.',
+      note: 'التزم حرفياً بـ payment_explanation_ar — ممنوع تذكر أي طريقة دفع حالتها available:false (زي الدفع عند الاستلام بدون عربون أو إنستاباي لو غير مفعّل). ممنوع تأكيد دفع أي إيصال تلقائياً، والدفع يتم على الموقع الرسمي فقط.',
     };
   }
 
