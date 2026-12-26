@@ -9,8 +9,11 @@
   <a href="docs/SAHL_AUTOMATION.md">
     <img src="https://img.shields.io/badge/Sahl_RPA-16_Workflows-3B82F6?style=for-the-badge" alt="Sahl Automation" />
   </a>
+  <a href="docs/WHATSAPP_AI_SALES_AGENT.md">
+    <img src="https://img.shields.io/badge/AI_Sales_Agent-WhatsApp_RAG-22C55E?style=for-the-badge&logo=whatsapp&logoColor=white" alt="WhatsApp AI Sales Agent" />
+  </a>
   <a href="docs/ADMIN_DASHBOARD.md">
-    <img src="https://img.shields.io/badge/Admin_ERP-26_RBAC_Modules-D7542B?style=for-the-badge" alt="Admin Dashboard" />
+    <img src="https://img.shields.io/badge/Admin_ERP-27_RBAC_Modules-D7542B?style=for-the-badge" alt="Admin Dashboard" />
   </a>
   <a href="docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md">
     <img src="https://img.shields.io/badge/Cloud_Watchdog-Hourly_Auto--Heal-10B981?style=for-the-badge" alt="Cloud Watchdog" />
@@ -27,7 +30,7 @@
   <img src="https://img.shields.io/badge/Tailwind-3.4-0F1626?style=flat-square&logo=tailwindcss&logoColor=38BDF8" alt="Tailwind 3.4" />
   <img src="https://img.shields.io/badge/Neon-PostgreSQL-0F1626?style=flat-square&logo=postgresql&logoColor=10B981" alt="Neon PostgreSQL" />
   <img src="https://img.shields.io/badge/Upstash-Redis_SSE-0F1626?style=flat-square&logo=redis&logoColor=F43F5E" alt="Upstash Redis SSE" />
-  <img src="https://img.shields.io/badge/Tests-36_Suites-0F1626?style=flat-square&logo=node.js&logoColor=34D399" alt="36 Test Suites" />
+  <img src="https://img.shields.io/badge/Tests-38_Suites-0F1626?style=flat-square&logo=node.js&logoColor=34D399" alt="38 Test Suites" />
 </p>
 
 <p align="center">
@@ -40,7 +43,7 @@
 
 ---
 
-> **JOE Store** (المنصورة، مصر) ليس مجرد متجر إلكتروني لبيع الهواتف والإكسسوارات والأجهزة المستعملة المضمونة — بل **منظومة تشغيل وتجارة ذكية كاملة** تضم أتمتة فعلية لبرنامج **سهل المكتبي (RPA)**، ولوحة إدارة **ERP/CRM من 26 قسماً** (بما فيها **كتالوج الويب سكرابينج بـ 14,336 منتجاً من 19 موقع مورد**)، و**مراقب سحابي (Antigravity Cloud Session)** يرسل تقارير الصحة والأخطاء على واتساب كل ساعة ويصلح الكود تلقائياً، و**14 نظاماً هندسياً مخصصاً** للبحث والطباعة والباركود والحماية والدفع.
+> **JOE Store** (المنصورة، مصر) ليس مجرد متجر إلكتروني لبيع الهواتف والإكسسوارات والأجهزة المستعملة المضمونة — بل **منظومة تشغيل وتجارة ذكية كاملة** تضم **مساعد مبيعات ذكي على واتساب (WhatsApp AI Sales Agent)** مربوطاً حيّاً بقاعدة البيانات وHybrid RAG وLangSmith، وأتمتة فعلية لبرنامج **سهل المكتبي (RPA)**، ولوحة إدارة **ERP/CRM من 27 قسماً** (ببحث عميق شامل و**كتالوج الويب سكرابينج بـ 14,336 منتجاً من 19 موقع مورد**)، و**مراقب سحابي (Antigravity Cloud Session)** يرسل تقارير الصحة والأخطاء على واتساب كل ساعة ويصلح الكود تلقائياً، و**14 نظاماً هندسياً مخصصاً** للبحث والطباعة والباركود والحماية والدفع.
 
 ---
 
@@ -55,22 +58,27 @@
 <table>
   <tr>
     <td width="33%" valign="top">
+      <h3><img src="https://img.shields.io/badge/AI-22C55E?style=flat-square" alt="AI" /> مساعد المبيعات الذكي (واتساب)</h3>
+      <p>مدير مبيعات AI على <strong>WhatsApp Pro CRM</strong>: <strong>Hybrid pgvector RAG</strong> حيّ مع السياسات والمنتجات، <strong>10 أدوات DB</strong>، فويسات Whisper وصور Vision، روابط سلة جاهزة، <strong>Failover متعدد المزودين</strong> (Gemini · Groq · Requesty · OpenRouter)، تتبّع <strong>LangSmith</strong> وحراسة خصوصية وسعر كاملة.</p>
+      <p><a href="docs/WHATSAPP_AI_SALES_AGENT.md"><strong>⬅️ افتح دليل مساعد المبيعات الذكي</strong></a></p>
+    </td>
+    <td width="33%" valign="top">
       <h3><img src="https://img.shields.io/badge/RPA-3B82F6?style=flat-square" alt="RPA" /> أتمتة برنامج سهل</h3>
       <p>تحكم مكتبي فعلي ثنائي الاتجاه في <code>Sahl.exe</code>: <strong>16 Workflow</strong> و<strong>28 أداة</strong>، قفل ماوس/كيبورد مؤقت، توزيع فروع متعدد، باركود الكرتونة، دمج العملاء، ومنع الصدى Loop.</p>
       <p><a href="docs/SAHL_AUTOMATION.md"><strong>⬅️ افتح دليل أتمتة سهل</strong></a></p>
     </td>
     <td width="33%" valign="top">
       <h3><img src="https://img.shields.io/badge/ERP-F59E0B?style=flat-square&logoColor=080C14" alt="ERP" /> لوحة الإدارة الشاملة</h3>
-      <p>لوحة تحكم بـ <strong>26 قسماً محمياً بـ RBAC</strong> في 5 مجموعات: الكتالوج، الويب سكرابينج (14,336 منتجاً)، الجرد، الموردين، التجهيز، الزوار، النقاط، الثيمات، الدفع، واتساب، الأمان و<strong>TOTP 2FA</strong> ووضع العين المريحة.</p>
+      <p>لوحة تحكم بـ <strong>27 قسماً محمياً بـ RBAC</strong> وبحث عميق في كل الإعدادات: مساعد المبيعات، الكتالوج، الويب سكرابينج (14,336 منتجاً)، الجرد، الموردين، التجهيز، الزوار، النقاط، الثيمات، الدفع، واتساب، الأمان و<strong>TOTP 2FA</strong> ووضع العين المريحة.</p>
       <p><a href="docs/ADMIN_DASHBOARD.md"><strong>⬅️ افتح دليل لوحة الإدارة</strong></a></p>
     </td>
+  </tr>
+  <tr>
     <td width="33%" valign="top">
       <h3><img src="https://img.shields.io/badge/AUTO-10B981?style=flat-square" alt="AUTO" /> المراقب السحابي والشفاء الذاتي</h3>
       <p>جلسة <strong>Antigravity Cloud Session</strong> تفحص الصحة كل ساعة وترسل ملخصات بالعربية على <strong>WhatsApp Pro</strong> وتفتح PRs إصلاح تلقائياً — مع <strong>4 GitHub Actions</strong> (Gitleaks · Semgrep · Trivy · Backup).</p>
       <p><a href="docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md"><strong>⬅️ افتح دليل السحابة والمراقب</strong></a></p>
     </td>
-  </tr>
-  <tr>
     <td width="33%" valign="top">
       <h3><img src="https://img.shields.io/badge/ML-8B5CF6?style=flat-square" alt="ML" /> محرك البحث الذكي (NLP)</h3>
       <p><strong>9 مراحل Pure TypeScript</strong> بدون خادم بحث خارجي: تصحيح لوحة المفاتيح AR↔EN، فهم نية السعر والعروض، تصحيح إملائي وصوتي، TF-IDF، وتصنيف Naive Bayes/Rocchio.</p>
@@ -81,10 +89,11 @@
       <p>وكيل طباعة فوري بدون Polling عبر <strong>Upstash Redis SSE</strong> + ماسح كاميرا للموبايل (<code>BarcodeDetector</code> · <code>jsQR</code> · <code>tesseract.js</code>) + باركود <strong>GS1-20 EAN-13</strong> + فاحص الاسكرينات والكفرات.</p>
       <p><a href="docs/ADVANCED_FEATURES.md#2-محطة-الطباعة-الحرارية-التلقائية-بدون-polling"><strong>⬅️ التفاصيل داخل المميزات</strong></a></p>
     </td>
-    <td width="33%" valign="top">
+  </tr>
+  <tr>
+    <td colspan="3" valign="top">
       <h3><img src="https://img.shields.io/badge/GUARD-F43F5E?style=flat-square" alt="GUARD" /> الدفع والدرع المضاد للـ AI</h3>
-      <p>إنشاء طلب مؤجل بعد تأكيد <strong>Paymob HMAC</strong> + عربون ذكي + نقاط ولاء + خريطة توصيل 27 محافظة + درع <strong><code>noai</code> / <code>X-Joe-Proof</code></strong> + تصدير أمازون ZIP + Meta CAPI وDSAR.</p>
-      <p><a href="docs/ADVANCED_FEATURES.md"><strong>⬅️ افتح دليل كل المميزات الفريدة</strong></a></p>
+      <p>إنشاء طلب مؤجل بعد تأكيد <strong>Paymob HMAC</strong> + عربون ذكي + نقاط ولاء + خريطة توصيل 27 محافظة + درع <strong><code>noai</code> / <code>X-Joe-Proof</code></strong> + تصدير أمازون ZIP + Meta CAPI وDSAR. <a href="docs/ADVANCED_FEATURES.md"><strong>⬅️ افتح دليل كل المميزات الفريدة</strong></a></p>
     </td>
   </tr>
 </table>
@@ -147,8 +156,9 @@
 
 | الملف | المحتوى |
 | :--- | :--- |
+| **[`docs/WHATSAPP_AI_SALES_AGENT.md`](docs/WHATSAPP_AI_SALES_AGENT.md)** | مساعد المبيعات الذكي على واتساب: المعمارية، الـ 9 وحدات، Hybrid pgvector RAG، الـ 10 أدوات، Guardrails، Failover متعدد المزودين، LangSmith، والاختبارات |
 | **[`docs/SAHL_AUTOMATION.md`](docs/SAHL_AUTOMATION.md)** | أتمتة سهل المكتبي (RPA)، الـ 16 Workflow، الـ 28 أداة، الـ 8 جداول، الفروع، منع الصدى، وWebhook الـ ERP |
-| **[`docs/ADMIN_DASHBOARD.md`](docs/ADMIN_DASHBOARD.md)** | لوحة الإدارة الكاملة (26 قسماً RBAC)، كتالوج الويب سكرابينج، كل بطاقات الإعدادات، المظهر، الطابعة، العربون، الأمان، والزوار |
+| **[`docs/ADMIN_DASHBOARD.md`](docs/ADMIN_DASHBOARD.md)** | لوحة الإدارة الكاملة (27 قسماً RBAC)، البحث العميق، كتالوج الويب سكرابينج، كل بطاقات الإعدادات، المظهر، الطابعة، العربون، الأمان، والزوار |
 | **[`docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md`](docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md)** | جلسة Antigravity Cloud Session الساعية، رسائل WhatsApp Pro العربية، الإصلاح التلقائي، و4 GitHub Actions |
 | **[`docs/ADVANCED_FEATURES.md`](docs/ADVANCED_FEATURES.md)** | الـ 14 نظاماً الهندسياً الفريداً (NLP Search، Print SSE، QR/OCR، GS1-20، Anti-AI Shield، Paymob، Loyalty، إلخ) |
 
@@ -180,11 +190,12 @@
 | **الواجهة الأمامية** | React `18.3` · TypeScript `5.7` · Tailwind CSS `3.4` · Lucide React · Leaflet `1.9` · Canvas Confetti |
 | **البناء والتشغيل** | Vite `6.1` + Custom API Dev Middleware · PWA Builder (`scripts/build_pwa.mjs`) · Sharp `0.35` |
 | **الاستضافة والـ Edge** | Vercel Serverless Functions (`api/`) · Vercel Edge Middleware (`middleware.js`) · Vercel CDN Cache |
-| **البيانات والطوابير** | Neon PostgreSQL (`@neondatabase/serverless`) · 10 Migrations · Upstash Redis REST SSE (للطباعة الفورية) |
+| **البيانات والطوابير** | Neon PostgreSQL (`@neondatabase/serverless` + `pgvector` + `pg_trgm`) · 13 Migrations · Upstash Redis REST SSE (للطباعة الفورية) |
+| **مساعد المبيعات AI** | Gemini / Groq (Whisper STT) / Requesty / OpenRouter Failover · Tavily Specs · LangSmith REST Tracing · WhatsApp Pro HMAC Webhook |
 | **الأمان والمصادقة** | `node:crypto` (`scrypt`, SHA-256, HMAC, TOTP) · `google-auth-library` · `lib/botShield.js` |
 | **التواصل والدفع** | Nodemailer · Brevo · Resend · WhatsApp Pro CRM · Paymob / Kashier · Meta CAPI |
 | **الأدوات والملفات** | `read-excel-file` · `write-excel-file` · `fflate` (ZIP) · `googleapis` (Drive v3) · `jsqr` · `tesseract.js` · `qrcode-generator` |
-| **الاختبارات والأمان** | Node.js Test Runner (`node --test`, **36 ملف اختبار**) · Gitleaks · Semgrep SARIF · Trivy SARIF |
+| **الاختبارات والأمان** | Node.js Test Runner (`node --test`, **38 ملف اختبار**) · Gitleaks · Semgrep SARIF · Trivy SARIF |
 
 ---
 
@@ -228,18 +239,21 @@ node scripts/migrate_neon_db.mjs "<TARGET_DATABASE_URL>"
 ```text
 joe-store/
 ├── .github/workflows/       # ci, security-scan (Gitleaks/Semgrep/Trivy), backup-neon, watchdog-dispatch
-├── api/                     # Serverless APIs (store, payment-callback, google-auth, otp, totp, og-product, health)
-├── server/                  # Sahl RPA, ERP webhook, monitoring, printPush, Paymob, Meta CAPI, WhatsApp CRM, jobs, feeds
-├── lib/                     # 25-section RBAC, Anti-AI botShield, session, security, mailer, points, totp, mediaStorage
-├── migrations/              # 10 PostgreSQL schema migrations
+├── api/                     # 9 Serverless APIs (whatsapp-ai, store, payment-callback, google-auth, otp, totp, og-product, health)
+├── server/
+│   ├── aiAgent/             # 9 modules: WhatsApp AI Sales Agent, Hybrid pgvector RAG, 10 tools, LangSmith, guardrails
+│   └── ...                  # Sahl RPA, ERP webhook, monitoring, printPush, Paymob, Meta CAPI, WhatsApp CRM, jobs, feeds
+├── lib/                     # 27-section RBAC, Anti-AI botShield, session, security, mailer, points, totp, mediaStorage
+├── migrations/              # 13 PostgreSQL schema migrations (incl. ai_sales_agent + ai_rag_system pgvector)
 ├── middleware.js            # Edge anti-scraping/anti-AI shield, OG rewrites, cron & agent pass-through
 ├── pwa/                     # Service worker template
 ├── public/                  # Static assets, 4-theme logos (public/logos/), icons, cover/screen images
 ├── scripts/                 # Print agent, PWA builder, Neon backup/monitor/migrate, Excel/OCR catalog pipeline
 ├── docs/
 │   ├── assets/              # Brand-themed SVG showcase banners & diagrams
+│   ├── WHATSAPP_AI_SALES_AGENT.md  # ← Dedicated WhatsApp AI Sales Agent & Hybrid RAG guide
 │   ├── SAHL_AUTOMATION.md   # ← Dedicated Sahl RPA guide
-│   ├── ADMIN_DASHBOARD.md   # ← Dedicated 25-section Admin ERP guide
+│   ├── ADMIN_DASHBOARD.md   # ← Dedicated 27-section Admin ERP guide
 │   ├── CLOUD_WORKFLOWS_AND_WATCHDOG.md  # ← Dedicated Watchdog & Workflows guide
 │   ├── ADVANCED_FEATURES.md # ← Dedicated 14 standout engineering systems guide
 │   └── ...                  # Design, PWA, covers, expansion, camera reference docs
@@ -247,10 +261,10 @@ joe-store/
 │   ├── components/          # Storefront UI, Leaflet map, MobileScannerModal, motion
 │   ├── context/             # AuthContext, StoreContext, LanguageContext
 │   ├── data/                # 2,233 Excel SKUs, 113 covers, 56 screen boxes (192 models), governorates
-│   ├── pages/admin/         # AdminShell, SahlSyncStudio, ThemeStudio, PrintSettings, Guests, Security, Tools...
+│   ├── pages/admin/         # AdminShell (deep global search), AiSalesAgentAdminSection, SahlSyncStudio, ThemeStudio...
 │   ├── services/            # neonDb.ts, offlineCatalog.ts, googleIdentity.ts, pwa.ts
 │   └── utils/               # nlpSearch (9-stage ML), barcodeGenerator, productExportZip, clientWatchdog, themes...
-└── tests/                   # 35 automated test suites (*.test.mjs)
+└── tests/                   # 38 automated test suites (*.test.mjs)
 ```
 
 </details>
