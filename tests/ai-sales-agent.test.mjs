@@ -178,3 +178,12 @@ test('governorate shipping matcher normalizes Arabic hamzas, taa marbouta, al- p
   assert.equal(pricingMod.calculateServerShippingFee({ subtotal: 399, governorate: 'الجيزه', settings }), 55);
   assert.equal(pricingMod.matchEgyptianGovernorate('كوكب المريخ'), null);
 });
+
+test('automated system/watchdog/order broadcasts never trigger human takeover auto-pause', () => {
+  assert.equal(guardrails.isAutomatedSystemBroadcast('🟡 *تنبيه بسيط — مش خطر ومش مستعجل*'), true);
+  assert.equal(guardrails.isAutomatedSystemBroadcast('أهلاً يا عبده ✅ ده تحديث مباشر من Antigravity:\n1) تم اختبار المفاتيح'), true);
+  assert.equal(guardrails.isAutomatedSystemBroadcast('🔔 *طلب جديد وصل الآن — جو ستور*'), true);
+  assert.equal(guardrails.isAutomatedSystemBroadcast('*تم تأكيد الدفع بنجاح - متجر جو ستور*'), true);
+  assert.equal(guardrails.isAutomatedSystemBroadcast('العفو يا فندم، هرد عليك بنفسي حالا'), false);
+  assert.equal(guardrails.isAutomatedSystemBroadcast('تمام السعر 550 جنيه والتوصيل بكرة'), false);
+});

@@ -173,3 +173,16 @@ export function detectOtherCustomerOrderProbe(text: string, senderPhone: string)
 
   return { flagged: false };
 }
+
+/**
+ * Detects automated system/watchdog/order/assistant broadcasts sent from the same WhatsApp
+ * sender number so they NEVER falsely trigger human-takeover auto-pause.
+ * Real manual replies from the owner's phone or CRM inbox remain unaffected.
+ */
+const AUTOMATED_SYSTEM_BROADCAST_RE = /(?:(?:^|\n)\s*(?:(?:🟡|🔴|🚨|🔔|⚠️|✅|📦|🚚|💳|🛵)\s*)?\*?(?:تنبيه\s+(?:بسيط|عاجل|حرج|تشغيلي|طلب\s+منتج\s+ناقص)|طلب\s+جديد\s+وصل\s+الآن|تم\s+تأكيد\s+الدفع\s+بنجاح\s*-\s*متجر|تم\s+استلام\s+طلبك\s+رقم|تم\s+تجهيز\s+طلبك\s+وجاري\s+تسليمه|شحنتك\s+في\s+الطريق\s+إليك|مندوب\s+التوصيل\s+في\s+طريقه\s+إليك|تحويل\s+محادثة\s+لفريق\s+خدمة\s+العملاء|أهلاً\s+بك\s+يا\s+.{1,40}\s+في\s+متجر\s+جو\s+ستور)|تحديث\s+مباشر\s+من\s+antigravity)/i;
+
+export function isAutomatedSystemBroadcast(text: string): boolean {
+  const sample = String(text || '').trim();
+  if (!sample) return false;
+  return AUTOMATED_SYSTEM_BROADCAST_RE.test(sample);
+}

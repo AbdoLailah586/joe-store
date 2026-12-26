@@ -369,7 +369,7 @@ export async function dispatchWhatsAppViaCrm(
             'Content-Type': 'application/json',
             Authorization: `Bearer ${loginData.token}`
           },
-          body: JSON.stringify({ to: formattedPhone, text: params.text })
+          body: JSON.stringify({ to: formattedPhone, text: params.text, autoReplied: true })
         },
         8000,
         fetchFn

@@ -8,6 +8,7 @@ import {
   detectOtherCustomerOrderProbe,
   detectPromptInjection,
   extractNumbersFromTexts,
+  isAutomatedSystemBroadcast,
   isNudgeMessage,
   shouldAgentRespondByMode,
   verifyGroundedPrices,
@@ -1209,12 +1210,16 @@ export async function handleWhatsAppWebhookEvent(params: {
   `;
 
   if (event === 'human_replied') {
+    const isSystemBroadcast = isAutomatedSystemBroadcast(message?.text || '');
     if (message?.id && message?.text) {
       await sql`
         INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, processed_by_ai, sent_status)
-        VALUES (${String(message.id)}, ${convId}, 'outbound', 'human_agent', ${String(message.text)}, ${String(message.mediaType || 'text')}, true, 'sent')
+        VALUES (${String(message.id)}, ${convId}, 'outbound', ${isSystemBroadcast ? 'system' : 'human_agent'}, ${String(message.text)}, ${String(message.mediaType || 'text')}, true, 'sent')
         ON CONFLICT (id) DO NOTHING
       `;
+    }
+    if (isSystemBroadcast) {
+      return { ok: true, skipped: 'automated_system_broadcast' };
     }
     await sql`
       UPDATE ai_agent_conversations
