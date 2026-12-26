@@ -6,10 +6,12 @@ import {
   CheckCircle2,
   ExternalLink,
   Eye,
+  FileArchive,
   Filter,
   Globe,
   Image as ImageIcon,
   Layers,
+  Loader2,
   PackageCheck,
   RefreshCw,
   RotateCcw,
@@ -72,6 +74,8 @@ export const ScrapedCatalogPanel: React.FC = () => {
   });
   const [loading, setLoading] = useState(true);
   const [refreshingMatches, setRefreshingMatches] = useState(false);
+  const [downloadingZipId, setDownloadingZipId] = useState<string | null>(null);
+  const [zipDoneIds, setZipDoneIds] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Filters
@@ -175,6 +179,43 @@ export const ScrapedCatalogPanel: React.FC = () => {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const handleDownloadScrapedZip = async (item: ScrapedProduct) => {
+    if (downloadingZipId === item.id) return;
+    setDownloadingZipId(item.id);
+    setNotice(null);
+    try {
+      const { downloadProductZip, scrapedProductToExportProduct } = await import('../../utils/productExportZip');
+      const result = await downloadProductZip(scrapedProductToExportProduct(item), {
+        storeOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
+        fetchExternalImage: (id, url) => neonDb.fetchProductImageForExport(id, url, 'scraped_products')
+      });
+      setZipDoneIds(prev => ({ ...prev, [item.id]: true }));
+      window.setTimeout(() => {
+        setZipDoneIds(prev => {
+          if (!prev[item.id]) return prev;
+          const next = { ...prev };
+          delete next[item.id];
+          return next;
+        });
+      }, 2500);
+      if (result.failedImages?.length) {
+        setNotice({
+          type: 'error',
+          text: `تم تنزيل "${result.zipFileName}" (${result.imageCount} صورة)، وتعذر تحميل ${result.failedImages.length} صورة خارجية — راجع الروابط داخل product-details.txt.`
+        });
+      } else {
+        setNotice({
+          type: 'success',
+          text: `تم تنزيل الملف المضغوط "${result.zipFileName}" (${result.imageCount} صورة + كل التفاصيل) بنجاح ✅`
+        });
+      }
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'تعذر تجهيز ملف ZIP لهذا المنتج.' });
+    } finally {
+      setDownloadingZipId(prev => (prev === item.id ? null : prev));
+    }
+  };
 
   const handleRefreshMatches = async () => {
     setRefreshingMatches(true);
@@ -719,6 +760,30 @@ export const ScrapedCatalogPanel: React.FC = () => {
                     <span>معاينة</span>
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => { void handleDownloadScrapedZip(item); }}
+                    disabled={downloadingZipId === item.id}
+                    aria-label={`تنزيل ملف مضغوط للمنتج ${item.name_ar}`}
+                    title="تنزيل ملف مضغوط (ZIP) بكل الصور + ملف نصي بكل تفاصيل المنتج"
+                    className={`px-2.5 py-2 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60 ${
+                      zipDoneIds[item.id]
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                        : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                    }`}
+                  >
+                    {downloadingZipId === item.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : zipDoneIds[item.id] ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <FileArchive className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {downloadingZipId === item.id ? 'جاري...' : zipDoneIds[item.id] ? 'تم' : 'ZIP'}
+                    </span>
+                  </button>
+
                   {item.status !== 'approved' && (
                     <button
                       type="button"
@@ -923,6 +988,28 @@ export const ScrapedCatalogPanel: React.FC = () => {
                 className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
               >
                 إغلاق
+              </button>
+              <button
+                type="button"
+                onClick={() => { void handleDownloadScrapedZip(inspectItem); }}
+                disabled={downloadingZipId === inspectItem.id}
+                aria-label={`تنزيل ملف مضغوط للمنتج ${inspectItem.name_ar}`}
+                className={`px-4 py-2 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60 ${
+                  zipDoneIds[inspectItem.id]
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                    : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                }`}
+              >
+                {downloadingZipId === inspectItem.id ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : zipDoneIds[inspectItem.id] ? (
+                  <Check className="w-4 h-4" />
+                ) : (
+                  <FileArchive className="w-4 h-4" />
+                )}
+                <span>
+                  {downloadingZipId === inspectItem.id ? 'جاري تجهيز ZIP...' : zipDoneIds[inspectItem.id] ? 'تم التنزيل' : 'تنزيل ZIP'}
+                </span>
               </button>
               {inspectItem.status !== 'approved' && (
                 <button

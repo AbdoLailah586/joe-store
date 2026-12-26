@@ -329,4 +329,72 @@ test('api/store fetchProductImageForExport enforces auth, product-URL binding, S
   });
   assert.equal(ok.contentType, 'image/jpeg');
   assert.deepEqual(Array.from(Buffer.from(ok.base64, 'base64')), Array.from(TINY_JPEG_BYTES));
+
+  // 7. Scraped catalog RBAC isolation + scraped_products URL binding
+  const scrapedStaff = { id: 'staff-scr', role: 'customer', email: 'sc@example.invalid', admin_permissions: ['scraped_catalog'] };
+  const scrapedSql = async (strings) => {
+    const q = strings.join('?');
+    if (/FROM scraped_products/i.test(q)) {
+      return [{
+        id: 'scr-1',
+        images: ['https://cdn.example.com/scr-img.jpg'],
+        extra_data: { feature_banners: [{ image_url: 'https://cdn.example.com/scr-banner.png' }] }
+      }];
+    }
+    return [];
+  };
+  await assert.rejects(
+    execute({}, res, { method: 'fetchProductImageForExport', args: ['p1', 'https://cdn.example.com/valid.jpg', 'products'] }, {
+      user: scrapedStaff, sql: denySql, lookup: publicLookup
+    }),
+    e => e.status === 403
+  );
+  await assert.rejects(
+    execute({}, res, { method: 'fetchProductImageForExport', args: ['scr-1', 'https://cdn.example.com/scr-img.jpg', 'scraped_products'] }, {
+      user: productStaff, sql: denySql, lookup: publicLookup
+    }),
+    e => e.status === 403
+  );
+  const okScraped = await execute({}, res, { method: 'fetchProductImageForExport', args: ['scr-1', 'https://cdn.example.com/scr-img.jpg', 'scraped_products'] }, {
+    user: scrapedStaff,
+    sql: scrapedSql,
+    lookup: publicLookup,
+    fetch: async () => new Response(TINY_JPEG_BYTES, { status: 200, headers: { 'content-type': 'image/jpeg' } })
+  });
+  assert.equal(okScraped.contentType, 'image/jpeg');
+});
+
+test('scrapedProductToExportProduct maps all scraped fields, images, banners, and currency reference safely', () => {
+  const mappedUsd = exportZip.scrapedProductToExportProduct({
+    id: 'scr-anker-1',
+    source_site: 'anker',
+    source_domain: 'anker.com',
+    source_url: 'https://anker.com/products/a3959',
+    sku: 'A3959',
+    name_ar: 'Anker Soundcore P30i',
+    name_en: 'Anker Soundcore P30i',
+    brand: 'Anker',
+    source_category: 'Audio',
+    source_categories: ['Audio'],
+    suggested_category: 'headsets',
+    source_price: 49.99,
+    source_currency: 'USD',
+    source_in_stock: true,
+    images: ['https://cdn.example.com/1.jpg', 'https://cdn.example.com/2.jpg'],
+    description_ar: 'وصف عربي',
+    description_en: 'English desc',
+    features: ['ANC 42dB'],
+    specs: { Bluetooth: '5.4' },
+    variants: [{ title: 'Black', sku: 'A3959-BLK', price: 49.99 }],
+    extra_data: { ean: '194644123456', warranty: '18 months', feature_banners: [{ title: 'Hero', image_url: 'https://cdn.example.com/b1.png' }] },
+    status: 'pending',
+    scraped_at: '2026-12-26T00:00:00Z'
+  });
+  assert.equal(mappedUsd.price, 0);
+  assert.equal(mappedUsd.specs['Source Reference Price'], '49.99 USD');
+  assert.equal(mappedUsd.specs['EAN / Barcode'], '194644123456');
+  assert.equal(mappedUsd.images.length, 2);
+  assert.equal(mappedUsd.feature_banners.length, 1);
+  assert.equal(mappedUsd.about_item[0], 'ANC 42dB');
+  assert.equal(mappedUsd.data_sources[0].url, 'https://anker.com/products/a3959');
 });

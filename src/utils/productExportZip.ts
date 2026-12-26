@@ -1,5 +1,5 @@
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import type { Product } from '../types';
+import type { Product, ScrapedProduct } from '../types';
 import { publicSpecs } from './amazonEnricher';
 import { getCategoryLabel } from './categories';
 import { getOptimizedImageUrl, normalizeProductImages } from './imageUrl';
@@ -699,6 +699,72 @@ export async function buildProductZipArchive(
     bannerCount: manifest.filter(m => m.filename.startsWith('banners/')).length,
     manifest,
     failedImages
+  };
+}
+
+export function scrapedProductToExportProduct(item: ScrapedProduct): Product {
+  const isEgp = String(item.source_currency || '').toUpperCase() === 'EGP';
+  const refPrice = item.source_price != null && Number.isFinite(Number(item.source_price)) && Number(item.source_price) > 0
+    ? Number(item.source_price)
+    : 0;
+  const specs: Record<string, string> = {};
+  if (item.specs && typeof item.specs === 'object') {
+    for (const [k, v] of Object.entries(item.specs)) {
+      if (k && !k.startsWith('__') && v !== null && v !== undefined && String(v).trim()) {
+        specs[k] = String(v).trim();
+      }
+    }
+  }
+  if (item.source_site) specs['Source Site'] = item.source_site;
+  if (item.source_domain) specs['Source Domain'] = item.source_domain;
+  if (item.source_category) specs['Source Category'] = item.source_category;
+  if (refPrice > 0 && !isEgp) {
+    specs['Source Reference Price'] = `${refPrice} ${item.source_currency || ''}`.trim();
+  }
+  if (item.extra_data?.ean) specs['EAN / Barcode'] = String(item.extra_data.ean);
+  if (item.extra_data?.warranty) specs['Source Warranty'] = String(item.extra_data.warranty);
+
+  const modelVariants = Array.isArray(item.variants)
+    ? item.variants
+        .map((v, idx) => ({
+          id: v.sku || `var-${idx + 1}`,
+          name: [v.title, v.color].filter(Boolean).join(' — ') || v.sku || `Variant ${idx + 1}`,
+          price: isEgp && v.price != null && Number(v.price) > 0 ? Number(v.price) : undefined
+        }))
+    : [];
+
+  return {
+    id: item.id,
+    sku: item.sku || item.source_product_id || item.id,
+    model_name: item.model_name || item.sku || '',
+    name_ar: item.name_ar || item.name_en || item.id,
+    name_en: item.name_en || item.name_ar || item.id,
+    brand: item.brand || 'غير محدد',
+    category: item.suggested_category || 'accessories',
+    condition: 'brand_new',
+    price: isEgp ? refPrice : 0,
+    stock: item.source_in_stock ? 1 : 0,
+    in_stock: Boolean(item.source_in_stock),
+    is_active: item.status !== 'ignored',
+    is_featured: false,
+    warranty_months: 0,
+    rating: 0,
+    reviews_count: 0,
+    images: Array.isArray(item.images) ? item.images : [],
+    recorded_images: Array.isArray(item.images) ? item.images : [],
+    description_ar: item.description_ar || '',
+    description_en: item.description_en || '',
+    about_item: Array.isArray(item.features) ? item.features : [],
+    specs,
+    feature_banners: Array.isArray(item.extra_data?.feature_banners) ? item.extra_data.feature_banners : [],
+    model_variants: modelVariants,
+    data_sources: item.source_url
+      ? [{ title: item.source_domain || item.source_site || 'Source', url: item.source_url }]
+      : [],
+    source_name: item.source_site || undefined,
+    source_item_code: item.source_product_id || item.sku || undefined,
+    catalog_status: 'estimated',
+    created_at: item.scraped_at || undefined
   };
 }
 

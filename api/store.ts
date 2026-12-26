@@ -150,7 +150,7 @@ const policies: Record<string,string[]> = {
   regeneratePrintStationToken:['orders','fulfillment','settings'],
   requeueOrderPrint:['orders','fulfillment','settings'],
   createImageUploadUrl:['products','overview','settings'],
-  fetchProductImageForExport:['products'],
+  fetchProductImageForExport:['products','scraped_catalog'],
   getAdminPointsOverview:['points'],
   adminAdjustUserPoints:['points'],
   savePointsSettings:['points','settings','overview'],
@@ -1389,8 +1389,15 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
   if(method==='fetchProductImageForExport') {
     const productId = String(args[0] || '').trim();
     const rawImageUrl = String(args[1] || '').trim();
+    const sourceTable = args[2] === 'scraped_products' ? 'scraped_products' : 'products';
     if (!productId || !rawImageUrl) {
       throw fail(400, 'معرّف المنتج ورابط الصورة مطلوبان.');
+    }
+    if (sourceTable === 'scraped_products' && !hasAny(user, ['scraped_catalog'])) {
+      throw forbidden();
+    }
+    if (sourceTable === 'products' && !hasAny(user, ['products'])) {
+      throw forbidden();
     }
     const mediaCfg = resolveMediaConfig();
     const isStoreMediaUrl = Boolean(
@@ -1399,13 +1406,29 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         (mediaCfg.endpoint && rawImageUrl.startsWith(`${mediaCfg.endpoint}/${mediaCfg.bucket}/`))
       )
     );
-    const rows = await sql`SELECT id, images, specs FROM products WHERE id = ${productId} LIMIT 1`;
+    const rows = sourceTable === 'scraped_products'
+      ? await sql`SELECT id, images, extra_data FROM scraped_products WHERE id = ${productId} LIMIT 1`
+      : await sql`SELECT id, images, specs FROM products WHERE id = ${productId} LIMIT 1`;
     const row = rows?.[0];
     if (!row && !isStoreMediaUrl) {
       throw fail(404, 'المنتج غير موجود في قاعدة البيانات.');
     }
     if (!isStoreMediaUrl) {
-      const allowedUrls = collectRowExportImageSet(row);
+      const allowedUrls = new Set<string>(sourceTable === 'products' ? collectRowExportImageSet(row) : []);
+      if (sourceTable === 'scraped_products') {
+        const addUrl = (val: unknown) => {
+          if (typeof val === 'string' && val.trim()) allowedUrls.add(val.trim());
+        };
+        if (Array.isArray(row?.images)) row.images.forEach(addUrl);
+        const extra = typeof row?.extra_data === 'string'
+          ? (() => { try { return JSON.parse(row.extra_data); } catch { return null; } })()
+          : row?.extra_data;
+        if (extra && typeof extra === 'object') {
+          if (Array.isArray(extra.feature_banners)) {
+            for (const b of extra.feature_banners) addUrl(b?.image_url);
+          }
+        }
+      }
       if (!allowedUrls.has(rawImageUrl)) {
         throw fail(403, 'رابط الصورة غير مسجل ضمن صور هذا المنتج.');
       }

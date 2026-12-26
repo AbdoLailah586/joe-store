@@ -751,10 +751,14 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
 
   async fetchProductImageForExport(
     productId: string,
-    imageUrl: string
+    imageUrl: string,
+    sourceTable: 'products' | 'scraped_products' = 'products'
   ): Promise<{ base64: string; contentType: string } | null> {
     try {
-      return await callStore('fetchProductImageForExport', [productId, imageUrl]);
+      const args = sourceTable === 'scraped_products'
+        ? [productId, imageUrl, 'scraped_products']
+        : [productId, imageUrl];
+      return await callStore('fetchProductImageForExport', args);
     } catch {
       return null;
     }
