@@ -142,7 +142,7 @@ export const DEFAULT_AI_AGENT_CONFIG: AiAgentConfig = {
   ],
   openrouter_vision_model: 'nvidia/nemotron-3.5-super-vl:free',
   openrouter_temperature: 0.35,
-  openrouter_max_tokens: 900,
+  openrouter_max_tokens: 2400,
 
   langsmith_enabled: true,
   langsmith_api_key: '',
@@ -376,7 +376,7 @@ export function resolveAiAgentConfig(settings?: any): AiAgentConfig {
     openrouter_fallback_models: fallbackModels,
     openrouter_vision_model: String(saved.openrouter_vision_model || process.env.OPENROUTER_VISION_MODEL || saved.openrouter_primary_model || DEFAULT_AI_AGENT_CONFIG.openrouter_vision_model).trim(),
     openrouter_temperature: Math.min(1, Math.max(0, Number.isFinite(Number(saved.openrouter_temperature)) ? Number(saved.openrouter_temperature) : 0.35)),
-    openrouter_max_tokens: Math.min(2500, Math.max(200, Math.round(Number(saved.openrouter_max_tokens) || 900))),
+    openrouter_max_tokens: Math.min(4096, Math.max(400, Math.round(Number(saved.openrouter_max_tokens) || 2400))),
 
     langsmith_enabled: typeof saved.langsmith_enabled === 'boolean' ? saved.langsmith_enabled : DEFAULT_AI_AGENT_CONFIG.langsmith_enabled,
     langsmith_api_key: String(saved.langsmith_api_key || process.env.LANGSMITH_API_KEY || process.env.LANGCHAIN_API_KEY || '').trim(),

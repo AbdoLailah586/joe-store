@@ -82,8 +82,10 @@ export function createLangSmithTracer(
   };
   runs.set(rootRunId, rootRun);
 
+  const isAws = endpoint.includes('aws.api.smith.langchain.com');
+  const uiBase = isAws ? 'https://aws.smith.langchain.com' : 'https://smith.langchain.com';
   const traceUrl = enabled
-    ? `https://smith.langchain.com/o/default/projects/p/${encodeURIComponent(project)}/r/${rootRunId}`
+    ? `${uiBase}/o/default/projects/p/${encodeURIComponent(project)}/r/${rootRunId}`
     : null;
 
   return {

@@ -333,9 +333,11 @@ async function callLlmWithFailover(params: {
       }
       const data: any = await res.json();
       const choice = data?.choices?.[0];
-      if (!choice?.message) {
+      const hasContent = typeof choice?.message?.content === 'string' && choice.message.content.trim().length > 0;
+      const hasTools = Array.isArray(choice?.message?.tool_calls) && choice.message.tool_calls.length > 0;
+      if (!choice?.message || (!hasContent && !hasTools)) {
         fallbackAttempts.push({ model: attemptLabel, status: 'empty', latencyMs });
-        lastError = `${attemptLabel} -> empty choices`;
+        lastError = `${attemptLabel} -> empty content/tools (finish=${choice?.finish_reason || 'unknown'})`;
         continue;
       }
       targetCooldownUntil.delete(target.id);
