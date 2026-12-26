@@ -1,3 +1,13 @@
+<div align="center">
+  <img src="https://img.shields.io/badge/Language-English_(Default)-0F172A?style=for-the-badge" alt="English" />
+  <a href="./STORE_EXPANSION.ar.md">
+    <img src="https://img.shields.io/badge/Read_in-Arabic_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-22C55E?style=for-the-badge" alt="Arabic Version" />
+  </a>
+  <br />
+  <sub><strong>English</strong> · <a href="./STORE_EXPANSION.ar.md">العربية</a></sub>
+</div>
+
+---
 # Storefront and administration expansion — 2026-10-16
 
 This change extends the production light storefront. It is independent of the unfinished POS/ERP prototype in the original workspace. No database schema migration is required.

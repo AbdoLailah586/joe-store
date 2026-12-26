@@ -1,3 +1,14 @@
+<div align="center">
+  <img src="https://img.shields.io/badge/Language-English_(Default)-0F172A?style=for-the-badge" alt="English" />
+  <a href="./README.ar.md">
+    <img src="https://img.shields.io/badge/Read_in-Arabic_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-22C55E?style=for-the-badge" alt="Arabic Version" />
+  </a>
+  <br />
+  <sub><strong>English</strong> · <a href="./README.ar.md">العربية</a></sub>
+</div>
+
+---
+
 <p align="center">
   <img src="docs/assets/hero-banner.svg" alt="JOE Store — Full-Stack Commerce, ERP, Desktop RPA & Autonomous Ops" width="100%" />
 </p>
@@ -34,207 +45,207 @@
 </p>
 
 <p align="center">
-  <a href="#-ما-وراء-متجر-البيع--مركز-التحكم-في-الأدوات"><strong>🚀 الأدوات والأنظمة المميزة</strong></a> ·
-  <a href="#-هوية-المشروع-الـ-4-ثيمات-الرسمية"><strong>🎨 ألوان وثيمات المتجر</strong></a> ·
-  <a href="#-المعمارية-الهندسية"><strong>🏗️ المعمارية</strong></a> ·
-  <a href="#-فهرس-التوثيق-الكامل"><strong>📚 كل الملفات</strong></a> ·
-  <a href="#-التشغيل-والاختبار-والنشر"><strong>⚡ التشغيل السريع</strong></a>
+  <a href="#-beyond-the-storefront--tools-control-hub"><strong>🚀 Tools & Systems</strong></a> ·
+  <a href="#-brand-identity--4-official-themes"><strong>🎨 Store Themes</strong></a> ·
+  <a href="#-system-architecture"><strong>🏗️ Architecture</strong></a> ·
+  <a href="#-full-documentation-index"><strong>📚 All Docs</strong></a> ·
+  <a href="#-development-testing--deployment"><strong>⚡ Quick Start</strong></a>
 </p>
 
 ---
 
-> **JOE Store** (المنصورة، مصر) ليس مجرد متجر إلكتروني لبيع الهواتف والإكسسوارات والأجهزة المستعملة المضمونة — بل **منظومة تشغيل وتجارة ذكية كاملة** تضم **مساعد مبيعات ذكي على واتساب (WhatsApp AI Sales Agent)** مربوطاً حيّاً بقاعدة البيانات وHybrid RAG وLangSmith، وأتمتة فعلية لبرنامج **سهل المكتبي (RPA)**، ولوحة إدارة **ERP/CRM من 27 قسماً** (ببحث عميق شامل و**كتالوج الويب سكرابينج بـ 14,336 منتجاً من 19 موقع مورد**)، و**مراقب سحابي (Antigravity Cloud Session)** يرسل تقارير الصحة والأخطاء على واتساب كل ساعة ويصلح الكود تلقائياً، و**14 نظاماً هندسياً مخصصاً** للبحث والطباعة والباركود والحماية والدفع.
+> **JOE Store** (Mansoura, Egypt) is more than an online storefront for phones, accessories, and certified pre-owned devices — it is a **complete intelligent commerce and operations platform** featuring a live **WhatsApp AI Sales Agent** backed by Hybrid pgvector RAG and LangSmith observability, bidirectional desktop RPA automation for **Sahl (`Sahl.exe`)**, a **27-module RBAC Admin ERP/CRM** (with deep global search and a **14,336-product web-scraped supplier catalog** from 19 sites), an hourly **Antigravity Cloud Session Watchdog** that sends plain-language WhatsApp alerts and auto-opens fix PRs, and **14 signature engineering systems** for search, thermal printing, barcode/OCR scanning, anti-AI shielding, and secure payments.
 
 ---
 
-## 🚀 ما وراء متجر البيع — مركز التحكم في الأدوات
+## 🚀 Beyond the Storefront — Tools Control Hub
 
 <p align="center">
   <img src="docs/assets/ecosystem-hub.svg" alt="JOE Store Ecosystem Hub" width="100%" />
 </p>
 
-اضغط على أي بطاقة لفتح **ملفها التخصصي المستقل** بكل التفاصيل والمخططات والإعدادات:
+Click any card to open its **dedicated deep-dive guide** with full diagrams, architecture notes, and configuration details:
 
 <table>
   <tr>
     <td width="33%" valign="top">
-      <h3><img src="https://img.shields.io/badge/AI-22C55E?style=flat-square" alt="AI" /> مساعد المبيعات الذكي (واتساب)</h3>
-      <p>مدير مبيعات AI على <strong>WhatsApp Pro CRM</strong>: <strong>Hybrid pgvector RAG</strong> حيّ مع السياسات والمنتجات، <strong>10 أدوات DB</strong>، فويسات Whisper وصور Vision، روابط سلة جاهزة، <strong>Failover متعدد المزودين</strong> (Gemini · Groq · Requesty · OpenRouter)، تتبّع <strong>LangSmith</strong> وحراسة خصوصية وسعر كاملة.</p>
-      <p><a href="docs/WHATSAPP_AI_SALES_AGENT.md"><strong>⬅️ افتح دليل مساعد المبيعات الذكي</strong></a></p>
+      <h3><img src="https://img.shields.io/badge/AI-22C55E?style=flat-square" alt="AI" /> WhatsApp AI Sales Agent</h3>
+      <p>AI Sales Director on <strong>WhatsApp Pro CRM</strong>: live <strong>Hybrid pgvector RAG</strong> synced with store policies and catalog, <strong>10 DB tools</strong>, Whisper voice notes & Vision OCR, pre-filled cart links, <strong>multi-provider failover</strong> (Gemini · Groq · Requesty · OpenRouter), <strong>LangSmith</strong> tracing, and full price/privacy guardrails.</p>
+      <p><a href="docs/WHATSAPP_AI_SALES_AGENT.md"><strong>➡️ Open AI Sales Agent Guide</strong></a></p>
     </td>
     <td width="33%" valign="top">
-      <h3><img src="https://img.shields.io/badge/RPA-3B82F6?style=flat-square" alt="RPA" /> أتمتة برنامج سهل</h3>
-      <p>تحكم مكتبي فعلي ثنائي الاتجاه في <code>Sahl.exe</code>: <strong>16 Workflow</strong> و<strong>28 أداة</strong>، قفل ماوس/كيبورد مؤقت، توزيع فروع متعدد، باركود الكرتونة، دمج العملاء، ومنع الصدى Loop.</p>
-      <p><a href="docs/SAHL_AUTOMATION.md"><strong>⬅️ افتح دليل أتمتة سهل</strong></a></p>
+      <h3><img src="https://img.shields.io/badge/RPA-3B82F6?style=flat-square" alt="RPA" /> Sahl Desktop Automation</h3>
+      <p>True bidirectional desktop control over <code>Sahl.exe</code>: <strong>16 Workflows</strong> & <strong>28 Tools</strong>, temporary input locking, multi-branch stock splitting, factory carton barcode aliasing, customer deduplication, and echo-loop suppression.</p>
+      <p><a href="docs/SAHL_AUTOMATION.md"><strong>➡️ Open Sahl Automation Guide</strong></a></p>
     </td>
     <td width="33%" valign="top">
-      <h3><img src="https://img.shields.io/badge/ERP-F59E0B?style=flat-square&logoColor=080C14" alt="ERP" /> لوحة الإدارة الشاملة</h3>
-      <p>لوحة تحكم بـ <strong>27 قسماً محمياً بـ RBAC</strong> وبحث عميق في كل الإعدادات: مساعد المبيعات، الكتالوج، الويب سكرابينج (14,336 منتجاً)، الجرد، الموردين، التجهيز، الزوار، النقاط، الثيمات، الدفع، واتساب، الأمان و<strong>TOTP 2FA</strong> ووضع العين المريحة.</p>
-      <p><a href="docs/ADMIN_DASHBOARD.md"><strong>⬅️ افتح دليل لوحة الإدارة</strong></a></p>
+      <h3><img src="https://img.shields.io/badge/ERP-F59E0B?style=flat-square&logoColor=080C14" alt="ERP" /> Unified Admin Dashboard</h3>
+      <p><strong>27 RBAC-protected sections</strong> with deep global settings search: AI agent, catalog, scraped supplier hub (14,336 SKUs), stocktake, supplier quotes, fulfillment, guests, loyalty, themes, payments, WhatsApp, security & <strong>TOTP 2FA</strong>, and Eye-Comfort Dark Mode.</p>
+      <p><a href="docs/ADMIN_DASHBOARD.md"><strong>➡️ Open Admin Dashboard Guide</strong></a></p>
     </td>
   </tr>
   <tr>
     <td width="33%" valign="top">
-      <h3><img src="https://img.shields.io/badge/AUTO-10B981?style=flat-square" alt="AUTO" /> المراقب السحابي والشفاء الذاتي</h3>
-      <p>جلسة <strong>Antigravity Cloud Session</strong> تفحص الصحة كل ساعة وترسل ملخصات بالعربية على <strong>WhatsApp Pro</strong> وتفتح PRs إصلاح تلقائياً — مع <strong>4 GitHub Actions</strong> (Gitleaks · Semgrep · Trivy · Backup).</p>
-      <p><a href="docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md"><strong>⬅️ افتح دليل السحابة والمراقب</strong></a></p>
+      <h3><img src="https://img.shields.io/badge/AUTO-10B981?style=flat-square" alt="AUTO" /> Cloud Watchdog & Auto-Heal</h3>
+      <p>Hourly <strong>Antigravity Cloud Session</strong> checks production health, sends Arabic summaries on <strong>WhatsApp Pro</strong>, and auto-opens fix PRs — paired with <strong>4 GitHub Actions</strong> (Gitleaks · Semgrep · Trivy · Backup).</p>
+      <p><a href="docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md"><strong>➡️ Open Watchdog & CI Guide</strong></a></p>
     </td>
     <td width="33%" valign="top">
-      <h3><img src="https://img.shields.io/badge/ML-8B5CF6?style=flat-square" alt="ML" /> محرك البحث الذكي (NLP)</h3>
-      <p><strong>9 مراحل Pure TypeScript</strong> بدون خادم بحث خارجي: تصحيح لوحة المفاتيح AR↔EN، فهم نية السعر والعروض، تصحيح إملائي وصوتي، TF-IDF، وتصنيف Naive Bayes/Rocchio.</p>
-      <p><a href="docs/ADVANCED_FEATURES.md#1-محرك-البحث-الذكي-ثنائي-اللغة-bilingual-hybrid-nlp-search"><strong>⬅️ التفاصيل داخل المميزات</strong></a></p>
+      <h3><img src="https://img.shields.io/badge/ML-8B5CF6?style=flat-square" alt="ML" /> Hybrid NLP Search Engine</h3>
+      <p><strong>9 Pure TypeScript stages</strong> with zero external search server: AR↔EN keyboard-layout repair, price/deal intent parsing, edit-distance & phonetic spell correction, TF-IDF, and Naive Bayes/Rocchio classification.</p>
+      <p><a href="docs/ADVANCED_FEATURES.md#1-bilingual-hybrid-nlp-search-engine"><strong>➡️ View Inside Advanced Features</strong></a></p>
     </td>
     <td width="33%" valign="top">
-      <h3><img src="https://img.shields.io/badge/OPS-D7542B?style=flat-square" alt="OPS" /> الطباعة الحرارية وQR/OCR</h3>
-      <p>وكيل طباعة فوري بدون Polling عبر <strong>Upstash Redis SSE</strong> + ماسح كاميرا للموبايل (<code>BarcodeDetector</code> · <code>jsQR</code> · <code>tesseract.js</code>) + باركود <strong>GS1-20 EAN-13</strong> + فاحص الاسكرينات والكفرات.</p>
-      <p><a href="docs/ADVANCED_FEATURES.md#2-محطة-الطباعة-الحرارية-التلقائية-بدون-polling"><strong>⬅️ التفاصيل داخل المميزات</strong></a></p>
+      <h3><img src="https://img.shields.io/badge/OPS-D7542B?style=flat-square" alt="OPS" /> Thermal Printing & QR/OCR</h3>
+      <p>Zero-polling branch print agent via <strong>Upstash Redis SSE</strong> + mobile camera scanner (<code>BarcodeDetector</code> · <code>jsQR</code> · <code>tesseract.js</code>) + <strong>GS1-20 EAN-13</strong> barcodes + voice-enabled screen & cover finders.</p>
+      <p><a href="docs/ADVANCED_FEATURES.md#2-zero-polling-automatic-thermal-print-station"><strong>➡️ View Inside Advanced Features</strong></a></p>
     </td>
   </tr>
   <tr>
     <td colspan="3" valign="top">
-      <h3><img src="https://img.shields.io/badge/GUARD-F43F5E?style=flat-square" alt="GUARD" /> الدفع والدرع المضاد للـ AI</h3>
-      <p>إنشاء طلب مؤجل بعد تأكيد <strong>Paymob HMAC</strong> + عربون ذكي + نقاط ولاء + خريطة توصيل 27 محافظة + درع <strong><code>noai</code> / <code>X-Joe-Proof</code></strong> + تصدير أمازون ZIP + Meta CAPI وDSAR. <a href="docs/ADVANCED_FEATURES.md"><strong>⬅️ افتح دليل كل المميزات الفريدة</strong></a></p>
+      <h3><img src="https://img.shields.io/badge/GUARD-F43F5E?style=flat-square" alt="GUARD" /> Deferred Payments & Anti-AI Shield</h3>
+      <p>Deferred order creation after <strong>Paymob HMAC</strong> verification + smart deposits + loyalty points + 27-governorate Leaflet map + <strong><code>noai</code> / <code>X-Joe-Proof</code></strong> shield + Amazon-ready ZIP exports + Meta CAPI & DSAR compliance. <a href="docs/ADVANCED_FEATURES.md"><strong>➡️ Open All 14 Signature Systems</strong></a></p>
     </td>
   </tr>
 </table>
 
 ---
 
-## 🎨 هوية المشروع والـ 4 ثيمات الرسمية
+## 🎨 Brand Identity & 4 Official Themes
 
-يعرض المتجر **4 هويات بصرية كاملة** قابلة للتبديل فورياً من `ThemeStudioCard` داخل لوحة الإدارة (مع دعم الوضعين الفاتح والداكن وشعارات مخصصة لكل ثيم داخل `public/logos/`):
+The storefront ships with **4 complete visual identities**, switchable live from `ThemeStudioCard` in the Admin Dashboard (both Light and Dark modes supported, with dedicated per-theme logos inside `public/logos/`):
 
 <p align="center">
   <img src="docs/assets/theme-palette-strip.svg" alt="JOE Store 4 Official Brand Themes" width="100%" />
 </p>
 
-| الثيم | المعرّف (`active_theme`) | الألوان الأساسية | أسلوب الأزرار والهوية | معاينة حية |
+| Theme | ID (`active_theme`) | Core Palette | Styling & Identity | Live Preview |
 | :--- | :---: | :---: | :--- | :---: |
-| **الثيم الأصلية (الافتراضية)** | `royal_gold` | `#D7542B` · `#FACC15` · `#0F172A` | ورق دافئ وأزرار كلاسيكية وفوتر ذهبي ملكي | `?theme=royal_gold` |
-| **أسود × رصاصي × أبيض** | `monochrome_noir` | `#252831` · `#6B707D` · `#E8EAEF` | ملمس جلد ماكرو متدرج ولمعة Spot-UV | `?theme=monochrome_noir` |
-| **فانيلا لاتيه × بني** | `vanilla_espresso` | `#4A2C20` · `#F6EFE6` · `#D8C3AB` | أزرار ناعمة مستديرة بألوان الإسبريسو واللاتيه | `?theme=vanilla_espresso` |
-| **فانيلا × بني × جولد 24K** | `vanilla_espresso_gold` | `#3B2318` · `#F6EFE6` · `#D4AF37` | أزرار ذهب معدني لامع بحواف إسبريسو | `?theme=vanilla_espresso_gold` |
+| **Classic Brand (Default)** | `royal_gold` | `#D7542B` · `#FACC15` · `#0F172A` | Warm paper canvas, classic buttons & royal gold footer | `?theme=royal_gold` |
+| **Monochrome Noir** | `monochrome_noir` | `#252831` · `#6B707D` · `#E8EAEF` | Macro-leather texture with Spot-UV gloss highlights | `?theme=monochrome_noir` |
+| **Vanilla Espresso** | `vanilla_espresso` | `#4A2C20` · `#F6EFE6` · `#D8C3AB` | Soft rounded buttons in espresso & warm latte tones | `?theme=vanilla_espresso` |
+| **Vanilla Espresso Gold 24K** | `vanilla_espresso_gold` | `#3B2318` · `#F6EFE6` · `#D4AF37` | Metallic 24K gold buttons bordered in deep espresso | `?theme=vanilla_espresso_gold` |
 
 ---
 
-## 🏗️ المعمارية الهندسية
+## 🏗️ System Architecture
 
 <p align="center">
   <img src="docs/assets/architecture-map.svg" alt="JOE Store 6-Layer System Architecture" width="100%" />
 </p>
 
-### أبرز مميزات واجهة المتجر الأساسية
+### Core Storefront Highlights
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>🌍 متجر ثنائي اللغة (AR / EN RTL & LTR)</strong><br />
-      تبديل فوري مع خطوط <code>Cairo</code> / <code>Outfit</code> / <code>Michroma</code>، أرقام غربية موحّدة للأسعار والتواريخ، بطاقات صحة البطارية، تقييمات بنظام Shadow Moderation، ومعاينات OpenGraph عبر <code>/api/og-product</code>.
+      <strong>🌍 Bilingual Storefront (AR / EN RTL & LTR)</strong><br />
+      Instant switching with <code>Cairo</code> / <code>Outfit</code> / <code>Michroma</code> typography, Western numerals for prices and dates, battery-health cards, shadow-moderated reviews, and OpenGraph previews via <code>/api/og-product</code>.
     </td>
     <td width="50%" valign="top">
-      <strong>⚡ أداء فائق بكاش Vercel Edge CDN</strong><br />
-      القراءة العامة للكتالوج والإعدادات عبر <code>GET /api/store</code> مخبأة بـ <code>s-maxage=30, stale-while-revalidate=120</code> مع عزل كامل للحقول السرية، وتجاوز فوري للمديرين (<code>no-store</code>).
+      <strong>⚡ Vercel Edge CDN Caching</strong><br />
+      Public catalog & settings reads via <code>GET /api/store</code> are cached with <code>s-maxage=30, stale-while-revalidate=120</code> while stripping private fields; admin calls bypass cache via <code>no-store</code>.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>📱 تطبيق قابل للتثبيت (Installable PWA)</strong><br />
-      Service Worker مُولَّد وقت البناء (<code>scripts/build_pwa.mjs</code>) مع كاش صور محدود (<code>100</code> صورة / <code>2 MB</code>)، ونسخة كتالوج عامة داخل <strong>IndexedDB</strong> تحمي عمليات الشراء والإدارة وقت الانقطاع.
+      <strong>📱 Installable Offline-Aware PWA</strong><br />
+      Build-time generated Service Worker (<code>scripts/build_pwa.mjs</code>) plus a public catalog snapshot in <strong>IndexedDB</strong> that disables checkout and admin writes while offline.
     </td>
     <td width="50%" valign="top">
-      <strong>🔐 أمان وحماية بيانات متقدمة</strong><br />
-      جلسات عشوائية <code>HttpOnly</code> مخزنة مشفرة بـ SHA-256، كلمات مرور <code>scrypt</code> مملّحة، دخول Google، تحقق Email OTP، مصادقة ثنائية <strong>TOTP</strong>، وتقييد معدل الطلبات (Rate Limiting).
+      <strong>🔐 Hardened Auth & Data Security</strong><br />
+      <code>HttpOnly</code> SHA-256-hashed sessions, salted <code>scrypt</code> passwords, Google Sign-In, Email OTP, <strong>TOTP 2FA</strong>, CSRF/origin checks, and persistent rate limiting.
     </td>
   </tr>
 </table>
 
 ---
 
-## 📚 فهرس التوثيق الكامل
+## 📚 Full Documentation Index
 
-### الملفات التخصصية الجديدة (Feature Deep-Dives)
+### Dedicated Feature Deep-Dives
 
-| الملف | المحتوى |
+| Document | Coverage |
 | :--- | :--- |
-| **[`docs/WHATSAPP_AI_SALES_AGENT.md`](docs/WHATSAPP_AI_SALES_AGENT.md)** | مساعد المبيعات الذكي على واتساب: المعمارية، الـ 9 وحدات، Hybrid pgvector RAG، الـ 10 أدوات، Guardrails، Failover متعدد المزودين، LangSmith، والاختبارات |
-| **[`docs/SAHL_AUTOMATION.md`](docs/SAHL_AUTOMATION.md)** | أتمتة سهل المكتبي (RPA)، الـ 16 Workflow، الـ 28 أداة، الـ 8 جداول، الفروع، منع الصدى، وWebhook الـ ERP |
-| **[`docs/ADMIN_DASHBOARD.md`](docs/ADMIN_DASHBOARD.md)** | لوحة الإدارة الكاملة (27 قسماً RBAC)، البحث العميق، كتالوج الويب سكرابينج، كل بطاقات الإعدادات، المظهر، الطابعة، العربون، الأمان، والزوار |
-| **[`docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md`](docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md)** | جلسة Antigravity Cloud Session الساعية، رسائل WhatsApp Pro العربية، الإصلاح التلقائي، و4 GitHub Actions |
-| **[`docs/ADVANCED_FEATURES.md`](docs/ADVANCED_FEATURES.md)** | الـ 14 نظاماً الهندسياً الفريداً (NLP Search، Print SSE، QR/OCR، GS1-20، Anti-AI Shield، Paymob، Loyalty، إلخ) |
+| **[`docs/WHATSAPP_AI_SALES_AGENT.md`](docs/WHATSAPP_AI_SALES_AGENT.md)** | WhatsApp AI Sales Agent: architecture, 9 server modules, Hybrid pgvector RAG, 10 tools, guardrails, multi-provider failover, LangSmith tracing, and tests |
+| **[`docs/SAHL_AUTOMATION.md`](docs/SAHL_AUTOMATION.md)** | Sahl Desktop RPA: 16 workflows, 28 tools, 8 DB tables, multi-branch splitting, echo suppression, and ERP webhooks |
+| **[`docs/ADMIN_DASHBOARD.md`](docs/ADMIN_DASHBOARD.md)** | Full Admin ERP (27 RBAC modules), deep global search, scraped supplier catalog, every settings card, themes, printer, deposits, security & guests |
+| **[`docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md`](docs/CLOUD_WORKFLOWS_AND_WATCHDOG.md)** | Hourly Antigravity Cloud Session watchdog, plain-language WhatsApp Pro alerts, auto-healing PRs & 4 GitHub Actions |
+| **[`docs/ADVANCED_FEATURES.md`](docs/ADVANCED_FEATURES.md)** | All 14 signature systems (NLP Search, Print SSE, QR/OCR, GS1-20, Anti-AI Shield, Paymob, Loyalty, Maps, CAPI & DSAR) |
 
-### وثائق المشروع الإضافية والمرجعية
+### Additional Reference Documentation
 
 <details>
-<summary><strong>اضغط لعرض جميع الوثائق المرجعية الأخرى في المستودع</strong></summary>
+<summary><strong>Expand all remaining documentation files in this repository</strong></summary>
 
-| الملف | الوصف |
+| Document | Description |
 | :--- | :--- |
-| [`docs/STOREFRONT_DESIGN.md`](docs/STOREFRONT_DESIGN.md) | تفاصيل تصميم واجهة المتجر |
-| [`docs/INSTALL_AND_OFFLINE.md`](docs/INSTALL_AND_OFFLINE.md) | دليل تثبيت الـ PWA والتصفح بدون إنترنت |
-| [`docs/COVERS_AND_ACCESS.md`](docs/COVERS_AND_ACCESS.md) | دليل الكفرات ونموذج الصلاحيات المفوّضة |
-| [`docs/STORE_EXPANSION.md`](docs/STORE_EXPANSION.md) | توسعات أدوات المحل وتصدير البيانات |
-| [`docs/INTERACTION_DETAILS.md`](docs/INTERACTION_DETAILS.md) | نوافذ التفاصيل التفاعلية والتجربة |
-| [`docs/PHONE_CAMERA_MODELS_REFERENCE.md`](docs/PHONE_CAMERA_MODELS_REFERENCE.md) | مرجع موديلات الهواتف والكاميرات |
-| [`RUNBOOK.md`](RUNBOOK.md) · [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md) | أدلة التشغيل والنشر |
-| [`CATALOG_IMPORT.md`](CATALOG_IMPORT.md) · [`CATALOG_REAL_PRODUCTS_GUIDE.md`](CATALOG_REAL_PRODUCTS_GUIDE.md) | أدلة استيراد المنتجات الحقيقية |
-| [`AUDIT_REPORT.md`](AUDIT_REPORT.md) · [`STOREFRONT_UPDATE.md`](STOREFRONT_UPDATE.md) · [`CHANGELOG_PRODUCTION_READINESS.md`](CHANGELOG_PRODUCTION_READINESS.md) | تقارير المراجعة وسجل التحديثات |
+| [`docs/STOREFRONT_DESIGN.md`](docs/STOREFRONT_DESIGN.md) | Storefront visual design & layout reference |
+| [`docs/INSTALL_AND_OFFLINE.md`](docs/INSTALL_AND_OFFLINE.md) | PWA installation & offline catalog guide |
+| [`docs/COVERS_AND_ACCESS.md`](docs/COVERS_AND_ACCESS.md) | Cover finder & delegated RBAC access model |
+| [`docs/STORE_EXPANSION.md`](docs/STORE_EXPANSION.md) | Store operations tooling & data export expansions |
+| [`docs/INTERACTION_DETAILS.md`](docs/INTERACTION_DETAILS.md) | Interactive modals, drill-downs & UX details |
+| [`docs/PHONE_CAMERA_MODELS_REFERENCE.md`](docs/PHONE_CAMERA_MODELS_REFERENCE.md) | Official phone hardware, camera & button cutout matrix |
+| [`RUNBOOK.md`](RUNBOOK.md) · [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md) | Operations runbook & deployment guide |
+| [`CATALOG_IMPORT.md`](CATALOG_IMPORT.md) · [`CATALOG_REAL_PRODUCTS_GUIDE.md`](CATALOG_REAL_PRODUCTS_GUIDE.md) | Real product catalog import guides |
+| [`AUDIT_REPORT.md`](AUDIT_REPORT.md) · [`STOREFRONT_UPDATE.md`](STOREFRONT_UPDATE.md) · [`CHANGELOG_PRODUCTION_READINESS.md`](CHANGELOG_PRODUCTION_READINESS.md) | Security/audit reports & production readiness changelog |
 
 </details>
 
 ---
 
-## 🛠️ التقنيات المستخدمة (`package.json`)
+## 🛠️ Tech Stack (`package.json`)
 
-| الطبقة | التقنيات |
+| Layer | Technologies |
 | :--- | :--- |
-| **الواجهة الأمامية** | React `18.3` · TypeScript `5.7` · Tailwind CSS `3.4` · Lucide React · Leaflet `1.9` · Canvas Confetti |
-| **البناء والتشغيل** | Vite `6.1` + Custom API Dev Middleware · PWA Builder (`scripts/build_pwa.mjs`) · Sharp `0.35` |
-| **الاستضافة والـ Edge** | Vercel Serverless Functions (`api/`) · Vercel Edge Middleware (`middleware.js`) · Vercel CDN Cache |
-| **البيانات والطوابير** | Neon PostgreSQL (`@neondatabase/serverless` + `pgvector` + `pg_trgm`) · 13 Migrations · Upstash Redis REST SSE (للطباعة الفورية) |
-| **مساعد المبيعات AI** | Gemini / Groq (Whisper STT) / Requesty / OpenRouter Failover · Tavily Specs · LangSmith REST Tracing · WhatsApp Pro HMAC Webhook |
-| **الأمان والمصادقة** | `node:crypto` (`scrypt`, SHA-256, HMAC, TOTP) · `google-auth-library` · `lib/botShield.js` |
-| **التواصل والدفع** | Nodemailer · Brevo · Resend · WhatsApp Pro CRM · Paymob / Kashier · Meta CAPI |
-| **الأدوات والملفات** | `read-excel-file` · `write-excel-file` · `fflate` (ZIP) · `googleapis` (Drive v3) · `jsqr` · `tesseract.js` · `qrcode-generator` |
-| **الاختبارات والأمان** | Node.js Test Runner (`node --test`, **38 ملف اختبار**) · Gitleaks · Semgrep SARIF · Trivy SARIF |
+| **Frontend** | React `18.3` · TypeScript `5.7` · Tailwind CSS `3.4` · Lucide React · Leaflet `1.9` · Canvas Confetti |
+| **Build & Dev** | Vite `6.1` + Custom API Dev Middleware · PWA Builder (`scripts/build_pwa.mjs`) · Sharp `0.35` |
+| **Hosting & Edge** | Vercel Serverless Functions (`api/`) · Vercel Edge Middleware (`middleware.js`) · Vercel CDN Cache |
+| **Data & Queues** | Neon PostgreSQL (`@neondatabase/serverless` + `pgvector` + `pg_trgm`) · 13 Migrations · Upstash Redis REST SSE |
+| **AI Sales Agent** | Gemini / Groq (Whisper STT) / Requesty / OpenRouter Failover · Tavily Specs · LangSmith REST Tracing · WhatsApp Pro HMAC Webhook |
+| **Security & Auth** | `node:crypto` (`scrypt`, SHA-256, HMAC, TOTP) · `google-auth-library` · `lib/botShield.js` |
+| **Comms & Payments** | Nodemailer · Brevo · Resend · WhatsApp Pro CRM · Paymob / Kashier · Meta CAPI |
+| **Tools & Export** | `read-excel-file` · `write-excel-file` · `fflate` (ZIP) · `googleapis` (Drive v3) · `jsqr` · `tesseract.js` · `qrcode-generator` |
+| **Testing & Scanning** | Node.js Test Runner (`node --test`, **38 suites**) · Gitleaks · Semgrep SARIF · Trivy SARIF |
 
 ---
 
-## ⚡ التشغيل والاختبار والنشر
+## ⚡ Development, Testing & Deployment
 
 <details open>
-<summary><strong>أوامر التطوير، الاختبارات، البناء، والنسخ الاحتياطي</strong></summary>
+<summary><strong>Local dev, tests, build & maintenance commands</strong></summary>
 
 ```bash
-# 1. تثبيت الاعتمادات
+# 1. Install dependencies
 npm install
 
-# 2. إعداد ملف البيئة (لا ترفع .env إلى Git أبداً)
+# 2. Configure environment (never commit .env to Git)
 cp .env.example .env
 
-# 3. تشغيل السيرفر المحلي (مع /api/* middleware)
+# 3. Start local dev server (with /api/* middleware)
 npm run dev
 ```
 
 ```bash
-# فحص الأنواع + تشغيل الـ 35 اختبار + بناء الإنتاج و الـ PWA
+# Type-check + run all 38 test suites + build production & PWA
 npx tsc --noEmit
 npm test
 npm run build
 ```
 
 ```bash
-# أوامر الصيانة والنسخ الاحتياطي (تقرأ الأسرار من .env فقط)
+# Maintenance & backup scripts (read secrets from .env only)
 node scripts/backup_neon_to_drive.mjs
 node scripts/monitor_neon_limits.mjs
 node scripts/migrate_neon_db.mjs "<TARGET_DATABASE_URL>"
 ```
 
-**مشغلات Windows السريعة (`.bat`)**: `تشغيل_الموقع.bat` · `تشغيل_طابعة_الفواتير.bat` · `run_backup.bat` · `run_neon_monitor.bat` · `preview_local.bat`.
+**Windows Quick Launchers (`.bat`)**: `تشغيل_الموقع.bat` · `تشغيل_طابعة_الفواتير.bat` · `run_backup.bat` · `run_neon_monitor.bat` · `preview_local.bat`.
 
 </details>
 
 <details>
-<summary><strong>هيكل مجلدات المشروع (Project Structure)</strong></summary>
+<summary><strong>Project Structure</strong></summary>
 
 ```text
 joe-store/
@@ -251,12 +262,12 @@ joe-store/
 ├── scripts/                 # Print agent, PWA builder, Neon backup/monitor/migrate, Excel/OCR catalog pipeline
 ├── docs/
 │   ├── assets/              # Brand-themed SVG showcase banners & diagrams
-│   ├── WHATSAPP_AI_SALES_AGENT.md  # ← Dedicated WhatsApp AI Sales Agent & Hybrid RAG guide
-│   ├── SAHL_AUTOMATION.md   # ← Dedicated Sahl RPA guide
-│   ├── ADMIN_DASHBOARD.md   # ← Dedicated 27-section Admin ERP guide
-│   ├── CLOUD_WORKFLOWS_AND_WATCHDOG.md  # ← Dedicated Watchdog & Workflows guide
-│   ├── ADVANCED_FEATURES.md # ← Dedicated 14 standout engineering systems guide
-│   └── ...                  # Design, PWA, covers, expansion, camera reference docs
+│   ├── WHATSAPP_AI_SALES_AGENT.md  # ← English default (+ .ar.md companion)
+│   ├── SAHL_AUTOMATION.md          # ← English default (+ .ar.md companion)
+│   ├── ADMIN_DASHBOARD.md          # ← English default (+ .ar.md companion)
+│   ├── CLOUD_WORKFLOWS_AND_WATCHDOG.md  # ← English default (+ .ar.md companion)
+│   ├── ADVANCED_FEATURES.md        # ← English default (+ .ar.md companion)
+│   └── ...                         # Design, PWA, covers, expansion, camera reference docs
 ├── src/
 │   ├── components/          # Storefront UI, Leaflet map, MobileScannerModal, motion
 │   ├── context/             # AuthContext, StoreContext, LanguageContext

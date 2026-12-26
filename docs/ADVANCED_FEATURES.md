@@ -1,3 +1,14 @@
+<div align="center">
+  <img src="https://img.shields.io/badge/Language-English_(Default)-0F172A?style=for-the-badge" alt="English" />
+  <a href="./ADVANCED_FEATURES.ar.md">
+    <img src="https://img.shields.io/badge/Read_in-Arabic_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-22C55E?style=for-the-badge" alt="Arabic Version" />
+  </a>
+  <br />
+  <sub><strong>English</strong> · <a href="./ADVANCED_FEATURES.ar.md">العربية</a></sub>
+</div>
+
+---
+
 <p align="center">
   <img src="assets/features-header.svg" alt="JOE Store — 14 Signature Platform Features Beyond a Store" width="100%" />
 </p>
@@ -10,190 +21,191 @@
   <img src="https://img.shields.io/badge/Thermal_Print-Zero--Polling_SSE-D7542B?style=for-the-badge" alt="Zero Polling Print" />
 </p>
 
-> **ملف متخصص ضمن وثائق [JOE Store](../README.md)** — يجمع كل **الأنظمة الهندسية والأدوات الفريدة** التي تم بناؤها في المشروع والتي تجعله منصة تشغيل وتجارة ذكية متكاملة تتجاوز بكثير فكرة «موقع بيع تقليدي».
+> **Dedicated guide in [JOE Store](../README.md) documentation** — catalogs all **14 signature engineering systems and tools** built into the platform, far beyond a traditional e-commerce storefront.
 
 ---
 
-## الفهرس السريع
+## Quick Index
 
-| # | الميزة الفريدة | التقنية الأساسية |
+| # | Signature System | Core Tech |
 | :-: | :--- | :--- |
-| 1 | [محرك البحث الذكي ثنائي اللغة (NLP Search Engine)](#1-محرك-البحث-الذكي-ثنائي-اللغة-bilingual-hybrid-nlp-search) | Pure TS ML · TF-IDF · NB/Rocchio |
-| 2 | [محطة الطباعة الحرارية التلقائية بدون Polling](#2-محطة-الطباعة-الحرارية-التلقائية-بدون-polling) | Upstash Redis SSE · Windows Agent |
-| 3 | [ماسح الكاميرا للموبايل (QR / Barcode / OCR)](#3-ماسح-الكاميرا-للموبايل-qr--barcode--ocr) | `BarcodeDetector` · `jsQR` · `tesseract.js` |
-| 4 | [مولّد باركود GS1-20 الداخلي وملصقات الطباعة](#4-مولّد-باركود-gs1-20-الداخلي-وملصقات-الطباعة) | EAN-13 Prefix `20` · SVG Thermal |
-| 5 | [فاحص الاسكرينات الصوتي ودليل الكفرات بالصور](#5-فاحص-الاسكرينات-الصوتي-ودليل-الكفرات-بالصور) | Web Speech `ar-EG` · 113 Covers / 192 Models |
-| 6 | [تصدير المنتجات ZIP جاهز لمنصات البيع وأمازون](#6-تصدير-المنتجات-zip-جاهز-لمنصات-البيع-وأمازون) | `fflate` · WebP→JPEG · Manifest |
-| 7 | [درع مكافحة الكشط وزواحف الذكاء الاصطناعي](#7-درع-مكافحة-الكشط-وزواحف-الذكاء-الاصطناعي) | Edge Middleware · `X-Joe-Proof` · `noai` |
-| 8 | [الدفع الآمن المؤجل والعربون الذكي (Paymob)](#8-الدفع-الآمن-المؤجل-والعربون-الذكي) | Deferred Checkout · HMAC · Idempotency |
-| 9 | [نظام نقاط الولاء والمكافآت (Ledger)](#9-نظام-نقاط-الولاء-والمكافآت) | Atomic Ledger · Expiry · Server Caps |
-| 10 | [خريطة التوصيل التفاعلية لمحافظات مصر](#10-خريطة-التوصيل-التفاعلية-لمحافظات-مصر) | Leaflet · OpenStreetMap · 27 Governorates |
-| 11 | [استوديو الـ 4 ثيمات الرسمية + المعاينة الحية](#11-استوديو-الـ-4-ثيمات-الرسمية--المعاينة-الحية) | CSS Tokens · Dynamic Logos · `?theme=` |
-| 12 | [التسويق الذكي والخصوصية القانونية (CAPI & DSAR)](#12-التسويق-الذكي-والخصوصية-القانونية-capi--dsar) | Meta CAPI · Ad Feeds · Consent Gate |
-| 13 | [بوابة WhatsApp CRM الآلية + PWA Offline](#13-بوابة-whatsapp-crm-الآلية--pwa-offline) | 8 Auto Triggers · Service Worker + IDB |
-| 14 | [خط أنابيب تجهيز الكتالوج والأتمتة المحلية](#14-خط-أنابيب-تجهيز-الكتالوج-والأتمتة-المحلية) | RapidOCR · Excel `2,233` SKUs · `sharp` |
+| 1 | [Bilingual Hybrid NLP Search Engine](#1-bilingual-hybrid-nlp-search-engine) | Pure TS ML · TF-IDF · NB/Rocchio |
+| 2 | [Zero-Polling Automatic Thermal Print Station](#2-zero-polling-automatic-thermal-print-station) | Upstash Redis SSE · Windows Agent |
+| 3 | [Mobile Camera Scanner (QR / Barcode / OCR)](#3-mobile-camera-scanner-qr--barcode--ocr) | `BarcodeDetector` · `jsQR` · `tesseract.js` |
+| 4 | [Internal GS1-20 Barcode Generator & Labels](#4-internal-gs1-20-barcode-generator--labels) | EAN-13 Prefix `20` · SVG Thermal |
+| 5 | [Voice Screen Finder & Visual Cover Guide](#5-voice-screen-finder--visual-cover-guide) | Web Speech `ar-EG` · 113 Covers / 192 Models |
+| 6 | [Marketplace / Amazon-Ready ZIP Product Export](#6-marketplace--amazon-ready-zip-product-export) | `fflate` · WebP→JPEG · Manifest |
+| 7 | [Anti-Scraping & Anti-AI Crawler Shield](#7-anti-scraping--anti-ai-crawler-shield) | Edge Middleware · `X-Joe-Proof` · `noai` |
+| 8 | [Deferred Secure Checkout & Smart Deposits (Paymob)](#8-deferred-secure-checkout--smart-deposits) | Deferred Checkout · HMAC · Idempotency |
+| 9 | [Loyalty Points & Rewards Ledger](#9-loyalty-points--rewards-ledger) | Atomic Ledger · Expiry · Server Caps |
+| 10 | [Interactive 27-Governorate Delivery Map](#10-interactive-27-governorate-delivery-map) | Leaflet · OpenStreetMap · 27 Governorates |
+| 11 | [4-Theme Brand Studio + Live Preview](#11-4-theme-brand-studio--live-preview) | CSS Tokens · Dynamic Logos · `?theme=` |
+| 12 | [Smart Marketing & Privacy Compliance (CAPI & DSAR)](#12-smart-marketing--privacy-compliance-capi--dsar) | Meta CAPI · Ad Feeds · Consent Gate |
+| 13 | [Automated WhatsApp CRM + Offline-Aware PWA](#13-automated-whatsapp-crm--offline-aware-pwa) | 8 Auto Triggers · Service Worker + IDB |
+| 14 | [Local Catalog Prep & Automation Pipeline](#14-local-catalog-prep--automation-pipeline) | RapidOCR · Excel `2,233` SKUs · `sharp` |
 
 ---
 
-## 1. محرك البحث الذكي ثنائي اللغة (Bilingual Hybrid NLP Search)
+## 1. Bilingual Hybrid NLP Search Engine
 
-مبني بالكامل بـ TypeScript داخل [`src/utils/nlpSearch/`](../src/utils/nlpSearch/engine.ts) ويعمل **بدون أي خادم بحث خارجي** (Zero-Server) في المتصفح وNode.js عبر المتجر ولوحة الإدارة والـ API:
+Implemented purely in TypeScript inside [`src/utils/nlpSearch/`](../src/utils/nlpSearch/engine.ts) with **zero external search server**, powering the storefront, Admin Dashboard, and server API / AI Agent:
 
-| المرحلة | الملف | الوظيفة |
+| Stage | Module | Role |
 | :-: | :--- | :--- |
-| **0** | `keyboardLayout.ts` | تصحيح اتجاه لوحة المفاتيح بالعكس (مثال: لو كتبت `hdt,k` يكتشف تلقائياً إنك تقصد `ايفون` والعكس!) |
-| **1** | `intentParser.ts` | استخراج نية المستخدم بـ Regex: سقف سعر، أقل سعر/الأرخص، الأغلى، العروض فقط، المتوفر بالمخزون |
-| **2** | `preprocessing.ts` | توحيد الحروف العربية والإنجليزية، حذف كلمات الحشو، Stemming وSubwords |
-| **3** | `editDistance.ts` | تصحيح الأخطاء الإملائية بمسافة التحرير (DP Edit Distance) والهيكل الصوتي (Phonetic Skeleton) |
-| **4** | `layer1Bilingual.ts` + `bilingualLexicon.ts` | جسر مرادفات ثنائي اللغة AR↔EN واستعادة البادئات من 3 حروف |
-| **5** | `cooccurrenceLsa.ts` | توسيع البحث بمصفوفة التواجد المشترك (نافذة ±4 كلمات) وجيب التمام |
-| **6** | `classifier.ts` | توقع التصنيف بتعلّم آلي كلاسيكي (Multinomial Naive Bayes + Rocchio Centroids) |
-| **7** | `engine.ts` | فهرس مقلوب متناثر `Sublinear Log TF-IDF` (ثنائيات كلمات 1–2 + أحرف 3–5) + مكافأة SKU/موديل/أرقام |
-| **8** | `engine.ts` | بوابة رفض النتائج خارج النطاق (OOD Rejection Gate) + بحث نصي دقيق إضافي في وضع الإدارة (`adminMode`) |
+| **0** | `keyboardLayout.ts` | Repairs flipped AR↔EN keyboard typing (e.g., `hdt,k` → `ايفون` and vice versa) |
+| **1** | `intentParser.ts` | Regex intent extraction: max budget, cheapest, highest, deals-only, in-stock-only |
+| **2** | `preprocessing.ts` | Arabic/English normalization, stop-word removal, stemming, and subwords |
+| **3** | `editDistance.ts` | Typo tolerance via DP edit distance and phonetic skeletons |
+| **4** | `layer1Bilingual.ts` + `bilingualLexicon.ts` | Bilingual AR↔EN synonym bridge and 3-char prefix recovery |
+| **5** | `cooccurrenceLsa.ts` | Co-occurrence expansion (±4-token window) and cosine scoring |
+| **6** | `classifier.ts` | Category prediction via Multinomial Naive Bayes + Rocchio centroids |
+| **7** | `engine.ts` | Sparse inverted `Sublinear Log TF-IDF` index (1–2 word n-grams + 3–5 char n-grams) + SKU/model/numeric boosts |
+| **8** | `engine.ts` | Out-of-domain (OOD) rejection gate + exact substring boost in `adminMode` |
 
-> مغطى باختبارات [`tests/nlp-search.test.mjs`](../tests/nlp-search.test.mjs).
-
----
-
-## 2. محطة الطباعة الحرارية التلقائية بدون Polling
-
-تتيح طباعة بوليصات الشحن والفواتير **تلقائياً فور تأكيد الطلب أو الدفع** في الفرع — **دون إيقاظ قاعدة بيانات Neon باستعلامات متكررة!**
-
-- **الإشعار الفوري ([`server/printPush.js`](../server/printPush.js))**: يستخدم **Upstash Redis REST Pub/Sub** (`joe:print_orders` + SSE `/subscribe`) أو Webhook اختياري (`PRINT_PUSH_WEBHOOK_URL`) لإيقاظ طابعة الفرع لحظياً، مع مفتاح `joe:print_dirty` يُمسح فور تفريغ الطابور.
-- **وكيل الطباعة لنظام Windows ([`scripts/branch_print_agent.mjs`](../scripts/branch_print_agent.mjs) · `تشغيل_طابعة_الفواتير.bat`)**:
-  - يدعم مقاسات `label_100x150`، `receipt_80`، `receipt_72`، `receipt_58`، `a4`، و`custom`.
-  - أوضاع طباعة: **بوليصة + فاتورة مجمّعة (`combined`)** أو **بوليصة فقط (`waybill`)** أو **فاتورة فقط (`invoice`)**.
-  - يضم شعار المتجر، رمز **QR ضريبي** (الاسم، الفاتورة، الطلب، السجل التجاري، الرقم الضريبي، الضريبة، الإجمالي)، المتبقي للتحصيل بعد العربون، وملاحظات المندوب.
-- **تشغيل متصفح أيضاً**: لوحة التجهيز (`FulfillmentPanel.tsx`) تدعم محطة طباعة حية بنغمة تنبيه صوتية مباشرة من المتصفح.
+> Covered by [`tests/nlp-search.test.mjs`](../tests/nlp-search.test.mjs).
 
 ---
 
-## 3. ماسح الكاميرا للموبايل (QR / Barcode / OCR)
+## 2. Zero-Polling Automatic Thermal Print Station
 
-داخل [`src/components/admin/MobileScannerModal.tsx`](../src/components/admin/MobileScannerModal.tsx) — يحوّل هاتف الموظف إلى جهاز جرد احترافي بدون شراء سكنر خارجي:
+Prints waybills and invoices **automatically the instant an order is confirmed or paid** — **without waking Neon PostgreSQL via polling loops!**
 
-- **طبقة قراءة ثلاثية**:
-  1. واجهة المتصفح الأصلية `BarcodeDetector` (`qr_code`, `ean_13`, `ean_8`, `upc_a`, `upc_e`, `code_128`, `code_39`, `itf`).
-  2. بديل JavaScript خالص عبر `jsQR` (مع محاولة عكس الألوان للأكواد الصعبة).
-  3. **تحليل صور OCR عبر `tesseract.js`** لاستخراج الأرقام من الملصقات الباهتة أو المقصوصة مع تحويل الأرقام الهندية (`٠-٩`) إلى غربية.
-- دعم **تشغيل الفلاش (Torch)**، **رفع صورة جاهزة**، و**اهتزاز التأكيد (`navigator.vibrate`)**.
-
----
-
-## 4. مولّد باركود GS1-20 الداخلي وملصقات الطباعة
-
-داخل [`src/utils/barcodeGenerator.ts`](../src/utils/barcodeGenerator.ts):
-
-- يولّد باركود **EAN-13 داخلي صالح تماماً ببادئة GS1 المحجوزة `20`** — فلا يتصادم أبداً مع باركود المصانع العالمية (`694...`, `622...`, `880...`).
-- حساب وتحقق من **خانة التدقيق (Check Digit)** وتشفير `L/G/R Parity` لرسم **SVG دقيق**.
-- تصدير صفحات طباعة جاهزة بمقاس **حراري `50×25mm`** أو **شبكة `A4`**.
+- **Push Notification ([`server/printPush.js`](../server/printPush.js)):** Uses **Upstash Redis REST Pub/Sub** (`joe:print_orders` + SSE `/subscribe`) or an optional webhook (`PRINT_PUSH_WEBHOOK_URL`) to wake the branch printer immediately, clearing `joe:print_dirty` once drained.
+- **Windows Print Agent ([`scripts/branch_print_agent.mjs`](../scripts/branch_print_agent.mjs) · `تشغيل_طابعة_الفواتير.bat`):**
+  - Supports `label_100x150`, `receipt_80`, `receipt_72`, `receipt_58`, `a4`, and `custom` formats.
+  - Modes: **`combined`**, **`waybill`**, or **`invoice`**.
+  - Renders store logo, **tax QR** (store name, invoice, order, CR, tax ID, VAT, total), remaining cash after deposit, and courier notes.
+- **Browser Print Station:** `FulfillmentPanel.tsx` also supports live browser printing with an audible chime.
 
 ---
 
-## 5. فاحص الاسكرينات الصوتي ودليل الكفرات بالصور
+## 3. Mobile Camera Scanner (QR / Barcode / OCR)
 
-- **فاحص الاسكرينات ([`ScreenFinder.tsx`](../src/pages/admin/ScreenFinder.tsx))**: **56 باكتة / 192 موديل هاتف** مع **بحث صوتي باللهجة المصرية (`SpeechRecognition: ar-EG`)**، التبديل بين وضع الموديل ووضع الباكتة، حفظ أماكن الرفوف والمفضلة، إضافات يدوية محفوظة في DB، وتصدير CSV.
-- **دليل الكفرات ([`CoverFinder.tsx`](../src/pages/admin/CoverFinder.tsx))**: **113 صورة مفهرسة** (مصغرات WebP 640px + عرض كامل 1920px)، فلاتر الماركة/التصميم/حاجة المراجعة، تعديلات مشتركة بين الموظفين (`cover_catalog_overrides`)، إضافات يدوية، وتصدير CSV.
-- تفاصيل إضافية في [`docs/COVERS_AND_ACCESS.md`](COVERS_AND_ACCESS.md) و[`docs/STORE_EXPANSION.md`](STORE_EXPANSION.md).
+Inside [`src/components/admin/MobileScannerModal.tsx`](../src/components/admin/MobileScannerModal.tsx) — turns any staff phone into an inventory scanner with zero extra hardware:
 
----
-
-## 6. تصدير المنتجات ZIP جاهز لمنصات البيع وأمازون
-
-داخل [`src/utils/productExportZip.ts`](../src/utils/productExportZip.ts):
-
-- بضغطة واحدة من جدول المنتجات يُجمّع المنتج في ملف **ZIP مضغوط (`fflate`)** يحتوي:
-  - كل صور المعرض والبانرات (بأسماء آمنة لنظام Windows وبدون تصادم مع الأسماء المحجوزة مثل `CON/PRN/AUX`).
-  - خيار **تحويل صور WebP إلى JPEG** لتوافق منصات البيع الخارجية.
-  - ملف `details.txt` منسق باللغة العربية والإنجليزية يتضمن **تلميحات مطابقة حالة أمازون** (`New`, `Used - Like New`, `Used - Good`) و`manifest.json` بكل بيانات الصور.
+- **3-Layer Decoding Pipeline:**
+  1. Native `BarcodeDetector` (`qr_code`, `ean_13`, `ean_8`, `upc_a`, `upc_e`, `code_128`, `code_39`, `itf`).
+  2. Pure-JS `jsQR` fallback (including inverted-color pass for worn labels).
+  3. **OCR via `tesseract.js`** to extract codes from faded/cropped labels, normalizing Arabic-Indic digits (`٠-٩`) to Western numerals.
+- Supports **torch toggle**, **image upload**, and **haptic confirmation (`navigator.vibrate`)**.
 
 ---
 
-## 7. درع مكافحة الكشط وزواحف الذكاء الاصطناعي
+## 4. Internal GS1-20 Barcode Generator & Labels
 
-داخل [`middleware.js`](../middleware.js) و[`lib/botShield.js`](../lib/botShield.js):
+Inside [`src/utils/barcodeGenerator.ts`](../src/utils/barcodeGenerator.ts):
 
-- حقن ترويسات منع تدريب الذكاء الاصطناعي: `X-Robots-Tag: noai, noimageai` و`TDM-Reservation: 1`.
-- حظر زواحف AI المعروفة (`GPTBot`, `ClaudeBot`, `Google-Extended`, `PerplexityBot`, `CCBot`, `Bytespider`, إلخ) وأدوات الكشط (`curl`, `python-requests`, `Playwright`, `Selenium`, `Scrapy`, إلخ).
-- **السماح الانتقائي** لمحركات البحث والسوشيال الشرعية (`Googlebot`, `Bingbot`, `WhatsApp`, `FacebookExternalHit`, `FacebookCatalog`) لبقاء الـ SEO ومعاينات الروابط والكتالوج الإعلاني شغالة بكفاءة.
-- **بصمة متصفح موقّعة (`X-Joe-Proof`)**: توقيع `FNV-1a` + Nonce يمنع برامج Python/curl من الوصول إلى `/api/store` حتى لو زيّفت الـ `User-Agent`، مع حماية `/meta-feed.csv|xml` لغير زواحف الكتالوج أو الجلسات المصرح لها.
-
----
-
-## 8. الدفع الآمن المؤجل والعربون الذكي
-
-داخل [`server/paymentGateway.ts`](../server/paymentGateway.ts) و[`server/pricing.ts`](../server/pricing.ts) و[`server/orderWrites.ts`](../server/orderWrites.ts):
-
-- **تسعير موثوق من السيرفر فقط**: كل أسعار المنتجات والخصومات ورسوم الشحن تُحسب على السيرفر من صفوف قاعدة البيانات الحقيقية.
-- **الإنشاء المؤجل بعد تأكيد Paymob (`pending_checkouts`)**: لا يُنشأ الطلب ولا يُخصم المخزون ولا تُرسل الإشعارات إلا بعد وصول Callback موقّع بـ **HMAC-SHA256** والتحقق من تطابق المبلغ المدفوع.
-- **مفتاح `idempotency_key`**: يمنع الخصم المزدوج أو تكرار الطلبات.
-- **لوحة محاولات الدفع (`PaymentAttemptsPanel.tsx`)**: تكشف كل محاولات Paymob وأسباب الفشل والتوقيت.
-- **العربون الذكي حسب المحافظة (`DepositSettingsCard.tsx`)**: ثابت أو نسبة مئوية مع حد أدنى، بالإضافة إلى وضع الطلب عبر واتساب عند نفاد المخزون وزر اختبار `allow_cod`.
+- Generates valid internal **EAN-13 barcodes using reserved GS1 prefix `20`**, eliminating collisions with manufacturer barcodes (`694...`, `622...`, `880...`).
+- Computes/verifies check digits and `L/G/R` parity patterns to output crisp **vector SVGs**.
+- Exports print-ready sheets for **`50×25mm` thermal rolls** or **`A4` label grids**.
 
 ---
 
-## 9. نظام نقاط الولاء والمكافآت
+## 5. Voice Screen Finder & Visual Cover Guide
 
-داخل [`lib/points.js`](../lib/points.js) و[`src/pages/PointsPage.tsx`](../src/pages/PointsPage.tsx):
-
-- جدول سجل نقاط مستقل (`loyalty_points_ledger`) يدعم **انتهاء الصلاحية** (`remaining_points` + `expires_at`).
-- فهرس فريد (`idx_loyalty_unique_claim`) لمنع استلام البونص مرتين.
-- **مصادر النقاط**: بونص الترحيب + كود خصم اختياري، نقاط على كل 100 ج.م. (عند الطلب أو عند التسليم)، بونص التقييم (عند الموافقة).
-- **الاستبدال الآمن على السيرفر**: `calculateServerPointsRedemption` يتحقق من الحد الأدنى للنقاط، قيمة النقطة، وأقصى نسبة خصم مسموحة من قيمة الطلب.
+- **Screen Finder ([`ScreenFinder.tsx`](../src/pages/admin/ScreenFinder.tsx)):** **56 boxes / 192 phone models** with **Egyptian Arabic voice search (`SpeechRecognition: ar-EG`)**, model-vs-box toggle, shelf locations, favorites, DB-persisted additions, and CSV export.
+- **Cover Finder ([`CoverFinder.tsx`](../src/pages/admin/CoverFinder.tsx)):** **113 indexed images** (640px WebP thumbnails + 1920px full view), brand/design/review filters, shared staff edits (`cover_catalog_overrides`), manual additions, and CSV export.
+- See [`docs/COVERS_AND_ACCESS.md`](COVERS_AND_ACCESS.md) and [`docs/STORE_EXPANSION.md`](STORE_EXPANSION.md).
 
 ---
 
-## 10. خريطة التوصيل التفاعلية لمحافظات مصر
+## 6. Marketplace / Amazon-Ready ZIP Product Export
 
-داخل [`src/components/LocationPickerMap.tsx`](../src/components/LocationPickerMap.tsx) و[`src/utils/egyptLocation.ts`](../src/utils/egyptLocation.ts) و[`src/components/DetailedAddressFields.tsx`](../src/components/DetailedAddressFields.tsx):
+Inside [`src/utils/productExportZip.ts`](../src/utils/productExportZip.ts):
 
-- خريطة **Leaflet + OpenStreetMap** بدبوس قابل للسحب وزر تحديد الموقع GPS تغطي **الـ 27 محافظة مصرية**.
-- تغليف منظم للعنوان (`__joeDelivery: 1`) يحفظ الشارع، المبنى، الدور، الشقة، العلامة المميزة، الرمز البريدي، رابط الخريطة، وتعليمات المندوب مع توافق كامل مع الملاحظات القديمة.
-
----
-
-## 11. استوديو الـ 4 ثيمات الرسمية + المعاينة الحية
-
-داخل [`src/utils/storeThemes.ts`](../src/utils/storeThemes.ts) و[`src/themes.css`](../src/themes.css) (انظر المعاينة البصرية في [الصفحة الرئيسية](../README.md)):
-
-- **4 هويات كاملة** (`royal_gold`، `monochrome_noir`، `vanilla_espresso`، `vanilla_espresso_gold`)، كل ثيم له **وضع فاتح ووضع داكن** وشعارات مخصصة (`public/logos/`) وأنماط أزرار وملمس جلد ماكرو / لمعة Spot-UV / حواف ذهب 24K.
-- **معاينة لحظية عبر رابط URL**: أضف `?theme=monochrome_noir` (أو أي معرّف ثيم) لتجربته في جلستك فقط، و`?theme=reset` للعودة للثيم الرسمي.
+- One click from the products table packages an item into a **compressed ZIP (`fflate`)** containing:
+  - All gallery and banner images (Windows-safe filenames avoiding reserved names like `CON/PRN/AUX`).
+  - Optional **WebP → JPEG conversion** for external marketplace upload compatibility.
+  - Bilingual `details.txt` including **Amazon condition-mapping hints** (`New`, `Used - Like New`, `Used - Good`) and `manifest.json`.
 
 ---
 
-## 12. التسويق الذكي والخصوصية القانونية (CAPI & DSAR)
+## 7. Anti-Scraping & Anti-AI Crawler Shield
 
-- **Meta Conversions API من السيرفر ([`server/metaCapi.ts`](../server/metaCapi.ts))**: يرسل أحداث `Purchase` / `InitiateCheckout` / `ViewContent` مع تشفير **SHA-256** للهاتف والبريد والمدينة ومعرّفات `fbp/fbc`.
-- **تغذية الإعلانات الديناميكية ([`server/feeds.js`](../server/feeds.js))**: `/meta-feed.csv`، `/meta-feed.xml` (Google Shopping / Meta Catalog مع `mpn` و`gtin` وحالة `new`/`used`)، و`/sitemap.xml` مع الصور.
-- **مولّد روابط إعلانات UTM + روابط منشورات السوشيال للمنتج** (`src/utils/adLinks.ts`).
-- **الخصوصية والامتثال القانوني**:
-  - **بوابة موافقة الكوكيز الصارمة (`CookieBanner.tsx`)**: لا يعمل Meta Pixel أو GA4 أو Web Vitals أو تتبع الزوار قبل الموافقة الصريحة.
-  - **فصل الموافقات الاختيارية**: الشروط والأحكام منفصلة عن موافقة عروض واتساب وتخصيص الذكاء الاصطناعي وتأكيد السن.
-  - **حقوق DSAR**: تصدير بيانات العميل JSON (`exportMyData`)، إلغاء الموافقة بضغطة واحدة، حذف مع إخفاء كامل للهوية (`deleteUser`)، وقناة بلاغ خرق البيانات خلال 48 ساعة (`data_breach_reports`).
+Inside [`middleware.js`](../middleware.js) and [`lib/botShield.js`](../lib/botShield.js):
 
----
-
-## 13. بوابة WhatsApp CRM الآلية + PWA Offline
-
-- **WhatsApp CRM ([`server/whatsappCrm.ts`](../server/whatsappCrm.ts))**: 8 مُحفِّزات إرسال مستقلة، قوالب رسائل جاهزة بالمتغيرات، رابط تأكيد فوري للموظف (`customer_wa_link`)، وتصريف آمن عبر طابور `background_jobs`.
-- **PWA قابل للتثبيت والعمل دون إنترنت**: يُبنى تلقائياً عبر `scripts/build_pwa.mjs` مع Service Worker (`dist/sw.js`) يخزن القالب الأساسي و100 صورة (بحد 2MB للصورة) + نسخة كتالوج عامة في **IndexedDB** تخفي الحقول السرية وتعطل الشراء والإدارة أثناء انقطاع الشبكة (التفاصيل في [`docs/INSTALL_AND_OFFLINE.md`](INSTALL_AND_OFFLINE.md)).
+- Injects anti-training headers: `X-Robots-Tag: noai, noimageai` and `TDM-Reservation: 1`.
+- Blocks known AI crawlers (`GPTBot`, `ClaudeBot`, `Google-Extended`, `PerplexityBot`, `CCBot`, `Bytespider`, etc.) and scrapers (`curl`, `python-requests`, `Playwright`, `Selenium`, `Scrapy`, etc.).
+- **Selective Allowlist** for legitimate search/social crawlers (`Googlebot`, `Bingbot`, `WhatsApp`, `FacebookExternalHit`, `FacebookCatalog`) so SEO, rich link previews, and ad feeds stay healthy.
+- **Signed Browser Proof (`X-Joe-Proof`):** `FNV-1a` + nonce blocks spoofed `User-Agent` scripts from hitting `/api/store` and protects `/meta-feed.csv|xml` from unauthorized scraping.
 
 ---
 
-## 14. خط أنابيب تجهيز الكتالوج والأتمتة المحلية
+## 8. Deferred Secure Checkout & Smart Deposits
 
-تضم مجلدات [`scripts/`](../scripts/) مجموعة أدوات Python وNode متخصصة استخدمت في بناء وإثراء الكتالوج:
+Inside [`server/paymentGateway.ts`](../server/paymentGateway.ts), [`server/pricing.ts`](../server/pricing.ts), and [`server/orderWrites.ts`](../server/orderWrites.ts):
 
-- **معالجة صور واتساب بـ OCR**: `ocr_all_whatsapp_rapid.py` و`group_barcodes.py` و`analyze_cases_ocr.py`.
-- **استيراد ملفات Excel الضخمة**: `prepare_excel_catalog.cjs` و`build_full_catalog.cjs` (تغطي **2,233 صنفاً** مفهرساً داخل `src/data/allExcelProducts.json`).
-- **ضغط الصور وتحسينها**: `optimize_store_images.mjs` (باستخدام `sharp`) و`generate_theme_logos.mjs` لتوليد شعارات الثيمات الـ 4.
-- **حزم QA آلية**: `qa_admin_ui.mjs`, `qa_interactions_server.mjs`, `qa_pwa_server.mjs`.
+- **Server-Authoritative Pricing:** Product prices, coupons, and governorate shipping fees are always recomputed from PostgreSQL.
+- **Deferred Creation (`pending_checkouts`):** Orders are only created, stock decremented, and notifications dispatched after a **verified Paymob HMAC-SHA256 callback** confirms the exact paid amount.
+- **`idempotency_key` Protection:** Prevents duplicate orders and double charges.
+- **Payment Attempts Panel (`PaymentAttemptsPanel.tsx`):** Surfaces failed/pending Paymob attempts and exact reasons.
+- **Smart Deposits (`DepositSettingsCard.tsx`):** Supports fixed, percentage, or shipping-fee deposit modes plus `allow_cod` toggle.
+
+---
+
+## 9. Loyalty Points & Rewards Ledger
+
+Inside [`lib/points.js`](../lib/points.js) and [`src/pages/PointsPage.tsx`](../src/pages/PointsPage.tsx):
+
+- Independent `loyalty_points_ledger` supporting **point expiration** (`remaining_points` + `expires_at`).
+- Unique index (`idx_loyalty_unique_claim`) prevents double-claiming bonuses.
+- **Earning Sources:** Welcome bonus + optional coupon, spend-based points per 100 EGP, and approved-review bonuses.
+- **Server-Safe Redemption:** `calculateServerPointsRedemption` enforces minimum balance, point value, and maximum order-discount percentage.
+
+---
+
+## 10. Interactive 27-Governorate Delivery Map
+
+Inside [`src/components/LocationPickerMap.tsx`](../src/components/LocationPickerMap.tsx), [`src/utils/egyptLocation.ts`](../src/utils/egyptLocation.ts), and [`src/components/DetailedAddressFields.tsx`](../src/components/DetailedAddressFields.tsx):
+
+- **Leaflet + OpenStreetMap** map with draggable pin and GPS locate button covering **all 27 Egyptian governorates**.
+- Structured delivery payload (`__joeDelivery: 1`) capturing street, building, floor, apartment, landmark, postal code, map link, and courier instructions with backwards compatibility for plain notes.
+
+---
+
+## 11. 4-Theme Brand Studio + Live Preview
+
+Inside [`src/utils/storeThemes.ts`](../src/utils/storeThemes.ts) and [`src/themes.css`](../src/themes.css) (visual previews in [README](../README.md)):
+
+- **4 complete identities** (`royal_gold`, `monochrome_noir`, `vanilla_espresso`, `vanilla_espresso_gold`), each with Light & Dark modes, custom logos (`public/logos/`), macro-leather / Spot-UV / 24K metallic styling.
+- **Session Preview via URL:** Append `?theme=monochrome_noir` (or any theme ID) to preview locally; `?theme=reset` restores the active store theme.
+
+---
+
+## 12. Smart Marketing & Privacy Compliance (CAPI & DSAR)
+
+- **Server-Side Meta Conversions API ([`server/metaCapi.ts`](../server/metaCapi.ts)):** Sends `Purchase`, `InitiateCheckout`, and `ViewContent` with **SHA-256** hashed email/phone/city and `fbp/fbc`.
+- **Dynamic Ad Feeds ([`server/feeds.js`](../server/feeds.js)):** `/meta-feed.csv`, `/meta-feed.xml` (Google Shopping / Meta Catalog with `mpn`, `gtin`, `new`/`used`), and image-enriched `/sitemap.xml`.
+- **UTM Ad Link Builder & Social Post Links** (`src/utils/adLinks.ts`).
+- **Privacy & Legal Compliance:**
+  - **Strict Cookie Consent Gate (`CookieBanner.tsx`):** Meta Pixel, GA4, Web Vitals, and visitor tracking wait for explicit consent.
+  - **Decoupled Optional Consents:** Terms/Privacy are separated from WhatsApp marketing, AI personalization, and age confirmation.
+  - **DSAR Rights:** JSON data export (`exportMyData`), one-click consent withdrawal, anonymizing account deletion (`deleteUser`), and 48-hour breach reporting (`data_breach_reports`).
+
+---
+
+## 13. Automated WhatsApp CRM + Offline-Aware PWA
+
+- **WhatsApp CRM ([`server/whatsappCrm.ts`](../server/whatsappCrm.ts)):** 8 independent automated triggers, customizable variable templates, one-tap confirmation link (`customer_wa_link`), and durable `background_jobs` dispatch (plus full conversational AI via [WhatsApp AI Sales Agent](WHATSAPP_AI_SALES_AGENT.md)).
+- **Offline-Aware Installable PWA:** Generated at build time via `scripts/build_pwa.mjs` with a public catalog snapshot in **IndexedDB** that strips private fields and disables checkout/admin writes offline (see [`docs/INSTALL_AND_OFFLINE.md`](INSTALL_AND_OFFLINE.md)).
+
+---
+
+## 14. Local Catalog Prep & Automation Pipeline
+
+[`scripts/`](../scripts/) hosts specialized Python and Node tools used to build and enrich the catalog:
+
+- **WhatsApp Image OCR:** `ocr_all_whatsapp_rapid.py`, `group_barcodes.py`, and `analyze_cases_ocr.py`.
+- **Bulk Excel Processing:** `prepare_excel_catalog.cjs` and `build_full_catalog.cjs` (**2,233 SKUs** indexed inside `src/data/allExcelProducts.json`).
+- **Image & Logo Optimization:** `optimize_store_images.mjs` (`sharp`) and `generate_theme_logos.mjs`.
+- **Automated QA Harnesses:** `qa_admin_ui.mjs`, `qa_interactions_server.mjs`, `qa_pwa_server.mjs`.
 
 ---
 
 <p align="center">
-  <a href="../README.md">🏠 الرئيسية</a> ·
-  <a href="SAHL_AUTOMATION.md">🖥️ أتمتة سهل</a> ·
-  <a href="ADMIN_DASHBOARD.md">🧭 لوحة الإدارة</a> ·
-  <a href="CLOUD_WORKFLOWS_AND_WATCHDOG.md">🤖 أتمتة السحابة والمراقب</a>
+  <a href="../README.md">🏠 Home</a> ·
+  <a href="WHATSAPP_AI_SALES_AGENT.md">🤖 AI Sales Agent</a> ·
+  <a href="SAHL_AUTOMATION.md">🖥️ Sahl Automation</a> ·
+  <a href="ADMIN_DASHBOARD.md">🧭 Admin Dashboard</a> ·
+  <a href="CLOUD_WORKFLOWS_AND_WATCHDOG.md">☁️ Cloud Watchdog</a>
 </p>

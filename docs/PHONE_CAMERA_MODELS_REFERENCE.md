@@ -1,205 +1,139 @@
+<div align="center">
+  <img src="https://img.shields.io/badge/Language-English_(Default)-0F172A?style=for-the-badge" alt="English" />
+  <a href="./PHONE_CAMERA_MODELS_REFERENCE.ar.md">
+    <img src="https://img.shields.io/badge/Read_in-Arabic_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-22C55E?style=for-the-badge" alt="Arabic Version" />
+  </a>
+  <br />
+  <sub><strong>English</strong> · <a href="./PHONE_CAMERA_MODELS_REFERENCE.ar.md">العربية</a></sub>
+</div>
+
+---
+
 # Official Phone Hardware, Camera & Button Specifications Matrix
-# مرجع مواصفات وتصميم الهواتف الشامل: الكاميرات، الأزرار، والفتحات الجانبية
 
-هذا المستند هو المرجع المعياري والنهائي (Ground Truth) لجميع موديلات هواتف iPhone وسامسونج، لتوليد صور الجرابات ثلاثية الأبعاد وتركيبها على الهواتف بدقة 100% دون أي تخمين عشوائي.
-
----
-
-## 1. القواعد الهندسية العامة للأزرار والفتحات الجانبية (Side Buttons & Cutouts Ground Rules)
-
-### أ. زر الصامت القديم مقابل زر الإجراءات الجديد (Mute Switch vs Action Button)
-* **سويتش الصامت التقليدي المفتوح (Physical Mute Switch Cutout):**
-  * **الموديلات:** جميع هواتف iPhone من iPhone 6 وحتى سلسلة iPhone 14 بالكامل، بالإضافة إلى الأساسيين (iPhone 15 و iPhone 15 Plus).
-  * **شكل الجراب:** فتحة بيضاوية مقطوعة ومفتوحة (Open Oval Cutout) في الجانب الأيسر العلوي، بحيث يمكن لإصبع المستخدم الوصول للمفتاح الميكانيكي لتبديله.
-* **زر الإجراءات الجديد المصمت (Action Button with Tactile Cover):**
-  * **الموديلات:** iPhone 15 Pro, iPhone 15 Pro Max، وسلسلة iPhone 16 بالكامل (16, 16 Plus, 16 Pro, 16 Pro Max)، وسلسلة iPhone 17 بالكامل (17, 17 Air/Slim, 17 Pro, 17 Pro Max).
-  * **شكل الجراب:** زر بارز ومغطى بالكامل كجزء مدمج من الجراب (Solid Molded Tactile Button) وليس فتحة مجوفة مفتوحة، ليعطي إحساس ضغطة استجابة فاخرة ومحمية.
-
-### ب. زر التحكم بالكاميرا الجديد (Camera Control Button)
-* **الموديلات:** متوفر حصرياً في جميع موديلات **سلسلة iPhone 16 وسلسلة iPhone 17**.
-* **المكان:** في الجانب الأيمن السفلي (أسفل زر الطاقة / Side Button بحوالي 2 سم)، في المكان المخصص لوضع السبابة عند التصوير الأفقي (Landscape).
-* **شكل الجراب:** فتحة مائلة ناعمة مخصصة للمس (Recessed Beveled Cutout) أو سطح كاباسيتيف مدمج بالياقوت (Capacitive Sapphire Surface) لتمكين اللمس والسحب والتكبير باللمس، وليس زراً عادياً بارزاً!
-
-### ج. أزرار الصوت والطاقة (Volume & Power Buttons)
-* **الجانب الأيسر (Left Edge):** زر الصامت/الإجراءات في الأعلى، وأسفله زران منفصلان لمستوى الصوت (رفع وخفض الصوت).
-* **الجانب الأيمن (Right Edge):** زر الطاقة / القفل (Side Button) في المنتصف العلوي. وفي هواتف 16 و 17 يوجد زر الـ Camera Control في الأسفل.
-
-### د. المنافذ السفلية (Bottom Edge Ports)
-* **Lightning Port:** جميع هواتف iPhone 14 والإصدارات الأقدم (فتحة منفذ ضيقة بيضاوية محاطة بفتحات مايك وسماعة نقطية).
-* **USB-C Port:** جميع هواتف سلسلة iPhone 15 و 16 و 17 (فتحة Type-C عريضة بيضاوية محاطة بشبكات مكبر الصوت والمايكروفون).
+This document is the canonical **Ground Truth** specification for Apple iPhone and Samsung Galaxy models, used when generating and QA-checking 3D phone-case renders with 100% hardware accuracy.
 
 ---
 
-## 2. تفاصيل موديلات هواتف Apple iPhone بالتفصيل
+## 1. Side Buttons & Cutouts Ground Rules
+
+### A. Mute Switch vs. Action Button
+- **Open Physical Mute Switch Cutout:** All iPhone 6 through iPhone 14 series models, plus standard **iPhone 15** and **iPhone 15 Plus**. Case design uses an open oval cutout on the upper-left edge so the user can toggle the mechanical switch.
+- **Solid Tactile Action Button Cover:** **iPhone 15 Pro / 15 Pro Max**, all **iPhone 16** models (16, 16 Plus, 16 Pro, 16 Pro Max), and all **iPhone 17** models (17, 17 Air/Slim, 17 Pro, 17 Pro Max). Case design uses a molded covered button, never a hollow cutout.
+
+### B. Camera Control Button
+- **Models:** Exclusive to all **iPhone 16** and **iPhone 17** models.
+- **Placement:** Lower-right edge (~2 cm below the Side/Power button) for landscape index-finger control.
+- **Case Design:** Smooth recessed beveled cutout or capacitive sapphire surface — never a raised mechanical button cap.
+
+### C. Volume & Power Buttons
+- **Left Edge:** Mute switch / Action button on top, two separate Volume Up / Down buttons below.
+- **Right Edge:** Side / Power button in upper middle; Camera Control below on iPhone 16 and 17 series.
+
+### D. Bottom Edge Ports
+- **Lightning:** All iPhone 14 and older models.
+- **USB-C:** All iPhone 15, 16, and 17 series models.
+
+---
+
+## 2. Apple iPhone Model Breakdown
 
 ### iPhone 17 Pro / iPhone 17 Pro Max (2025/2026 Flagship)
-* **الشاشة والأبعاد:**
-  * iPhone 17 Pro: شاشة 6.3 بوصة، حواف فائقة النحافة.
-  * iPhone 17 Pro Max: شاشة 6.9 بوصة، شاسيه تيتانيوم متين.
-* **شكل الكاميرات (Camera Architecture):** **منصة الكاميرات الأفقية العريضة (Camera Plateau)**
-  * شريط بارز أفقي مستطيل بزوايا دائرية ناعمة يمتد عبر كامل عرض الجزء العلوي لظهر الهاتف.
-  * لون المنصة **مطابق تماماً للون جسم التيتانيوم** (تيتانيوم أسود فحمي، برتقالي نحاسي، أو فضي تيتانيوم) ولا يكون أبداً بلون معدن خام أو عشوائي.
-* **ترتيب الكاميرات والمستشعرات (Strict Ground Truth):**
-  * **الجانب الأيسر من المنصة:** 3 عدسات دائرية كبيرة على شكل مثلث مدمج:
-    * أعلى اليسار: عدسة رئيسية 48MP
-    * أسفل اليسار: عدسة واسعة جداً 48MP
-    * منتصف اليمين (رأس المثلث باتجاه الداخل): عدسة تيليفوتو بيريسكوب 48MP
-  * **الجانب الأيمن من المنصة:**
-    * الزاوية العليا يميناً: فلاش True Tone LED دائري أبيض ناصع.
-    * الزاوية السفلى يميناً: مستشعر LiDAR دائري أسود داكن.
-    * ثقب مايكروفون دقيق في المنتصف.
-* **الأزرار والفتحات الجانبية بالجراب:**
-  * **الجانب الأيسر:** زر الإجراءات (Action Button) مغطى ومدمج تكتيكي + زر رفع الصوت + زر خفض الصوت.
-  * **الجانب الأيمن:** زر الطاقة في الأعلى + فتحة مائلة ناعمة مجوفة مخصصة لزر الـ Camera Control في الأسفل.
-  * **الأسفل:** منفذ USB-C عريض + فتحات سبيكر ميكرو ليزر.
-* **الألوان الرسمية:**
-  * Cosmic Orange / Deep Copper Titanium (البرتقالي التيتانيوم النحاسي - البطل)
-  * Space Black Titanium (الأسود التيتانيوم الفحمي العميق)
-  * White / Silver Titanium (الفضي الأبيض التيتانيوم)
-
----
+- **Display:** 6.3" (17 Pro) / 6.9" (17 Pro Max), ultra-thin bezels, titanium frame.
+- **Camera Architecture:** Full-width horizontal **Camera Plateau** matching the exact titanium body color (Space Black, Cosmic Orange / Deep Copper, or Silver/White Titanium) — never unpainted raw metal.
+- **Strict Sensor Layout:**
+  - Left side: 3 large circular 48MP lenses in a triangle (Main top-left, Ultra-Wide bottom-left, Periscope Telephoto middle-right).
+  - Right side: True Tone LED flash top-right, dark LiDAR sensor bottom-right, pinhole mic centered between them.
+- **Case Cutouts:** Action button cover + separate volume buttons (left); Power button + recessed Camera Control cutout (right); USB-C port + speaker grilles (bottom).
 
 ### iPhone 16 Pro / iPhone 16 Pro Max
-* **الشاشة:** 6.3" (16 Pro) / 6.9" (16 Pro Max).
-* **شكل الكاميرات:** مربع زواياه دائرية في الزاوية العليا اليسرى.
-* **ترتيب الكاميرات:** 3 عدسات مثلثة (أعلى يسار، أسفل يسار، منتصف يمين).
-* **المستشعرات:** فلاش بالأعلى يميناً، مستشعر LiDAR بالأسفل يميناً، مايكروفون بالمنتصف.
-* **الأزرار الجانبية:**
-  * الجانب الأيسر: زر الإجراءات (Action Button) مدمج ومغطى بالجراب + أزرار الصوت.
-  * الجانب الأيمن: زر الطاقة + فتحة مخصصة لزر Camera Control بالأسفل.
-  * الأسفل: منفذ USB-C.
-* **الألوان:** Desert Titanium (تيتانيوم صحراوي ذهبي رملي), Natural Titanium (رمادي طبيعي), White Titanium, Black Titanium.
-
----
+- **Display:** 6.3" (16 Pro) / 6.9" (16 Pro Max).
+- **Camera Layout:** Rounded square bump, 3 triangular lenses, flash top-right, LiDAR bottom-right, mic centered.
+- **Buttons/Ports:** Covered Action button + volume (left), Power + Camera Control cutout (right), USB-C (bottom).
+- **Official Colors:** Desert Titanium, Natural Titanium, White Titanium, Black Titanium.
 
 ### iPhone 16 / iPhone 16 Plus
-* **الشاشة:** 6.1" (16) / 6.7" (16 Plus).
-* **شكل الكاميرات:** كبسولة بيضاوية رأسية (Vertical Pill) في الزاوية العليا اليسرى.
-* **ترتيب الكاميرات:** عدستان رأسيتان (واحدة فوق الأخرى).
-* **المستشعرات:** الفلاش يقع **خارج الجزيرة** على الزجاج الخلفي جهة اليمين.
-* **الأزرار:**
-  * الجانب الأيسر: زر الإجراءات (Action Button) لأول مرة في الفئة الأساسية.
-  * الجانب الأيمن: زر الطاقة + زر Camera Control الجديد بالأسفل.
-  * الأسفل: منفذ USB-C.
-* **الألوان:** أسود، أبيض، وردي ناعم، تركواز مخضر (Teal)، أزرق فاقع (Ultramarine).
-
----
+- **Display:** 6.1" (16) / 6.7" (16 Plus).
+- **Camera Layout:** Vertical pill island (2 stacked lenses); flash sits **outside** the island on the rear glass to the right.
+- **Buttons/Ports:** Covered Action button (left), Power + Camera Control cutout (right), USB-C (bottom).
+- **Official Colors:** Black, White, Pink, Teal, Ultramarine.
 
 ### iPhone 15 Pro / iPhone 15 Pro Max
-* **الشاشة:** 6.1" (15 Pro) / 6.7" (15 Pro Max).
-* **شكل الكاميرات:** مربع زواياه دائرية مع 3 عدسات مثلثة + فلاش + LiDAR.
-* **الأزرار الجانبية:**
-  * الجانب الأيسر: أول هاتف يحصل على زر الإجراءات (Action Button) المغطى.
-  * الجانب الأيمن: زر الطاقة فقط (لا يوجد زر Camera Control هنا!).
-  * الأسفل: أول هاتف يحصل على منفذ USB-C بدلاً من Lightning.
-* **الألوان:** Natural Titanium, Blue Titanium, White Titanium, Black Titanium.
-
----
+- **Display:** 6.1" (15 Pro) / 6.7" (15 Pro Max).
+- **Camera Layout:** Rounded square, 3 triangular lenses + flash + LiDAR.
+- **Buttons/Ports:** Covered Action button (first generation), Power only (NO Camera Control), USB-C.
+- **Official Colors:** Natural, Blue, White, Black Titanium.
 
 ### iPhone 15 / iPhone 15 Plus
-* **شكل الكاميرات:** مربع زواياه دائرية، عدستان بترتيب **قطري / مائل** (أعلى يسار، وأسفل يمين).
-* **الأزرار الجانبية:**
-  * الجانب الأيسر: **سويتش الصامت التقليدي المفتوح (Mute Switch Cutout)** - لم يحصل على Action Button.
-  * الجانب الأيمن: زر الطاقة فقط.
-  * الأسفل: منفذ USB-C لأول مرة في السلسلة العادية.
-* **الألوان:** أسود، أزرق ثلجي فاتح، أخضر باستيل، أصفر هادئ، وردي هادئ.
-
----
+- **Camera Layout:** Rounded square, **diagonal** dual lenses (top-left, bottom-right).
+- **Buttons/Ports:** Open **Mute Switch cutout** (no Action button), Power only, USB-C.
+- **Official Colors:** Black, Light Blue, Pastel Green, Soft Yellow, Soft Pink.
 
 ### iPhone 14 Pro / iPhone 14 Pro Max
-* **شكل الكاميرات:** مربع زواياه دائرية بارز وكبير جداً مع 3 عدسات مثلثة وفلاش و LiDAR.
-* **الأزرار الجانبية:**
-  * الجانب الأيسر: سويتش الصامت الميكانيكي القديم (فتحة بيضاوية مفتوحة في الجراب).
-  * الجانب الأيمن: زر الطاقة.
-  * الأسفل: منفذ Lightning القديم.
-* **الألوان:** Deep Purple (بنفسجي غامق), Space Black, Silver, Gold.
+- **Camera Layout:** Large rounded square, 3 triangular lenses + flash + LiDAR.
+- **Buttons/Ports:** Open Mute Switch cutout, Power, **Lightning**.
+- **Official Colors:** Deep Purple, Space Black, Silver, Gold.
 
----
+### iPhone 14 / 14 Plus & iPhone 13 / 13 mini
+- **Camera Layout:** Square with diagonal dual lenses.
+- **Buttons/Ports:** Open Mute Switch cutout, Lightning.
 
-### iPhone 14 / iPhone 14 Plus & iPhone 13 / iPhone 13 mini
-* **شكل الكاميرات:** مربع مع عدستين قطريتين (Diagonal dual cameras).
-* **الأزرار:** سويتش صامت مفتوح على اليسار، منفذ Lightning بالأسفل.
+### iPhone 13 Pro / 13 Pro Max & iPhone 12 Pro / 12 Pro Max
+- **Camera Layout:** Square, 3 triangular lenses + flash + LiDAR.
+- **Buttons/Ports:** Open Mute Switch cutout, Lightning.
 
----
+### iPhone 12 / 12 mini & iPhone 11
+- **Camera Layout:** Square with vertical dual lenses + flash on the right inside the square.
+- **Buttons/Ports:** Open Mute Switch cutout, Lightning.
 
-### iPhone 13 Pro / iPhone 13 Pro Max & iPhone 12 Pro / iPhone 12 Pro Max
-* **شكل الكاميرات:** مربع 3 عدسات مثلثة وفلاش و LiDAR.
-* **الأزرار:** سويتش صامت مفتوح على اليسار، زر الطاقة على اليمين، منفذ Lightning بالأسفل.
-
----
-
-### iPhone 12 / iPhone 12 mini & iPhone 11
-* **شكل الكاميرات:** مربع بعدستين رأسيتين (فوق بعضهما) وفلاش على اليمين داخل المربع.
-* **الأزرار:** سويتش صامت مفتوح على اليسار، منفذ Lightning بالأسفل.
-
----
-
-### iPhone 11 Pro / iPhone 11 Pro Max
-* **شكل الكاميرات:** مربع بعدسات ثلاثية مثلثة بدون LiDAR.
-* **الأزرار:** سويتش صامت مفتوح على اليسار، منفذ Lightning بالأسفل.
-
----
+### iPhone 11 Pro / 11 Pro Max
+- **Camera Layout:** Square, 3 triangular lenses without LiDAR.
+- **Buttons/Ports:** Open Mute Switch cutout, Lightning.
 
 ### iPhone 7 / 8 / SE (2nd & 3rd Gen)
-* **كاميرا واحدة:** عدسة دائرية بارزة في أقصى اليسار مع فلاش يمينها.
-* **الأزرار:** سويتش صامت مفتوح، منفذ Lightning.
+- **Camera Layout:** Single raised round lens on the far left with flash beside it.
+- **Buttons/Ports:** Open Mute Switch cutout, Lightning.
 
 ---
 
-## 3. هواتف Samsung Galaxy Ultra Series
+## 3. Samsung Galaxy Ultra Series
 
 ### Galaxy S24 Ultra / S25 Ultra / S26 Ultra
-* **التصميم والشاسيه:** مستطيل حاد الزوايا (Boxy Design) بزوايا قائمة 90 درجة وحواف تيتانيوم مسطحة بالكامل.
-* **ترتيب الكاميرات:** حلقات كاميرات منفصلة بارزة بدون أي جزيرة موحدة (Floating Camera Rings):
-  * العمود الأيسر: 3 حلقات دائرية ضخمة (عدسة واسعة، رئيسية 200MP، بيريسكوب تيليفوتو).
-  * العمود الأيمن: مستشعر فوكس ليزر بالأعلى، فلاش LED بالمنتصف، عدسة تيليفوتو 3x بالأسفل.
-* **الأزرار والفتحات الجانبية:**
-  * **الجانب الأيمن بالكامل:** يجمع كل الأزرار معاً (زر الطاقة + زر الصوت المزدوج الكبير Rocker).
-  * **الجانب الأيسر:** أملس تماماً وخالٍ 100% من أي أزرار أو فتحات.
-  * **الحافة السفلية:** منفذ USB-C، ميكروفون، شبكة سبيكر، وفتحة مخصصة في الركن الأيسر السفلي لإخراج قلم S-Pen!
-* **الألوان الرسمية:** Titanium Black, Titanium Gray, Titanium Violet, Titanium Yellow.
+- **Design:** Sharp 90° boxy titanium chassis with flat sides.
+- **Camera Layout:** Floating individual lens rings (no island):
+  - Left column: 3 large rings (Ultra-Wide, 200MP Main, Periscope Telephoto).
+  - Right column: Laser AF top, LED flash middle, 3x Telephoto bottom.
+- **Buttons/Ports:**
+  - **Right Edge:** ALL buttons (Power + unified Volume rocker).
+  - **Left Edge:** Completely smooth — zero buttons or cutouts.
+  - **Bottom Edge:** USB-C, mic, speaker grille, and dedicated **S-Pen slot** at bottom-left corner.
+- **Official Colors:** Titanium Black, Titanium Gray, Titanium Violet, Titanium Yellow.
 
 ---
 
-## 4. بروتوكول مطابقة ملامح وتفاصيل الجراب الحقيقي (Physical Case Fidelity Protocol)
+## 4. Physical Case Fidelity Protocol
 
-قبل توليد أو اعتماد أي صورة لجراب من صور المحل، يجب التحقق الصارم من العناصر الأربعة التالية من الصورة الأصلية للجراب:
-
-1. **الخامات والتقسيم (Dual-Texture / Partitioning):**
-   * التدقيق فيما إذا كان الجراب مقسماً إلى خامتين مختلفتين (مثلاً: جزء علوي جلد مثقب / منقط، وجزء سفلي جلد أملس ناعم).
-   * يمنع منعاً باتاً تعميم خامة واحدة على كامل الجراب إذا كان المنتج الأصلي مقسماً.
-
-2. **الخط الفاصل (The Dividing Line):**
-   * مطابقة أبعاد وسُمك الخط الفاصل بدقة: هل هو خط رفيع (Pinstripe بعرض 2-3 ملم) أم شريط عريض؟
-   * مطابقة اتجاه ومسار الخط وزاويته ونقطة بدايته ونهايته بدقة متناهية.
-   * ترتيب ألوان الخط بدقة (مثل ترتيب خطوط BMW M: أزرق سماوي، كحلي، أحمر).
-
-3. **مكان وأبعاد اللوجوهات والشعارات (Logos Placement):**
-   * التدقيق في موضع الشعار بالضبط: في أي جزء من التقسيم يقع؟ (مثلاً: يقع بالكامل داخل الجزء الأملس السفلي تحت الخط الفاصل).
-   * الحفاظ على المسافات وهوامش التنفس حول الشعار بدقة وعدم ضغطه أو حشره على الأطراف.
-   * مطابقة أبعاد الشعار وشكله ثلاثي الأبعاد وخامته (كروم معدني بارز، مينا ملونة، حلقة فضية).
-
-4. **حواف وإطار الجراب (Case Edges & Construction):**
-   * هل الجراب ذو إطار مرن مدمج أملس بدون خياطة (Seamless Molded TPU)، أم يحتوي على درزات خياطة حقيقية؟
-   * يمنع إضافة خيوط أو درزات خياطة عشوائية في الحواف إذا كان الجراب الأصلي مصمماً بحواف ملساء مصبوبة.
+Before generating or approving any case render from real store photos, strictly verify:
+1. **Dual-Texture Partitioning:** Check if the case splits materials (e.g., perforated leather top + smooth leather bottom) — never flatten into a single texture.
+2. **Dividing Line Scale & Order:** Match exact thickness (e.g., 2–3 mm pinstripe vs wide band), angle, start/end points, and stripe color sequence (e.g., BMW M: light blue, navy, red).
+3. **Logo Placement & Margins:** Place logos inside the exact material zone with authentic breathing room and 3D material finish (raised chrome, enamel, silver ring).
+4. **Edges & Construction:** Preserve seamless molded TPU edges without hallucinating stitching threads (and preserve genuine stitching when present).
 
 ---
 
-## 5. قائمة الفحص الصارمة لاعتماد صور الجرابات (Product Case QA Checklist)
+## 5. Mandatory 10-Point Case Render QA Checklist
 
-قبل حفظ أو اعتماد أي صورة جراب في الموقع، يجب أن تمر الصورة على قائمة الفحص الإلزامية (10 معايير) بنسبة نجاح 100%. إذا فشل معيار واحد تعتبر الصورة **مرفوضة (REJECTED)**:
+Every single item must pass **100%** before approval; failing any item equals **REJECTED**:
 
-| # | معيار الفحص (Inspection Item) | شرط النجاح (Acceptance Criteria) | حالة الرفض الفوري (Instant Failure) |
-|---|---|---|---|
-| 1 | **فحص عدد ومكان الفلاش (Flash Count)** | وجود فلاش LED واحد فقط في مكانه المعتمد (أعلى يمين المنصة). | ظهور 2 فلاش (مثل فلاش بين العدسات وآخر على اليمين). |
-| 2 | **فحص المايكروفون الخلفي (Mic Hole)** | ثقب مايكروفون واحد دقيق بين الفلاش ومستشعر LiDAR. | ظهور ثقوب عشوائية أو مكررة بين عدسات الكاميرا. |
-| 3 | **نظافة الفراغ بين العدسات (Lens Cluster Cleanliness)** | المساحة بين العدسات الثلاث خالية ونظيفة تماماً وسطح تيتانيوم مصمت. | ظهور أي دوائر أو نقاط بيضاء أو حفر عشوائية بين العدسات. |
-| 4 | **مطابقة لون الهاتف والمنصة (Color Accuracy)** | لون منصة الكاميرات يطابق لون الهاتف المعتمد (Titanium Blue, Space Black, Cosmic Orange). | ظهور ألوان معدنية غير مطلية أو درجات بيج/ذهبي عشوائية. |
-| 5 | **هندسة فتحة الكاميرات بالجراب (Cutout Architecture)** | الفتحة تطابق الهاتف المكتوب على العلبة (منصة أفقية عريضة لـ 17 برو). | فتحة مربعة صغيرة أو شكل مخالف للموديل الحقيقي. |
-| 6 | **تقسيم الخامات الحقيقية (Texture Partition)** | مطابقة خامتي الجراب (جلد منقط بالأعلى + جلد أملس ناعم بالأسفل). | تعميم خامة واحدة على كامل الجراب وإلغاء التقسيم. |
-| 7 | **سُمك وأبعاد الخط الفاصل (Pinstripe Scale)** | خط رفيع ودقيق بعرض 2-3 ملم بزاوية مائلة من أسفل اليسار لليمين. | شريط لوني عريض وسميك يغطي مساحة كبيرة من الظهر. |
-| 8 | **تموضع اللوجوهات والشعارات (Logos Placement)** | داخل الجزء السفلي الأملس تحت الخط الفاصل مع هوامش تنفس كافية. | وضع اللوجو فوق الخامات المنقطة أو حشره على الحافة السفلية. |
-| 9 | **حواف وهيكل الجراب (Edges Construction)** | إطار TPU مصبوب وأملس ونظيف بدون أي خياطة عشوائية. | ظهور غرز خياطة أو درزات خيط وهمية على الإطار. |
-| 10 | **الأزرار والفتحات الجانبية (Side Buttons & Cutouts)** | مطابقة نوع أزرار الجيل (Action Button مغطى، Camera Control بالأسفل). | سويتش صامت مفتوح في موديل حديث أو العكس. |
-
-
+| # | Inspection Item | Acceptance Criteria | Instant Failure |
+| :-: | :--- | :--- | :--- |
+| 1 | **Flash Count & Position** | Single LED flash in canonical spot (top-right of plateau) | Two flashes appearing |
+| 2 | **Rear Mic Hole** | Single pinhole mic between flash and LiDAR | Extra/random holes between lenses |
+| 3 | **Lens Cluster Cleanliness** | Solid clean titanium between the 3 lenses | White dots, pits, or artifacts between lenses |
+| 4 | **Device & Plateau Color** | Plateau matches body color (Space Black, Cosmic Orange, etc.) | Raw unpainted metal or random beige/gold |
+| 5 | **Cutout Architecture** | Matches box model (wide plateau for 17 Pro) | Small square cutout or wrong generation |
+| 6 | **Texture Partition** | Matches both textures accurately | Flattened to one uniform material |
+| 7 | **Pinstripe Scale** | Accurate thin 2–3 mm diagonal line | Thick wide stripe dominating the back |
+| 8 | **Logo Placement** | Correct zone below line with clean margins | Placed on wrong zone or clipped at edge |
+| 9 | **Edges Construction** | Clean seamless molded TPU when original is seamless | Hallucinated stitching on smooth bumper |
+| 10 | **Side Buttons & Cutouts** | Exact generation controls (Action cover, Camera Control) | Open mute switch on new generation or vice versa |

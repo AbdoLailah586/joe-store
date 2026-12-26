@@ -1,3 +1,13 @@
+<div align="center">
+  <img src="https://img.shields.io/badge/Language-English_(Default)-0F172A?style=for-the-badge" alt="English" />
+  <a href="./STOREFRONT_UPDATE.ar.md">
+    <img src="https://img.shields.io/badge/Read_in-Arabic_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-22C55E?style=for-the-badge" alt="Arabic Version" />
+  </a>
+  <br />
+  <sub><strong>English</strong> · <a href="./STOREFRONT_UPDATE.ar.md">العربية</a></sub>
+</div>
+
+---
 # Storefront update — 12 October 2026
 
 The storefront uses light surfaces and explicit readable text colors throughout customer pages, dialogs and the legacy administration UI. Stored dark-mode preferences are normalized to light. Accent selection remains an administrator setting.

@@ -1,83 +1,81 @@
-# دليل تصوير وإدخال المنتجات الحقيقية بالذكاء الاصطناعي (JOE Store Real Products Ingestion Guide)
-
-أهلاً يا عبد الإله! هذا الدليل يوضح لك بالخطوات السهلة كيف نصفر المنتجات الوهمية القديمة، وكيف تستخدم الذكاء الاصطناعي لإدخال كل بضاعة المحل الحقيقية من خلال صور الموبايل فقط.
+<div align="center">
+  <img src="https://img.shields.io/badge/Language-English_(Default)-0F172A?style=for-the-badge" alt="English" />
+  <a href="./CATALOG_REAL_PRODUCTS_GUIDE.ar.md">
+    <img src="https://img.shields.io/badge/Read_in-Arabic_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-22C55E?style=for-the-badge" alt="Arabic Version" />
+  </a>
+  <br />
+  <sub><strong>English</strong> · <a href="./CATALOG_REAL_PRODUCTS_GUIDE.ar.md">العربية</a></sub>
+</div>
 
 ---
 
-## الجزء الأول: تصفير ومسح المنتجات الوهمية (Mock Data Purge)
+# JOE Store Real Products Ingestion Guide (AI-Assisted)
 
-قاعدة البيانات في Neon جاهزة وبها سكريبت أمان ذكي `scripts/manage_catalog.mjs`:
+Step-by-step guide to safely clear placeholder/mock products and ingest real in-store inventory using mobile photos and AI enrichment.
 
-### 1. فحص المنتجات الموجودة حالياً:
+---
+
+## Part 1: Clearing Placeholder Data (Mock Data Purge)
+
+Use the safety script `scripts/manage_catalog.mjs` against Neon PostgreSQL:
+
+### 1. Inspect Current Product Counts
 ```powershell
 node scripts/manage_catalog.mjs status
 ```
-يظهر لك عدد المنتجات وتوزيعها على الأقسام.
+Displays total counts grouped by category.
 
-### 2. أخذ نسخة احتياطية محلية (Backup) قبل الحذف:
-السكريبت يأخذ نسخة احتياطية تلقائياً قبل أي حذف داخل مجلد `backups/` بصيغة JSON، ويمكنك تشغيله يدوياً في أي وقت:
+### 2. Create a Local JSON Backup Before Deleting
+Backups save automatically inside `backups/` before destructive runs, and can be invoked manually anytime:
 ```powershell
 node scripts/manage_catalog.mjs backup
 ```
 
-### 3. خيارات المسح والتنظيف:
-- **الخيار (أ): مسح الـ 2233 منتج المستوردة من الإكسيل فقط:**
+### 3. Purge Options
+- **Option A — Delete only the 2,233 Excel-imported rows:**
   ```powershell
   node scripts/manage_catalog.mjs purge-mock
   ```
-- **الخيار (ب): مسح جدول المنتجات بالكامل (تصفير نظيف 100%):**
+- **Option B — Wipe the entire products table (100% clean slate):**
   ```powershell
   node scripts/manage_catalog.mjs purge-all --confirm
   ```
-  *(هذا الأمر يحذف المنتجات فقط، ويحافظ 100% على المستخدمين، وحسابك كمدير، والطلبات، والإعدادات).*
+  *(Deletes products only — users, admin accounts, orders, and store settings stay 100% intact.)*
 
 ---
 
-## الجزء الثاني: خطة تصوير وإدخال المنتجات الحقيقية بالذكاء الاصطناعي
+## Part 2: Photographing & Ingesting Real Products with AI
 
-### فكرة المنظومة:
-بدلاً من أن تكتب المواصفات يدوياً، ستقوم بتصوير الأصناف في المحل بكاميرا الموبايل، والذكاء الاصطناعي سيتولى كل الباقي:
-1. **التعرف على المنتج:** قراءة اسم الماركة والموديل بدقة من الكرتونة أو الجهاز (مثل Joyroom, Anker, Oraimo, Apple, Samsung, Spigen).
-2. **البحث المباشر على الإنترنت:** جلب المواصفات التقنية الكاملة باللغتين العربية والإنجليزية (القدرة بالواط، سعة البطارية، إصدار البلوتوث، الأبعاد، التوافق).
-3. **جلب صور استوديو احترافية:** البحث عن صور عالية الدقة من الموقع الرسمي ومواقع المراجعات (صور الجهاز خارج العلبة Unboxed، وصور وهو داخل العلبة In-box، وزوايا مختلفة).
-4. **تسجيل المنتج في قاعدة البيانات:** إضافة الصنف فوراً إلى Neon PostgreSQL ليظهر في المتجر المباشر فوراً!
+Instead of typing specs manually, snap photos of real boxes/devices and let AI handle:
+1. **Product Identification:** Read exact brand and model numbers (e.g., Joyroom, Anker, Oraimo, Apple, Samsung, Spigen).
+2. **Spec Enrichment:** Pull full Arabic & English technical specs (wattage, battery, Bluetooth version, dimensions, compatibility).
+3. **High-Res Studio Images:** Locate official unboxed, in-box, and multi-angle images.
+4. **Live Database Insert:** Publish directly to Neon PostgreSQL so the item appears immediately in the live store.
 
 ---
 
-## خطوات العمل العملية (Workflow):
+## Practical Workflow
 
-### الخطوة 1: التقاط الصور في المحل
-- التقط صورة واضحة للعلبة أو المنتج (تظهر فيها الماركة ورقم الموديل المكتوب مثل `JR-T03S Pro` أو `A2633` أو `A3119`).
-- إذا كان هناك باركود أو جدول مواصفات بظهر العلبة، صورها أيضاً.
+### Step 1: Take Clear Store Photos
+- Capture the front of the box or product clearly showing brand and model (e.g., `JR-T03S Pro`, `A2633`, `A3119`).
+- Capture any barcode or spec table on the back of the box.
 
-### الخطوة 2: إرسال الصور للمعالجة
-لديك طريقتان:
-- **الطريقة 1 (المباشرة في الشات):** ترفع الصورة هنا في المحادثة مع رسالة:  
-  *"ضيف الصنف ده للمحل، سعره كذا وموجود منه عدد كذا"*.
-- **الطريقة 2 (المجلد المجمع):**  
-  ضع الصور داخل المجلد المخصص بالمشروع:  
-  `joe-store/catalog_intake/incoming/`  
-  ثم اطلب مني: *"عالج الصور اللي في مجلد incoming"*.
+### Step 2: Submit Photos
+- **Direct Chat:** Upload the photo in chat with price and stock quantity.
+- **Batch Folder:** Drop images into `joe-store/catalog_intake/incoming/` and request batch processing.
 
-### الخطوة 3: التنفيذ الآلي والمراجعة السريعة
-1. أقوم بتحليل الصورة واستخراج:
-   - الماركة (`brand`).
-   - الاسم العربي الكامل والتسويقي (`name_ar`).
-   - الاسم الإنجليزي (`name_en`).
-   - القسم المناسب (`smartphones`, `audio`, `chargers_cables`, `powerbanks`, `smartwatches`, `accessories`).
-   - المواصفات الفنية بالتفصيل (`specs`).
-   - صور استوديو أصلية عالية الجودة.
-2. أعرض عليك الملخص والسعر المقترح للتأكيد (أو تحديد سعر البيع وسعر الجملة والكمية الموجودة بالمحل).
-3. بعد تأكيدك، يتم استدعاء السكريبت المباشر:
+### Step 3: Automated Processing & Confirmation
+1. Extract `brand`, `name_ar`, `name_en`, `category`, detailed `specs`, and studio imagery.
+2. Confirm retail price, wholesale price, and stock count.
+3. Run the ingestion script:
    ```powershell
    node scripts/ingest_real_product.mjs catalog_intake/staging/product_name.json
    ```
-   وينزل المنتج فوراً على الموقع والـ PWA مع صور عالية الدقة!
 
 ---
 
-## مجلدات الاستقبال المجهزة في المشروع:
-- `catalog_intake/incoming/`: ضع فيه صور المنتجات الجديدة من المحل.
-- `catalog_intake/staging/`: يحتوي على ملفات المنتجات الجاهزة بعد البحث قبل التأكيد.
-- `catalog_intake/processed/`: تُنقل إليه الصور التي تمت إضافتها بنجاح للأرشيف.
-- `public/product-images/`: المجلد الذي تُخزن فيه الصور المحلية للمتجر بسرعة فائقة.
+## Intake Folder Structure
+- `catalog_intake/incoming/` — Raw store photos awaiting processing.
+- `catalog_intake/staging/` — Enriched JSON payloads awaiting approval.
+- `catalog_intake/processed/` — Archived photos after successful ingestion.
+- `public/product-images/` — Local optimized image store served rapidly by the CDN.

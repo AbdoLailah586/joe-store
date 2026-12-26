@@ -1,12 +1,23 @@
-# تحديث كتالوج جو ستور
+<div align="center">
+  <img src="https://img.shields.io/badge/Language-English_(Default)-0F172A?style=for-the-badge" alt="English" />
+  <a href="./CATALOG_IMPORT.ar.md">
+    <img src="https://img.shields.io/badge/Read_in-Arabic_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-22C55E?style=for-the-badge" alt="Arabic Version" />
+  </a>
+  <br />
+  <sub><strong>English</strong> · <a href="./CATALOG_IMPORT.ar.md">العربية</a></sub>
+</div>
 
-تم ربط 2,233 صنفًا بأكواد ملف الإكسل الأصلية، مع الاحتفاظ بأسعار البيع والتاجر والمخزون. الأصناف الـ32 ذات الموديل المحدد لها مصادر وصور الشركة؛ بقية الأصناف لها وصف ومواصفات تقديرية وصور توضيحية، ومعلّمة للمراجعة. ملف الإكسل يحتوي على308 أسعار بيع صفرية، وصنفين بمخزون سالب: لا تُخترع أسعار، ويُمنع شراء الأصناف غير المتاحة.
+---
 
-من لوحة الإدارة، افتح «المخزون والظهور» ثم «تقرير مراجعة بيانات المنتجات». يمكن تصفية البيانات التقديرية أو الأصناف بدون سعر، وتصدير التقرير. زر تعديل المنتج يسمح بتغيير الاسم والصور والوصف والمميزات والمواصفات وحالة المراجعة، وتحفظ التعديلات في قاعدة البيانات.
+# JOE Store Catalog Import Pipeline
 
-مصادر البحث محفوظة في `src/data/catalogEnrichment/`، والكتالوج المجهز في `src/data/allExcelProducts.json`. صور المنتجات محفوظة في `public/product-images/` بأسماء مشتقة من روابطها، لتجنب الاعتماد على الروابط الخارجية أثناء التصفح.
+2,233 catalog rows were mapped to the original Excel POS codes while preserving retail prices, wholesale prices, and stock counts. The 32 rows with exact model identifiers link to verified official sources and images; the remaining items carry estimated descriptions/specs and illustrative images flagged for review. The Excel sheet contains 308 zero-priced rows and 2 negative-stock rows — prices are never invented, and unavailable items are blocked from checkout.
 
-لإعادة تجهيز الملف، نفّذ الأوامر التالية من جذر المشروع. الأمر الأول يكتب نسخة وسيطة؛ لا يغير قاعدة البيانات.
+Inside the Admin Dashboard, open **Inventory & Visibility → Product Data Review Report** to filter estimated data or unpriced items and export reports. Editing a product persists updated names, images, descriptions, highlights, specs, and review status directly to PostgreSQL.
+
+Research sources live in `src/data/catalogEnrichment/`, the prepared catalog lives in `src/data/allExcelProducts.json`, and cached images live in `public/product-images/` (named after source URL hashes to avoid external hotlink failures).
+
+Run the following commands from the repository root to rebuild the prepared dataset (the first command writes an intermediate file and does **not** alter PostgreSQL):
 
 ```powershell
 node scripts/prepare_excel_catalog.cjs --output .catalog-prepared.json --image-pools src/data/catalogEnrichment/official-image-pools.json --research src/data/catalogEnrichment/verified-overlays.json --brand-profiles src/data/catalogEnrichment/brand-profiles.json --report src/data/catalogEnrichment/import-report.json
@@ -17,4 +28,4 @@ npm run build
 node scripts/import_prepared_catalog.mjs --input src/data/allExcelProducts.json
 ```
 
-أمر الاستيراد الأخير ينفّذ معاينة على جدول مؤقت تنتهي بدون تغيير بيانات المنتجات. إضافة `--apply` تطبق تحديثًا ذريًا للأصناف ذات الأكواد `prod-pos-*`، وتترك المنتجات الأخرى كما هي. إعادة الاستيراد تعيد أسعار وتفاصيل الأصناف المستوردة إلى النسخة المجهزة، لذلك راجع تغييرات الإدارة قبل استخدامه مجددًا. لا يحتاج الاستيراد إلى تعديل بنية قاعدة البيانات.
+The final command runs a **dry-run preview** against a temporary table without modifying production data. Adding `--apply` performs an atomic update strictly on `prod-pos-*` rows while leaving other products untouched. Re-applying overwrites imported fields with the prepared snapshot, so review admin edits first. No schema migration is required.

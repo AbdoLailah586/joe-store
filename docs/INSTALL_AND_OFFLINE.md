@@ -1,3 +1,13 @@
+<div align="center">
+  <img src="https://img.shields.io/badge/Language-English_(Default)-0F172A?style=for-the-badge" alt="English" />
+  <a href="./INSTALL_AND_OFFLINE.ar.md">
+    <img src="https://img.shields.io/badge/Read_in-Arabic_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-22C55E?style=for-the-badge" alt="Arabic Version" />
+  </a>
+  <br />
+  <sub><strong>English</strong> · <a href="./INSTALL_AND_OFFLINE.ar.md">العربية</a></sub>
+</div>
+
+---
 # Installation and offline browsing
 
 JOE Store is an installable PWA on the existing Vercel origin. The manifest provides a stable app identity, 192/512 PNG icons, a separate maskable icon, standalone display and public catalog/wishlist shortcuts. No store account or app-store package is required to install it.

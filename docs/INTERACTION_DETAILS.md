@@ -1,3 +1,13 @@
+<div align="center">
+  <img src="https://img.shields.io/badge/Language-English_(Default)-0F172A?style=for-the-badge" alt="English" />
+  <a href="./INTERACTION_DETAILS.ar.md">
+    <img src="https://img.shields.io/badge/Read_in-Arabic_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-22C55E?style=for-the-badge" alt="Arabic Version" />
+  </a>
+  <br />
+  <sub><strong>English</strong> · <a href="./INTERACTION_DETAILS.ar.md">العربية</a></sub>
+</div>
+
+---
 # Clickable details across JOE Store
 
 The shared details dialog supports read-only facts, related records, search, 30-row pagination, nested drill-downs and a back button. It closes with Escape or the backdrop and restores keyboard focus. Navigation, logout and changed access grants close the dialog. Record actions use the existing permission checks and editors.
