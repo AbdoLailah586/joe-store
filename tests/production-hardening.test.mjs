@@ -656,6 +656,9 @@ test('print queue endpoints require admin role or valid x-print-token and safeSe
   let storedSettings = {
     store_name_ar: 'JOE STORE',
     store_phone: '01554826209',
+    coupons: [
+      { id: 'c-keep', code: 'KEEP10', discount_type: 'percentage', discount_value: 10, is_active: true, used_by: ['u-1', '01000000001'] }
+    ],
     print_settings: {
       auto_print_enabled: true,
       paper_preset: 'label_100x150',
@@ -706,20 +709,34 @@ test('print queue endpoints require admin role or valid x-print-token and safeSe
     markOrderPrinted: async (id, status) => { marked = { id, status }; return { success: true }; }
   };
 
-  // 1. Public getStoreSettings strips print_station_token but exposes has_print_station_token
+  // 1. Public getStoreSettings strips print_station_token and coupon used_by PII, exposing has_print_station_token
   const pubSettings = await api.execute({}, { setHeader() {} }, { method: 'getStoreSettings', args: [] }, { user: null, sql: async () => [], store: storeMock });
   assert.equal(pubSettings.print_settings.print_station_token, undefined);
   assert.equal(pubSettings.has_print_station_token, true);
+  assert.equal(pubSettings.coupons[0].used_by, undefined);
 
-  // 2. Updating settings from client preserves stored print_station_token in DB
+  // 2. Updating settings from client preserves stored print_station_token and coupon used_by in DB
   await api.execute(
     {},
     { setHeader() {} },
-    { method: 'updateStoreSettings', args: [{ store_phone: '01011223344', print_settings: { auto_print_enabled: true, paper_preset: 'receipt_80' } }] },
+    {
+      method: 'updateStoreSettings',
+      args: [{
+        store_phone: '01011223344',
+        coupons: [
+          { id: 'c-keep', code: 'keep10', discount_type: 'percentage', discount_value: 10, is_active: false },
+          { id: 'c-new', code: 'NEW5', discount_type: 'percentage', discount_value: 5, is_active: true, used_by: [] }
+        ],
+        print_settings: { auto_print_enabled: true, paper_preset: 'receipt_80' }
+      }]
+    },
     { user: { id: 'adm-1', email: access.OWNER_EMAIL, role: 'admin', admin_permissions: [] }, sql: async () => [], store: storeMock }
   );
   assert.equal(storedSettings.store_phone, '01011223344');
   assert.equal(storedSettings.print_settings.print_station_token, 'jps_secret_branch_token_1234567890');
+  assert.deepEqual(storedSettings.coupons[0].used_by, ['u-1', '01000000001']);
+  assert.equal(storedSettings.coupons[0].is_active, false);
+  assert.deepEqual(storedSettings.coupons[1].used_by, []);
 
   // 3. Anonymous caller or bad x-print-token is rejected with 403
   await assert.rejects(

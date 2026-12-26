@@ -1753,6 +1753,23 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         agent_token: current.sahl_sync_settings.agent_token
       };
     }
+    if (Array.isArray(incoming.coupons) && Array.isArray(current.coupons)) {
+      const prevUsedByMap = new Map<string, string[]>();
+      for (const cp of current.coupons) {
+        const key = String(cp?.code || '').trim().toUpperCase();
+        if (key && Array.isArray(cp?.used_by) && cp.used_by.length > 0) {
+          prevUsedByMap.set(key, cp.used_by);
+        }
+      }
+      incoming.coupons = incoming.coupons.map((cp: any) => {
+        if (!cp || typeof cp !== 'object') return cp;
+        const key = String(cp.code || '').trim().toUpperCase();
+        const prevUsed = prevUsedByMap.get(key) || [];
+        if (prevUsed.length === 0) return cp;
+        const incomingUsed = Array.isArray(cp.used_by) ? cp.used_by : [];
+        return { ...cp, used_by: Array.from(new Set([...prevUsed, ...incomingUsed])) };
+      });
+    }
     delete incoming.payment_gateway_public;
     delete incoming.has_print_station_token;
     delete incoming.has_sahl_agent_token;
