@@ -34,7 +34,7 @@ export const AI_TOOL_DEFINITIONS = [
         type: 'object',
         properties: {
           query: { type: 'string', description: 'اسم المنتج أو النوع أو الماركة (مثل: سماعة بلوتوث، oraimo، ساعة ذكية، شاحن anker، كفر ايفون 15).' },
-          category: { type: 'string', description: 'تصنيف اختياري مثل headsets, headphones, wired_earphones, smartwatches, chargers, cables, powerbanks, cases_protection, speakers, photography_mics, holders_stands, adapters, car_chargers, smart_rings.' },
+          category: { type: 'string', description: 'تصنيف اختياري مثل headsets (إيربودز/لاسلكية), headphones (سماعات رأس), wired_earphones (سلكية), smartwatches, chargers, cables, powerbanks, cases_protection, speakers. مهم جداً: لو العميل سأل بشكل عام عن "سماعة" أو "سماعات" بدون تحديد نوع، اترك category فارغاً تماماً!' },
           min_price: { type: 'number', description: 'أقل سعر بالجنيه المصري' },
           max_price: { type: 'number', description: 'أعلى سعر بالجنيه المصري' },
           in_stock_only: { type: 'boolean', description: 'اعرض المتاح فقط (الافتراضي false عشان تعرف لو الصنف خلصان)' },
@@ -284,56 +284,131 @@ export async function executeAgentTool(
   const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
 
   if (name === 'search_products') {
-    const query = String(args.query || '').trim();
+    const query = String(args.query || '')
+      .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .trim();
     const categoryFilter = String(args.category || '').trim().toLowerCase();
-    const minPrice = Number.isFinite(Number(args.min_price)) ? Number(args.min_price) : null;
-    const maxPrice = Number.isFinite(Number(args.max_price)) ? Number(args.max_price) : null;
+    const rawMin = args.min_price;
+    const rawMax = args.max_price;
+    const minPrice = rawMin !== null && rawMin !== undefined && String(rawMin).trim() !== '' && Number.isFinite(Number(rawMin))
+      ? Number(rawMin)
+      : null;
+    const maxPrice = rawMax !== null && rawMax !== undefined && String(rawMax).trim() !== '' && Number.isFinite(Number(rawMax))
+      ? Number(rawMax)
+      : null;
     const inStockOnly = Boolean(args.in_stock_only);
     const sort = String(args.sort || 'relevance');
     const limit = Math.min(8, Math.max(1, Math.round(Number(args.limit) || 5)));
 
     const rows = await fetchActiveCatalog(ctx.sql);
-    let candidateRows: any[] = rows;
+
+    // 1. Pre-filter structured constraints across ALL active rows BEFORE topK ranking
+    // so valid matches ranked past #40 (e.g. exact-price lookups like 1290 EGP) are NEVER dropped!
+    let poolRows: any[] = rows;
+    if (categoryFilter && categoryFilter !== 'all') {
+      poolRows = poolRows.filter((r: any) => String(r.category || '').toLowerCase() === categoryFilter);
+    }
+    if (minPrice !== null) {
+      poolRows = poolRows.filter((r: any) => Number(r.price) >= minPrice);
+    }
+    if (maxPrice !== null) {
+      poolRows = poolRows.filter((r: any) => Number(r.price) <= maxPrice);
+    }
+    if (inStockOnly) {
+      poolRows = poolRows.filter((r: any) => Number(r.stock_quantity || 0) > 0);
+    }
+
+    let candidateRows: any[] = poolRows;
+
+    // Extract an explicit exact price embedded in query (e.g. "سماعة 1290") as fallback helper
+    const embeddedPriceMatch = query.match(/\b(\d{2,6})\b/);
+    const embeddedPrice = embeddedPriceMatch ? Math.round(Number(embeddedPriceMatch[1])) : null;
+    const queryWithoutPrice = embeddedPrice
+      ? query.replace(/\b\d{2,6}\b/g, ' ').replace(/\s+/g, ' ').trim()
+      : query;
 
     if (query) {
-      try {
-        const searchProducts = rows.map(mapRowToSearchProduct);
+      const runNlp = (q: string) => {
+        const searchProducts = poolRows.map(mapRowToSearchProduct);
         const engine = getJoeStoreSearchEngine(searchProducts);
-        const res = engine.search(query, { topK: 40 });
+        const res = engine.search(q, { topK: Math.max(poolRows.length, 100) });
         const scoreById = new Map<string, number>();
         res.results.forEach((item: any, idx: number) => {
-          scoreById.set(item.product?.id || item.id, 1000 - idx);
+          scoreById.set(item.product?.id || item.id, 10000 - idx);
         });
+        return scoreById;
+      };
+      try {
+        let scoreById = runNlp(query);
+        if (scoreById.size === 0 && queryWithoutPrice && queryWithoutPrice !== query) {
+          scoreById = runNlp(queryWithoutPrice);
+        }
         if (scoreById.size > 0) {
-          candidateRows = rows
+          candidateRows = poolRows
             .filter((r: any) => scoreById.has(r.id))
             .sort((a: any, b: any) => (scoreById.get(b.id) || 0) - (scoreById.get(a.id) || 0));
+          // If customer included an exact price in the text query (e.g., "سماعة 1290"), prioritize exact price hits
+          if (embeddedPrice && minPrice === null && maxPrice === null) {
+            const exactHits = candidateRows.filter((r: any) => Math.abs(Math.round(Number(r.price)) - embeddedPrice) <= 2);
+            if (exactHits.length > 0) candidateRows = exactHits;
+          }
+        } else if (embeddedPrice && minPrice === null && maxPrice === null) {
+          candidateRows = poolRows.filter((r: any) => Math.abs(Math.round(Number(r.price)) - embeddedPrice) <= 2);
         } else {
-          const tokens = query.toLowerCase().split(/\s+/).filter(t => t.length >= 2);
-          candidateRows = rows.filter((r: any) => {
+          const tokens = (queryWithoutPrice || query).toLowerCase().split(/\s+/).filter(t => t.length >= 2);
+          candidateRows = poolRows.filter((r: any) => {
             const hay = `${r.name_ar} ${r.name_en} ${r.brand} ${r.category} ${r.id}`.toLowerCase();
             return tokens.every(t => hay.includes(t));
           });
         }
       } catch {
-        const qLower = query.toLowerCase();
-        candidateRows = rows.filter((r: any) =>
+        const qLower = (queryWithoutPrice || query).toLowerCase();
+        candidateRows = poolRows.filter((r: any) =>
           `${r.name_ar} ${r.name_en} ${r.brand} ${r.category}`.toLowerCase().includes(qLower)
         );
       }
     }
 
-    if (categoryFilter && categoryFilter !== 'all') {
-      candidateRows = candidateRows.filter((r: any) => String(r.category || '').toLowerCase() === categoryFilter);
-    }
-    if (minPrice !== null) {
-      candidateRows = candidateRows.filter((r: any) => Number(r.price) >= minPrice);
-    }
-    if (maxPrice !== null) {
-      candidateRows = candidateRows.filter((r: any) => Number(r.price) <= maxPrice);
-    }
-    if (inStockOnly) {
-      candidateRows = candidateRows.filter((r: any) => Number(r.stock_quantity || 0) > 0);
+    // 2. For broad "سماعات / سماعة" queries, always return combined price stats across ALL 3 audio categories
+    // (headsets + headphones + wired_earphones) so even if caller passed a narrow category, full store range is visible!
+    let priceRangeStats: Record<string, any> | undefined;
+    const isBroadAudioQuery = /^(?:سماعه|سماعة|سماعات|سماعات بلوتوث|earbuds?|headphones?|headsets?)$/i.test(queryWithoutPrice || query);
+    const statsRows = isBroadAudioQuery
+      ? rows.filter((r: any) =>
+          ['headsets', 'headphones', 'wired_earphones'].includes(String(r.category || '').toLowerCase())
+          && (minPrice === null || Number(r.price) >= minPrice)
+          && (maxPrice === null || Number(r.price) <= maxPrice)
+          && (!inStockOnly || Number(r.stock_quantity || 0) > 0)
+        )
+      : candidateRows;
+
+    if (statsRows.length > 0) {
+      const sortedByPrice = [...statsRows].sort((a: any, b: any) => Number(a.price) - Number(b.price));
+      const cheapest = sortedByPrice[0];
+      const priciest = sortedByPrice[sortedByPrice.length - 1];
+      const inStockCount = statsRows.filter((r: any) => Number(r.stock_quantity || 0) > 0).length;
+      recordPrices(ctx, [Math.round(Number(cheapest.price)), Math.round(Number(priciest.price))]);
+      const byCategory: Record<string, { count: number; min_egp: number; max_egp: number }> = {};
+      for (const r of statsRows) {
+        const c = String(r.category || 'other');
+        const p = Math.round(Number(r.price || 0));
+        if (!byCategory[c]) {
+          byCategory[c] = { count: 0, min_egp: p, max_egp: p };
+        }
+        byCategory[c].count++;
+        if (p < byCategory[c].min_egp) byCategory[c].min_egp = p;
+        if (p > byCategory[c].max_egp) byCategory[c].max_egp = p;
+        recordPrices(ctx, [byCategory[c].min_egp, byCategory[c].max_egp]);
+      }
+      priceRangeStats = {
+        total_in_range: statsRows.length,
+        in_stock_count: inStockCount,
+        min_price_egp: Math.round(Number(cheapest.price)),
+        max_price_egp: Math.round(Number(priciest.price)),
+        cheapest_product: { id: cheapest.id, name_ar: cheapest.name_ar, price_egp: Math.round(Number(cheapest.price)) },
+        most_expensive_product: { id: priciest.id, name_ar: priciest.name_ar, price_egp: Math.round(Number(priciest.price)) },
+        by_category: byCategory,
+      };
     }
 
     if (sort === 'cheapest') {
@@ -353,6 +428,7 @@ export async function executeAgentTool(
     return {
       query,
       total_matched: totalMatched,
+      price_range_egp: priceRangeStats,
       results: picked,
       note: totalMatched === 0 ? 'مفيش منتجات مطابقة في قاعدة البيانات. لازم تنادي أداة record_stock_request فوراً لإبلاغ صاحب المحل والإدارة إن العميل سأل على منتج غير متوفر، وبلّغ العميل إنك بعتت لهم بدون تحديد أي موعد للتوفر!' : undefined,
     };

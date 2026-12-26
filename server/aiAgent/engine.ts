@@ -821,7 +821,7 @@ export async function runAgentBatch(params: {
   }
   if (rag.products.length > 0) {
     ragContextBlocks.push(
-      `=== أقرب منتجات من RAG (أسعار ومخزون حي من DB لحظياً) ===\n` +
+      `=== عينات فقط من أقرب ${rag.products.length} منتجات في RAG (مهم: ليست كل الكتالوج ولا تمثل أقل أو أعلى سعر! لسؤال "الأسعار من كام لكام" أو "أرخص/أغلى" أو "المنتج اللي بسعر كذا" لازم تنادي أداة search_products!) ===\n` +
       rag.products.map(p => {
         const lp = p.live_product!;
         return `• ${lp.name_ar} | ID: ${lp.id} | السعر: ${lp.price_egp} ج.م | الحالة: ${lp.in_stock ? `متاح (${lp.stock_quantity})` : 'خلصان'} | الضمان: ${lp.warranty} | الرابط: ${lp.url}`;
