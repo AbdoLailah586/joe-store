@@ -285,8 +285,9 @@ function formatInboundForPrompt(msg: {
   return parts.join(' ');
 }
 
-// Per-target cooldown after HTTP 429 so rate-limited keys are skipped automatically for 60s
+// Per-target cooldown after HTTP 429, plus per-provider-model cooldown after HTTP 503 overload spikes
 const targetCooldownUntil = new Map<string, number>();
+const modelCooldownUntil = new Map<string, number>();
 
 async function callLlmWithFailover(params: {
   cfg: AiAgentConfig;
@@ -297,7 +298,9 @@ async function callLlmWithFailover(params: {
   const { cfg, messages, withTools, fallbackAttempts } = params;
   const allTargets = resolveActiveLlmTargets(cfg, { requireTools: withTools });
   const now = Date.now();
-  const readyTargets = allTargets.filter(t => (targetCooldownUntil.get(t.id) || 0) <= now);
+  const readyTargets = allTargets.filter(
+    t => (targetCooldownUntil.get(t.id) || 0) <= now && (modelCooldownUntil.get(`${t.provider}:${t.model}`) || 0) <= now
+  );
   // If every target is cooling down, still try them all as last resort
   const targets = readyTargets.length > 0 ? readyTargets : allTargets;
   if (!targets.length) {
@@ -306,6 +309,10 @@ async function callLlmWithFailover(params: {
 
   let lastError = 'No LLM provider succeeded';
   for (const target of targets) {
+    const modelKey = `${target.provider}:${target.model}`;
+    if ((modelCooldownUntil.get(modelKey) || 0) > Date.now() && readyTargets.length > 0) {
+      continue;
+    }
     const t0 = Date.now();
     try {
       const body: Record<string, any> = {
@@ -360,6 +367,10 @@ async function callLlmWithFailover(params: {
             }
           }
           targetCooldownUntil.set(target.id, Date.now() + cooldownMs);
+        }
+        if (res.status === 503 || res.status === 529) {
+          // Model-level overload spike: skip remaining keys for the same overloaded model for 60s
+          modelCooldownUntil.set(modelKey, Date.now() + 60_000);
         }
         fallbackAttempts.push({ model: attemptLabel, status: res.status === 429 ? 'rate_limited' : 'failed', error: msg, latencyMs });
         lastError = `${attemptLabel} -> ${msg}`;
