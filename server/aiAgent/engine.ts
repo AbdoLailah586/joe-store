@@ -90,7 +90,14 @@ function resolveAgentCrm(settings: any, cfg: AiAgentConfig) {
   return resolveCrmConfig(settings);
 }
 
-async function getCrmJwt(crm: { baseUrl: string; email: string; password: string }): Promise<string> {
+const crmJwtCache = new Map<string, { token: string; expiresAt: number }>();
+
+async function getCrmJwt(crm: { baseUrl: string; email: string; password: string }, forceRefresh = false): Promise<string> {
+  const key = `${crm.baseUrl}|${crm.email}`;
+  const cached = crmJwtCache.get(key);
+  if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+    return cached.token;
+  }
   const res = await fetchWithTimeout(
     `${crm.baseUrl}/api/auth/login`,
     {
@@ -103,6 +110,7 @@ async function getCrmJwt(crm: { baseUrl: string; email: string; password: string
   if (!res.ok) throw new Error(`CRM login HTTP ${res.status}`);
   const data: any = await res.json();
   if (!data?.token) throw new Error('No CRM JWT returned');
+  crmJwtCache.set(key, { token: data.token, expiresAt: Date.now() + 6 * 60 * 60_000 });
   return data.token;
 }
 
@@ -119,21 +127,22 @@ async function sendBubblesViaCrm(params: {
 }): Promise<Array<{ ok: boolean; error?: string }>> {
   const crm = resolveAgentCrm(params.settings, params.cfg);
   if (!crm.configured) return params.bubbles.map(() => ({ ok: false, error: 'CRM غير مضبوط' }));
-  const token = await getCrmJwt(crm);
-  const headers = {
+  let token = await getCrmJwt(crm);
+  let headers = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,
   };
 
   if (params.cfg.mark_read_enabled && params.readMessageIds.length > 0) {
-    await fetchWithTimeout(
+    // Non-blocking blue ticks so replies never wait on read receipts
+    void fetchWithTimeout(
       `${crm.baseUrl}/api/contacts/${encodeURIComponent(params.jid)}/mark-read`,
       {
         method: 'POST',
         headers,
         body: JSON.stringify({ messageIds: params.readMessageIds }),
       },
-      5000
+      4000
     ).catch(() => {});
   }
 
@@ -142,28 +151,34 @@ async function sendBubblesViaCrm(params: {
     const bubble = params.bubbles[i];
     if (!bubble.text.trim()) continue;
     const typingMs = params.cfg.typing_enabled
-      ? Math.min(4500, Math.max(1200, bubble.text.length * 22))
+      ? Math.min(1100, Math.max(350, bubble.text.length * 8))
       : 0;
     try {
-      const sendRes = await fetchWithTimeout(
+      const payload = JSON.stringify({
+        text: bubble.text,
+        autoReplied: true,
+        replyToMessageId: bubble.replyToMessageId || undefined,
+        replyToText: bubble.replyToText || undefined,
+        typingMs,
+        aiModel: params.modelUsed || undefined,
+        aiTokensUsed: i === 0 ? params.totalTokens : 0,
+        intent: params.intent || undefined,
+        sentiment: params.sentiment || undefined,
+      });
+      let sendRes = await fetchWithTimeout(
         `${crm.baseUrl}/api/contacts/${encodeURIComponent(params.jid)}/send`,
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            text: bubble.text,
-            autoReplied: true,
-            replyToMessageId: bubble.replyToMessageId || undefined,
-            replyToText: bubble.replyToText || undefined,
-            typingMs,
-            aiModel: params.modelUsed || undefined,
-            aiTokensUsed: i === 0 ? params.totalTokens : 0,
-            intent: params.intent || undefined,
-            sentiment: params.sentiment || undefined,
-          }),
-        },
+        { method: 'POST', headers, body: payload },
         18000
       );
+      if (sendRes.status === 401) {
+        token = await getCrmJwt(crm, true);
+        headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+        sendRes = await fetchWithTimeout(
+          `${crm.baseUrl}/api/contacts/${encodeURIComponent(params.jid)}/send`,
+          { method: 'POST', headers, body: payload },
+          18000
+        );
+      }
       if (!sendRes.ok) {
         const bodyErr = await sendRes.text().catch(() => '');
         results.push({ ok: false, error: `HTTP ${sendRes.status}: ${bodyErr.slice(0, 120)}` });
@@ -171,7 +186,7 @@ async function sendBubblesViaCrm(params: {
         results.push({ ok: true });
       }
       if (i < params.bubbles.length - 1) {
-        await sleep(900);
+        await sleep(500);
       }
     } catch (err: any) {
       results.push({ ok: false, error: String(err?.message || 'send error') });
@@ -634,6 +649,74 @@ export async function runAgentBatch(params: {
     };
   }
 
+  // Fast-path for pure standalone greetings/closings (zero quote, zero media, zero product query)
+  // Replies in ~1s instead of running a 4,000-token tool-calling loop, while still logging to LangSmith!
+  const hasAnyMediaOrQuote = batchMessages.some(
+    m => (m.media_type && m.media_type !== 'text') || Boolean(m.media_meta?.quotedMessageId || m.media_meta?.quotedText)
+  );
+  if (!hasAnyMediaOrQuote && !inj.flagged && !otherOrderProbe.flagged) {
+    const cleanFast = combinedText
+      .trim()
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0640!؟?.,،]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const isPureGreeting = cleanFast.length > 0 && cleanFast.length <= 42 && /^(?:السلام عليكم(?: ورحمة الله(?: وبركاته)?)?|سلام عليكم|سلام|اهلا|أهلا(?: بيك| بحضرتك| وسهلا)?|مرحبا|ازيك|إزيك|ازي حضرتك|صباح الخير|صباح النور|مساء الخير|مساء النور|الو|الوو+|موجود(?:ين|ة)?|hi|hello|hey|salam|salaam|aoa)(?: (?:الو|الوو+|موجود(?:ين|ة)?|يا فندم|يا غالي|حضرتك|بقولك|لو سمحت))*$/i.test(cleanFast);
+    const isPureClosing = cleanFast.length > 0 && cleanFast.length <= 38 && /^(?:خلاص تمام شكرا(?: جدا)?|تمام شكرا(?: جدا)?|شكرا(?: جدا| لحضرتك| يا فندم| ليك)?|متشكر(?: جدا)?|تسلم(?: ايدك| يا فندم)?|الف شكر|ألف شكر|جزاك الله خيرا|تمام تسلم|thanks|thank you|thx|ok thanks|تمام خلاص)$/i.test(cleanFast);
+    if (isPureGreeting || isPureClosing) {
+      const fastText = isPureClosing
+        ? 'العفو يا فندم، شرفتنا في جو ستور وفي خدمتك في أي وقت 🙌'
+        : (/السلام/.test(cleanFast)
+          ? 'وعليكم السلام ورحمة الله يا فندم، أهلاً بيك في جو ستور 🙌\nأقدر أساعدك في إيه النهاردة؟ (سماعات، ساعات، شواحن، جرابات أو استفسار عن طلب)'
+          : 'أهلاً بيك يا فندم في جو ستور 🙌\nتحت أمرك، بتدور على منتج معين النهاردة ولا محتاج مساعدة في حاجة محددة؟');
+      const fastModel = isPureClosing ? 'fast-path:closing' : 'fast-path:greeting';
+      const fastIntent = isPureClosing ? 'smalltalk' : 'smalltalk';
+      const replies: AgentReplyBubble[] = [{ text: fastText, replyToMessageId: null }];
+      if (channel === 'whatsapp') {
+        await sendBubblesViaCrm({
+          settings,
+          cfg,
+          jid: contactJid,
+          bubbles: replies,
+          readMessageIds: batchMessages.map(m => m.id),
+          modelUsed: fastModel,
+          totalTokens: 0,
+          intent: fastIntent,
+          sentiment: 'positive',
+        });
+      }
+      const outId = `ai-${Date.now()}-${randomBytes(4).toString('hex')}`;
+      await sql`
+        INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, media_meta, processed_by_ai, ai_run_id, sent_status)
+        VALUES (${outId}, ${conversationId}, 'outbound', 'ai_agent', ${fastText}, 'text', '{}'::jsonb, true, ${runId}, 'sent')
+      `.catch(() => {});
+      await sql`
+        UPDATE ai_agent_conversations
+        SET last_bot_msg_at = NOW(), updated_at = NOW()
+        WHERE id = ${conversationId}
+      `.catch(() => {});
+      modelUsed = fastModel;
+      const latencyMs = await saveRunAndTrace('ok', replies);
+      return {
+        status: 'ok',
+        runId,
+        langsmithTraceUrl: tracer.traceUrl,
+        modelUsed: fastModel,
+        replies,
+        stage: existingConv?.stage || 'new',
+        intent: fastIntent,
+        sentiment: 'positive',
+        toolsCalled,
+        guardrailFlags,
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        estimatedCostUsd: 0,
+        latencyMs,
+      };
+    }
+  }
+
   // Fetch recent conversation history (excluding current batch)
   const batchIds = new Set(batchMessages.map(m => m.id));
   const histRows = await sql`
@@ -667,10 +750,10 @@ export async function runAgentBatch(params: {
 
   const jsonOutputContract = `
 صيغة الرد الإلزامية في رسالتك النهائية فقط (بعد ما تخلص استدعاء الأدوات):
-أرجع JSON صالح فقط بدون أي markdown خارجي:
+مهم جداً: لا تستدعِ أي أداة باسم "json" — اكتب كائن JSON كنص عادي داخل content فقط بدون markdown خارجي:
 {
   "replies": [
-    { "text": "نص الرسالة للعميل بالعامية المصرية الودودة", "replyToMessageId": "اختياري: حط MSG_ID لو العميل باعت . أو كذا سؤال منفصلين" }
+    { "text": "نص الرسالة للعميل بالعامية المصرية الودودة", "replyToMessageId": "اختياري: حط MSG_ID فقط لو العميل باعت . أو كذا سؤال منفصلين — في غير كده حطه null" }
   ],
   "stage": "discovering | quoting | negotiating | cart_sent | handoff",
   "detectedGovernorate": "اسم المحافظة لو ظهرت أو null",

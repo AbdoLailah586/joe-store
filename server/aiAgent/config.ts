@@ -163,7 +163,7 @@ export const DEFAULT_AI_AGENT_CONFIG: AiAgentConfig = {
 
   webhook_secret: '',
 
-  debounce_seconds: 5,
+  debounce_seconds: 2,
   human_pause_minutes: 30,
   typing_enabled: true,
   mark_read_enabled: true,
@@ -397,7 +397,7 @@ export function resolveAiAgentConfig(settings?: any): AiAgentConfig {
 
     webhook_secret: String(saved.webhook_secret || process.env.WHATSAPP_AI_WEBHOOK_SECRET || '').trim(),
 
-    debounce_seconds: Math.min(20, Math.max(0, Number.isFinite(Number(saved.debounce_seconds)) ? Number(saved.debounce_seconds) : 5)),
+    debounce_seconds: Math.min(20, Math.max(0, Number.isFinite(Number(saved.debounce_seconds)) ? Number(saved.debounce_seconds) : 2)),
     human_pause_minutes: Math.min(1440, Math.max(5, Math.round(Number(saved.human_pause_minutes) || 30))),
     typing_enabled: typeof saved.typing_enabled === 'boolean' ? saved.typing_enabled : true,
     mark_read_enabled: typeof saved.mark_read_enabled === 'boolean' ? saved.mark_read_enabled : true,
