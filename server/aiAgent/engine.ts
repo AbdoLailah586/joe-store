@@ -774,10 +774,15 @@ export async function runAgentBatch(params: {
   try {
     // Tool-calling agent loop (max 5 rounds)
     for (let round = 0; round < 5; round++) {
+      const roundMessagesSnapshot = messages.map(m => ({ ...m }));
       const llmRunId = tracer.startChild({
         name: `llm-round-${round + 1}`,
         runType: 'llm',
-        inputs: { messagesCount: messages.length, withTools: round < 4 },
+        inputs: {
+          messages: roundMessagesSnapshot,
+          messagesCount: roundMessagesSnapshot.length,
+          withTools: round < 4,
+        },
       });
       const llmRes = await callLlmWithFailover({
         cfg,
@@ -795,8 +800,10 @@ export async function runAgentBatch(params: {
       tracer.endChild(llmRunId, {
         outputs: {
           model: llmRes.modelUsed,
+          content: String(llmRes.message?.content || ''),
+          tool_calls: Array.isArray(llmRes.message?.tool_calls) ? llmRes.message.tool_calls : [],
+          ...(llmRes.message?.reasoning_content ? { reasoning_content: String(llmRes.message.reasoning_content) } : {}),
           hasToolCalls: Boolean(llmRes.message?.tool_calls?.length),
-          contentPreview: String(llmRes.message?.content || '').slice(0, 300),
         },
         extra: {
           usage: llmRes.usage,
@@ -874,16 +881,22 @@ export async function runAgentBatch(params: {
           ? 'ممنوع تماماً تحديد أي موعد لتوفر المنتج الناقص (لا بكرة ولا خلال يومين ولا الأسبوع الجاي) لأننا لا نعرف موعد التوفر — قل فقط إنك أبلغت صاحب المحل/الإدارة وإننا سنتواصل فور توفره.'
           : '',
       ].filter(Boolean).join(' ');
+      const fixMessages = [
+        ...messages.map(m => ({ ...m })),
+        { role: 'assistant', content: finalRaw },
+        {
+          role: 'user',
+          content: `تحذير تدقيق: ${fixInstructions} أعد صياغة الرد بنفس صيغة JSON الإلزامية.`,
+        },
+      ];
+      const fixRunId = tracer.startChild({
+        name: 'llm-guardrail-fix',
+        runType: 'llm',
+        inputs: { messages: fixMessages, reason: fixInstructions },
+      });
       const fixRes = await callLlmWithFailover({
         cfg,
-        messages: [
-          ...messages,
-          { role: 'assistant', content: finalRaw },
-          {
-            role: 'user',
-            content: `تحذير تدقيق: ${fixInstructions} أعد صياغة الرد بنفس صيغة JSON الإلزامية.`,
-          },
-        ],
+        messages: fixMessages,
         withTools: false,
         fallbackAttempts,
       }).catch(() => null);
@@ -893,8 +906,27 @@ export async function runAgentBatch(params: {
         completionTokens += Number(fixRes.usage?.completion_tokens || 0);
         totalTokens += Number(fixRes.usage?.total_tokens || 0);
         estimatedCostUsd += Number(fixRes.usage?.cost || 0);
+        const [fixProv, ...fixModelParts] = String(fixRes.modelUsed || '').split(':');
+        tracer.endChild(fixRunId, {
+          outputs: {
+            model: fixRes.modelUsed,
+            content: String(fixRes.message.content),
+            ...(fixRes.message?.reasoning_content ? { reasoning_content: String(fixRes.message.reasoning_content) } : {}),
+          },
+          extra: {
+            usage: fixRes.usage,
+            metadata: {
+              ls_provider: fixProv || 'openai',
+              ls_model_name: fixModelParts.join(':') || fixRes.modelUsed,
+              provider_label: fixRes.providerLabel,
+            },
+            latencyMs: fixRes.latencyMs,
+          },
+        });
         const reparsed = parseStructuredReplies(String(fixRes.message.content), nudgedQuoted?.id || null);
         if (reparsed.replies.length > 0) parsed = reparsed;
+      } else {
+        tracer.endChild(fixRunId, { error: 'guardrail_fix_failed_or_empty' });
       }
     }
 
