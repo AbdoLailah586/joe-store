@@ -5,6 +5,7 @@ import ts from 'typescript';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { unzipSync, strFromU8 } from 'fflate';
+import readXlsxFile, { readSheet } from 'read-excel-file/node';
 import * as access from '../lib/access.js';
 import * as totp from '../lib/totp.js';
 import * as mediaStorage from '../lib/mediaStorage.js';
@@ -149,7 +150,7 @@ test('formatProductDetailsTxt includes all bilingual fields, Amazon warnings, sp
   assert.doesNotMatch(txt, /__catalog_import/);
 });
 
-test('buildProductZipArchive creates a valid unpackable ZIP with images, banners, and product-details.txt', async () => {
+test('buildProductZipArchive creates a valid unpackable ZIP with images, banners, and product-details.xlsx by default', async () => {
   const fetchImpl = async (url) => {
     if (url === '/product-images/anker-737-main.jpg') {
       return new Response(TINY_JPEG_BYTES, { status: 200, headers: { 'content-type': 'image/jpeg' } });
@@ -175,6 +176,7 @@ test('buildProductZipArchive creates a valid unpackable ZIP with images, banners
     convertWebpToJpeg: false
   });
 
+  assert.equal(archive.detailsFileName, 'product-details.xlsx');
   assert.equal(archive.imageCount, 3);
   assert.equal(archive.bannerCount, 1);
   assert.equal(archive.failedImages.length, 1);
@@ -187,13 +189,97 @@ test('buildProductZipArchive creates a valid unpackable ZIP with images, banners
     '02.png',
     '03.jpg',
     'banners/banner-01.png',
-    'product-details.txt'
+    'product-details.xlsx'
   ]);
   assert.deepEqual(Array.from(unpacked['01-main.jpg']), Array.from(TINY_JPEG_BYTES));
   assert.deepEqual(Array.from(unpacked['02.png']), Array.from(TINY_PNG_BYTES));
-  const txt = strFromU8(unpacked['product-details.txt']);
-  assert.match(txt, /Anker 737 Power Bank 24000mAh 140W/);
-  assert.match(txt, /03\.jpg/);
+
+  const xlsxBuf = Buffer.from(unpacked['product-details.xlsx']);
+  assert.equal(xlsxBuf[0], 0x50, 'XLSX starts with PK zip signature');
+  assert.equal(xlsxBuf[1], 0x4b, 'XLSX starts with PK zip signature');
+
+  const sheets = await readXlsxFile(xlsxBuf);
+  assert.deepEqual(sheets.map(s => s.sheet), ['تفاصيل المنتج', 'المواصفات الفنية', 'الصور والبانرات']);
+
+  const detailsRows = await readSheet(xlsxBuf, 'تفاصيل المنتج');
+  const flatDetails = detailsRows.flat().map(v => (v == null ? '' : String(v))).join('\n');
+  assert.match(flatDetails, /Anker 737 Power Bank 24000mAh 140W/);
+  assert.match(flatDetails, /باور بانك فائق السرعة/);
+  assert.match(flatDetails, /قدرة شحن ثنائية الاتجاه/);
+  assert.match(flatDetails, /4950/);
+  assert.doesNotMatch(flatDetails, /internal_blob/);
+
+  const specRows = await readSheet(xlsxBuf, 'المواصفات الفنية');
+  const flatSpecs = specRows.flat().map(v => (v == null ? '' : String(v))).join('\n');
+  assert.match(flatSpecs, /140W PD 3\.1/);
+  assert.match(flatSpecs, /2x USB-C \+ 1x USB-A/);
+  assert.doesNotMatch(flatSpecs, /__catalog_import/);
+
+  const mediaRows = await readSheet(xlsxBuf, 'الصور والبانرات');
+  const flatMedia = mediaRows.flat().map(v => (v == null ? '' : String(v))).join('\n');
+  assert.match(flatMedia, /03\.jpg/);
+  assert.match(flatMedia, /banners\/banner-01\.png/);
+  assert.match(flatMedia, /https:\/\/blocked\.example\.net\/unreachable\.jpg/);
+});
+
+test('buildProductZipArchive honors selection flags and supports detailsFormat txt backwards compatibility', async () => {
+  const fetchImpl = async (url) => {
+    if (url === '/product-images/anker-737-main.jpg') {
+      return new Response(TINY_JPEG_BYTES, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    }
+    return new Response(null, { status: 404 });
+  };
+
+  const singleImgProduct = {
+    ...richProduct,
+    images: ['/product-images/anker-737-main.jpg'],
+    recorded_images: []
+  };
+
+  const filteredArchive = await exportZip.buildProductZipArchive(singleImgProduct, {
+    storeOrigin: 'https://www.joestore-eg.com',
+    fetchImpl,
+    convertWebpToJpeg: false,
+    selection: {
+      includeDescriptionAr: false,
+      includeDescriptionEn: false,
+      includeFeatures: false,
+      includeSpecs: false,
+      includeVariants: false,
+      includeBanners: false,
+      includePricingAndStock: false,
+      includeWarningsAndSource: false
+    }
+  });
+
+  assert.equal(filteredArchive.imageCount, 1);
+  assert.equal(filteredArchive.bannerCount, 0);
+  const filteredEntries = unzipSync(filteredArchive.zipBytes);
+  assert.deepEqual(Object.keys(filteredEntries).sort(), ['01-main.jpg', 'product-details.xlsx']);
+
+  const filteredXlsx = Buffer.from(filteredEntries['product-details.xlsx']);
+  const filteredSheets = await readXlsxFile(filteredXlsx);
+  assert.deepEqual(filteredSheets.map(s => s.sheet), ['تفاصيل المنتج', 'الصور والبانرات']);
+  const filteredText = (await readSheet(filteredXlsx, 'تفاصيل المنتج'))
+    .flat()
+    .map(v => (v == null ? '' : String(v)))
+    .join('\n');
+  assert.match(filteredText, /ANK-737-EG/);
+  assert.doesNotMatch(filteredText, /باور بانك فائق السرعة/);
+  assert.doesNotMatch(filteredText, /Ultra-fast 140W/);
+  assert.doesNotMatch(filteredText, /قدرة شحن ثنائية الاتجاه/);
+  assert.doesNotMatch(filteredText, /4950/);
+
+  const txtArchive = await exportZip.buildProductZipArchive(singleImgProduct, {
+    storeOrigin: 'https://www.joestore-eg.com',
+    fetchImpl,
+    convertWebpToJpeg: false,
+    detailsFormat: 'txt'
+  });
+  assert.equal(txtArchive.detailsFileName, 'product-details.txt');
+  const txtUnpacked = unzipSync(txtArchive.zipBytes);
+  assert.ok(txtUnpacked['product-details.txt']);
+  assert.match(strFromU8(txtUnpacked['product-details.txt']), /Anker 737 Power Bank 24000mAh 140W/);
 });
 
 test('api/store fetchProductImageForExport enforces auth, product-URL binding, SSRF IP blocks, and image MIME checks', async () => {

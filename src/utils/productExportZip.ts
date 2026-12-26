@@ -22,16 +22,30 @@ export interface FailedExportImage {
   reason: string;
 }
 
+export interface ProductExportSelection {
+  includeDescriptionAr?: boolean;
+  includeDescriptionEn?: boolean;
+  includeFeatures?: boolean;
+  includeSpecs?: boolean;
+  includeVariants?: boolean;
+  includeBanners?: boolean;
+  includeWarningsAndSource?: boolean;
+  includePricingAndStock?: boolean;
+}
+
 export interface ProductZipBuildOptions {
   storeOrigin?: string;
   fetchImpl?: typeof fetch;
   fetchExternalImage?: (productId: string, imageUrl: string) => Promise<ExternalImagePayload | null>;
   convertWebpToJpeg?: boolean;
+  detailsFormat?: 'xlsx' | 'txt';
+  selection?: ProductExportSelection;
 }
 
 export interface ProductZipBuildResult {
   zipBytes: Uint8Array<ArrayBuffer>;
   zipFileName: string;
+  detailsFileName: string;
   detailsTxt: string;
   imageCount: number;
   bannerCount: number;
@@ -622,11 +636,262 @@ export function formatProductDetailsTxt(
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
 
+function safeExcelTextCell(val: unknown): { type: StringConstructor; value: string } {
+  const s = val == null ? '' : String(val);
+  return { type: String, value: s };
+}
+
+function safeExcelHeaderCell(val: string) {
+  return {
+    type: String,
+    value: val,
+    fontWeight: 'bold' as const,
+    backgroundColor: '#FEF3C7',
+    color: '#0F172A'
+  };
+}
+
+function safeExcelSectionCell(val: string) {
+  return {
+    type: String,
+    value: val,
+    fontWeight: 'bold' as const,
+    backgroundColor: '#E2E8F0',
+    color: '#0F172A'
+  };
+}
+
+export async function buildProductDetailsXlsxBytes(
+  product: Product,
+  options?: {
+    storeOrigin?: string;
+    manifest?: ProductExportImageManifestItem[];
+    failedImages?: FailedExportImage[];
+    selection?: ProductExportSelection;
+  }
+): Promise<Uint8Array> {
+  const mod: any = await import('write-excel-file/browser');
+  const writeXlsxFile = mod.default || mod;
+
+  const sel: Required<ProductExportSelection> = {
+    includeDescriptionAr: options?.selection?.includeDescriptionAr !== false,
+    includeDescriptionEn: options?.selection?.includeDescriptionEn !== false,
+    includeFeatures: options?.selection?.includeFeatures !== false,
+    includeSpecs: options?.selection?.includeSpecs !== false,
+    includeVariants: options?.selection?.includeVariants !== false,
+    includeBanners: options?.selection?.includeBanners !== false,
+    includeWarningsAndSource: options?.selection?.includeWarningsAndSource !== false,
+    includePricingAndStock: options?.selection?.includePricingAndStock !== false
+  };
+
+  const origin = (options?.storeOrigin || 'https://www.joestore-eg.com').replace(/\/+$/, '');
+  const catAr = getCategoryLabel(product.category, true);
+  const catEn = getCategoryLabel(product.category, false);
+  const conditionInfo = CONDITION_LABELS[product.condition || 'unknown'] || CONDITION_LABELS.unknown;
+  const manifest = options?.manifest || [];
+  const failedImages = options?.failedImages || [];
+
+  const detailsRows: any[][] = [
+    [safeExcelHeaderCell('الحقل / Field'), safeExcelHeaderCell('القيمة / Value')],
+    [safeExcelSectionCell('المعرفات والاسم / Identifiers & Title'), safeExcelSectionCell('')],
+    [safeExcelTextCell('تاريخ التصدير (Exported At)'), safeExcelTextCell(new Date().toISOString())],
+    [safeExcelTextCell('معرّف المنتج (Product ID)'), safeExcelTextCell(product.id)],
+    [safeExcelTextCell('SKU / الكود'), safeExcelTextCell(product.sku || product.id.toUpperCase())],
+  ];
+  if (product.asin) detailsRows.push([safeExcelTextCell('ASIN'), safeExcelTextCell(product.asin)]);
+  if (product.model_name) detailsRows.push([safeExcelTextCell('الموديل (Model Name)'), safeExcelTextCell(product.model_name)]);
+  detailsRows.push(
+    [safeExcelTextCell('الماركة (Brand)'), safeExcelTextCell(product.brand || 'غير محدد')],
+    [safeExcelTextCell('القسم بالعربي (Category AR)'), safeExcelTextCell(catAr)],
+    [safeExcelTextCell('القسم بالإنجليزي (Category EN)'), safeExcelTextCell(catEn)],
+    [safeExcelTextCell('مفتاح القسم (Category Key)'), safeExcelTextCell(product.category)],
+    [safeExcelTextCell('اسم المنتج بالعربي (Arabic Title)'), safeExcelTextCell(product.name_ar || '')],
+    [safeExcelTextCell('اسم المنتج بالإنجليزي (English Title)'), safeExcelTextCell(product.name_en || '')]
+  );
+
+  if (sel.includePricingAndStock) {
+    detailsRows.push(
+      [safeExcelSectionCell('السعر والمخزون والضمان / Pricing & Stock'), safeExcelSectionCell('')],
+      [safeExcelTextCell('سعر البيع (EGP)'), { type: Number, value: Number(product.price || 0), format: '#,##0.00' }]
+    );
+    if (product.original_price != null && Number(product.original_price) > 0) {
+      detailsRows.push([safeExcelTextCell('السعر قبل الخصم (EGP)'), { type: Number, value: Number(product.original_price), format: '#,##0.00' }]);
+    }
+    if (product.discount_percentage != null && Number(product.discount_percentage) > 0) {
+      detailsRows.push([safeExcelTextCell('نسبة الخصم (%)'), { type: Number, value: Number(product.discount_percentage) }]);
+    }
+    if (product.cost_price != null && Number.isFinite(Number(product.cost_price))) {
+      detailsRows.push([safeExcelTextCell('سعر التكلفة الداخلي (EGP)'), { type: Number, value: Number(product.cost_price), format: '#,##0.00' }]);
+    }
+    detailsRows.push(
+      [safeExcelTextCell('الكمية بالمخزن (Stock)'), { type: Number, value: Number(product.stock ?? 0) }],
+      [safeExcelTextCell('متوفر (In Stock)'), safeExcelTextCell(product.in_stock !== false && Number(product.stock ?? 0) > 0 ? 'نعم (Yes)' : 'لا (No)')],
+      [safeExcelTextCell('الحالة (AR / EN)'), safeExcelTextCell(`${conditionInfo.ar} — ${conditionInfo.amazonHint}`)],
+      [safeExcelTextCell('الضمان (شهور)'), { type: Number, value: Number(product.warranty_months || 0) }]
+    );
+    if (product.battery_health != null && Number(product.battery_health) > 0) {
+      detailsRows.push([safeExcelTextCell('نسبة البطارية (%)'), { type: Number, value: Number(product.battery_health) }]);
+    }
+  }
+
+  if (sel.includeVariants) {
+    const hasVariants =
+      product.storage ||
+      product.available_storages?.length ||
+      product.color_ar ||
+      product.color_en ||
+      product.available_colors?.length ||
+      product.model_variants?.length;
+    if (hasVariants) {
+      detailsRows.push([safeExcelSectionCell('الألوان والمتغيرات / Variants'), safeExcelSectionCell('')]);
+      if (product.storage) detailsRows.push([safeExcelTextCell('المساحة (Storage)'), safeExcelTextCell(product.storage)]);
+      if (product.available_storages?.length) detailsRows.push([safeExcelTextCell('السعات المتاحة'), safeExcelTextCell(product.available_storages.join(', '))]);
+      if (product.color_ar || product.color_en) {
+        detailsRows.push([safeExcelTextCell('اللون الرئيسي'), safeExcelTextCell([product.color_ar, product.color_en, product.color_hex].filter(Boolean).join(' | '))]);
+      }
+      if (product.available_colors?.length) {
+        detailsRows.push([
+          safeExcelTextCell('الألوان المتاحة'),
+          safeExcelTextCell(product.available_colors.map(c => `${c.name_ar} (${c.name_en || c.name_ar}) [${c.hex}]`).join(' | '))
+        ]);
+      }
+      if (product.model_variants?.length) {
+        detailsRows.push([
+          safeExcelTextCell('الإصدارات / الموديلات'),
+          safeExcelTextCell(product.model_variants.map(v => [v.name, v.price != null ? `${v.price} EGP` : '', v.id ? `ID: ${v.id}` : ''].filter(Boolean).join(' — ')).join('\n'))
+        ]);
+      }
+    }
+  }
+
+  if (sel.includeFeatures) {
+    const bullets = Array.isArray(product.about_item)
+      ? product.about_item.map(b => String(b || '').trim()).filter(Boolean)
+      : [];
+    detailsRows.push([safeExcelSectionCell('المميزات ونقاط البيع / Key Features'), safeExcelSectionCell('')]);
+    if (bullets.length > 0) {
+      bullets.forEach((b, idx) => detailsRows.push([safeExcelTextCell(`ميزة ${idx + 1}`), safeExcelTextCell(b)]));
+    } else {
+      detailsRows.push([safeExcelTextCell('المميزات'), safeExcelTextCell('لا توجد مميزات مسجلة.')]);
+    }
+  }
+
+  if (sel.includeDescriptionAr || sel.includeDescriptionEn) {
+    detailsRows.push([safeExcelSectionCell('الوصف / Descriptions'), safeExcelSectionCell('')]);
+    if (sel.includeDescriptionAr) {
+      detailsRows.push([safeExcelTextCell('الوصف بالعربي (Arabic Description)'), safeExcelTextCell((product.description_ar || '').trim() || 'لا يوجد وصف عربي مسجل.')]);
+    }
+    if (sel.includeDescriptionEn) {
+      detailsRows.push([safeExcelTextCell('الوصف بالإنجليزي (English Description)'), safeExcelTextCell((product.description_en || '').trim() || 'No English description recorded.')]);
+    }
+  }
+
+  if (sel.includeWarningsAndSource) {
+    detailsRows.push(
+      [safeExcelSectionCell('المصادر وتنبيهات أمازون / Sources & Checks'), safeExcelSectionCell('')],
+      [safeExcelTextCell('رابط المنتج بالمتجر'), safeExcelTextCell(`${origin}/product/${encodeURIComponent(product.id)}`)]
+    );
+    const warnings = buildAmazonReadinessWarnings(
+      product,
+      manifest.filter(m => !m.filename.startsWith('banners/')).length,
+      failedImages.length
+    );
+    detailsRows.push([
+      safeExcelTextCell('تنبيهات أمازون'),
+      safeExcelTextCell(warnings.length > 0 ? warnings.join('\n') : '✓ البيانات الأساسية مكتملة — راجع سياسات أمازون والباركود قبل النشر.')
+    ]);
+    if (Array.isArray(product.data_sources) && product.data_sources.length > 0) {
+      product.data_sources.forEach((src, idx) => {
+        detailsRows.push([safeExcelTextCell(`مصدر ${idx + 1}`), safeExcelTextCell([src.title, src.url].filter(Boolean).join(': '))]);
+      });
+    }
+    if (product.social_links?.facebook) detailsRows.push([safeExcelTextCell('Facebook'), safeExcelTextCell(product.social_links.facebook)]);
+    if (product.social_links?.instagram) detailsRows.push([safeExcelTextCell('Instagram'), safeExcelTextCell(product.social_links.instagram)]);
+    if (product.social_links?.tiktok) detailsRows.push([safeExcelTextCell('TikTok'), safeExcelTextCell(product.social_links.tiktok)]);
+  }
+
+  const sheets: any[] = [
+    {
+      sheet: 'تفاصيل المنتج',
+      rightToLeft: true,
+      stickyRowsCount: 1,
+      columns: [{ width: 34 }, { width: 85 }],
+      data: detailsRows
+    }
+  ];
+
+  if (sel.includeSpecs) {
+    const mergedSpecs: Record<string, string> = {};
+    for (const [k, v] of Object.entries(publicSpecs(product.specs))) {
+      if (!k.startsWith('description_') && v.trim()) mergedSpecs[k] = v.trim();
+    }
+    for (const [k, v] of Object.entries(publicSpecs(product.quick_specs))) {
+      if (!k.startsWith('description_') && v.trim() && !mergedSpecs[k]) mergedSpecs[k] = v.trim();
+    }
+    const specEntries = Object.entries(mergedSpecs);
+    const specRows: any[][] = [
+      [safeExcelHeaderCell('المواصفة / Attribute'), safeExcelHeaderCell('القيمة / Value')],
+      ...(specEntries.length > 0
+        ? specEntries.map(([k, v]) => [safeExcelTextCell(k), safeExcelTextCell(v)])
+        : [[safeExcelTextCell('—'), safeExcelTextCell('لا توجد مواصفات تقنية مسجلة.')]])
+    ];
+    sheets.push({
+      sheet: 'المواصفات الفنية',
+      rightToLeft: true,
+      stickyRowsCount: 1,
+      columns: [{ width: 36 }, { width: 68 }],
+      data: specRows
+    });
+  }
+
+  const mediaRows: any[][] = [
+    [safeExcelHeaderCell('اسم الملف داخل ZIP'), safeExcelHeaderCell('النوع'), safeExcelHeaderCell('الحجم (KB)'), safeExcelHeaderCell('رابط المصدر'), safeExcelHeaderCell('ملاحظة')],
+    ...manifest.map(item => [
+      safeExcelTextCell(item.filename),
+      safeExcelTextCell(item.mimeType),
+      { type: Number, value: Number((item.bytes / 1024).toFixed(1)) },
+      safeExcelTextCell(item.source),
+      safeExcelTextCell(item.convertedFrom ? `تم التحويل من ${item.convertedFrom.toUpperCase()} إلى JPEG` : 'مدمج بنجاح')
+    ]),
+    ...failedImages.map(item => [
+      safeExcelTextCell('— لم تُحمّل —'),
+      safeExcelTextCell('—'),
+      { type: Number, value: 0 },
+      safeExcelTextCell(item.url),
+      safeExcelTextCell(item.reason)
+    ])
+  ];
+  if (sel.includeBanners && Array.isArray(product.feature_banners) && product.feature_banners.length > 0) {
+    mediaRows.push([safeExcelSectionCell('بانرات A+ المرفقة / Feature Banners'), safeExcelSectionCell(''), safeExcelSectionCell(''), safeExcelSectionCell(''), safeExcelSectionCell('')]);
+    product.feature_banners.forEach((b, idx) => {
+      mediaRows.push([
+        safeExcelTextCell(`Banner ${idx + 1}`),
+        safeExcelTextCell(b.tag || ''),
+        safeExcelTextCell(b.title || ''),
+        safeExcelTextCell(b.image_url || ''),
+        safeExcelTextCell(b.description || '')
+      ]);
+    });
+  }
+  sheets.push({
+    sheet: 'الصور والبانرات',
+    rightToLeft: true,
+    stickyRowsCount: 1,
+    columns: [{ width: 24 }, { width: 16 }, { width: 14 }, { width: 65 }, { width: 32 }],
+    data: mediaRows
+  });
+
+  const handle = writeXlsxFile(sheets);
+  const blob: Blob = await handle.toBlob();
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 export async function buildProductZipArchive(
   product: Product,
   options: ProductZipBuildOptions = {}
 ): Promise<ProductZipBuildResult> {
   const { galleryUrls, bannerUrls } = collectProductExportImageUrls(product);
+  const effectiveBanners = options.selection?.includeBanners === false ? [] : bannerUrls;
   const manifest: ProductExportImageManifestItem[] = [];
   const failedImages: FailedExportImage[] = [];
   const zipEntries: Zippable = {};
@@ -678,15 +943,28 @@ export async function buildProductZipArchive(
   };
 
   await processList(galleryUrls, '', 0);
-  await processList(bannerUrls, 'banners', 0);
+  await processList(effectiveBanners, 'banners', 0);
 
-  const detailsTxt = formatProductDetailsTxt(product, {
-    storeOrigin: options.storeOrigin,
-    manifest,
-    failedImages
-  });
-
-  zipEntries['product-details.txt'] = [strToU8(detailsTxt), { level: 6 }];
+  const useTxt = options.detailsFormat === 'txt';
+  let detailsTxt = '';
+  let detailsFileName = 'product-details.xlsx';
+  if (useTxt) {
+    detailsTxt = formatProductDetailsTxt(product, {
+      storeOrigin: options.storeOrigin,
+      manifest,
+      failedImages
+    });
+    detailsFileName = 'product-details.txt';
+    zipEntries[detailsFileName] = [strToU8(detailsTxt), { level: 6 }];
+  } else {
+    const xlsxBytes = await buildProductDetailsXlsxBytes(product, {
+      storeOrigin: options.storeOrigin,
+      manifest,
+      failedImages,
+      selection: options.selection
+    });
+    zipEntries[detailsFileName] = [xlsxBytes, { level: 6 }];
+  }
 
   const zipBytes = zipSync(zipEntries);
   const zipFileName = buildProductZipFileName(product);
@@ -694,6 +972,7 @@ export async function buildProductZipArchive(
   return {
     zipBytes,
     zipFileName,
+    detailsFileName,
     detailsTxt,
     imageCount: manifest.filter(m => !m.filename.startsWith('banners/')).length,
     bannerCount: manifest.filter(m => m.filename.startsWith('banners/')).length,

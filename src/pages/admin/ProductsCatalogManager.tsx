@@ -487,7 +487,7 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
       if (result && Array.isArray(result.failedImages) && result.failedImages.length > 0) {
         setZipWarnings(prev => ({
           ...prev,
-          [p.id]: `تم تنزيل الأرشيف، لكن تعذر تحميل ${result.failedImages!.length} صورة خارجية (الرابط محفوظ داخل الملف النصي).`
+          [p.id]: `تم تنزيل الأرشيف، لكن تعذر تحميل ${result.failedImages!.length} صورة خارجية (الرابط محفوظ داخل ملف الإكسيل product-details.xlsx).`
         }));
       }
     } catch (err: any) {
@@ -907,7 +907,7 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
                                   ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                                   : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
                               }`}
-                              title="تنزيل ملف مضغوط (ZIP) بكل الصور + ملف نصي بكل تفاصيل المنتج"
+                              title="تنزيل ملف مضغوط (ZIP) بكل الصور + ملف إكسيل (Excel .xlsx) بكل تفاصيل المنتج"
                             >
                               {downloadingZipId === p.id ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1242,7 +1242,7 @@ export const ProductsCatalogManager: React.FC<ProductsCatalogManagerProps> = ({
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                             : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
                         }`}
-                        title="تنزيل ملف مضغوط (ZIP) بكل الصور + ملف نصي بكل تفاصيل المنتج"
+                        title="تنزيل ملف مضغوط (ZIP) بكل الصور + ملف إكسيل (Excel .xlsx) بكل تفاصيل المنتج"
                       >
                         {downloadingZipId === p.id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
