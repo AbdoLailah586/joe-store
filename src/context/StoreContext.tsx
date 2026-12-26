@@ -693,6 +693,35 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedProductId, setSelectedProductId] = useState<string | null>(initialRoute.productId || null);
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(initialRoute.tab === 'cart');
+  const loadedCartTokenRef = useRef<string>('');
+  useEffect(() => {
+    if (typeof window === 'undefined' || !deviceIsOnline()) return;
+    const params = new URLSearchParams(window.location.search);
+    const token = (params.get('c') || '').trim();
+    if (!token || !/^[A-Za-z0-9_-]{8,64}$/.test(token) || loadedCartTokenRef.current === token) return;
+    loadedCartTokenRef.current = token;
+    fetch(`/api/whatsapp-ai?action=resolve-cart&token=${encodeURIComponent(token)}`)
+      .then(r => r.json().then(d => ({ ok: r.ok, d })))
+      .then(({ ok, d }) => {
+        if (!ok || !d?.ok || !Array.isArray(d.items) || !d.items.length) return;
+        setCart(
+          d.items.map((item: any) => ({
+            product: item.product,
+            quantity: Number(item.quantity) || 1,
+            selected_color: item.selected_color || undefined,
+            selected_storage: item.selected_storage || undefined,
+          }))
+        );
+        setIsCartOpen(true);
+        try {
+          if (d.coupon_code) writeStorage('joe_ai_cart_coupon', String(d.coupon_code));
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete('c');
+          window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+        } catch {}
+      })
+      .catch(() => {});
+  }, []);
   const [searchQuery, setSearchQuery] = useState(initialRoute.search || '');
   const [selectedCategory, setSelectedCategory] = useState<CategoryKey>(initialRoute.category || 'all');
   const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
@@ -701,6 +730,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
   const lastPixelRouteRef = useRef<string>('');
   const lastVisitTrackedRef = useRef<string>('');
+
+  // Schedule a single browser reminder ONLY for anonymous visitors whose phone we do NOT have
+  useEffect(() => {
+    const hasPhone = Boolean(account?.phone && account.phone.replace(/\D/g, '').length >= 10);
+    if (hasPhone || !cart.length || typeof window === 'undefined' || !('Notification' in window)) return;
+    let cancelled = false;
+    let cleanup = () => {};
+    void import('../utils/abandonedCartNotifier')
+      .then(({ scheduleAnonymousCartBrowserReminder }) => {
+        if (cancelled) return;
+        cleanup = scheduleAnonymousCartBrowserReminder({
+          items: cart,
+          hasCustomerPhone: hasPhone,
+          language: seoLang,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      cleanup();
+    };
+  }, [cart, account?.phone, seoLang]);
 
   const [consentVersion, setConsentVersion] = useState(0);
 

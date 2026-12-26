@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { X, Trash2, ShoppingBag, Plus, Minus, Truck, CheckCircle2 } from 'lucide-react';
+import { X, Trash2, ShoppingBag, Plus, Minus, Truck, CheckCircle2, Bell } from 'lucide-react';
+import {
+  getBrowserNotificationPermission,
+  requestCartBrowserNotificationPermission,
+} from '../utils/abandonedCartNotifier';
+import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { InfoButton } from './DetailsDialog';
@@ -22,7 +27,10 @@ export const CartDrawer: React.FC = () => {
   } = useStore();
 
   const { t, language, formatPrice, isRTL } = useLanguage();
+  const { user: authUser } = useAuth();
   const [showSummary, setShowSummary] = useState(false);
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | 'unsupported'>(() => getBrowserNotificationPermission());
+  const hasCustomerPhone = Boolean(authUser?.phone && authUser.phone.replace(/\D/g, '').length >= 10);
 
   const totalCount = cart.reduce((s, i) => s + i.quantity, 0);
   const freeShippingThreshold = settings.free_shipping_threshold ?? 2500;
@@ -287,6 +295,25 @@ export const CartDrawer: React.FC = () => {
                     {language === 'ar' ? 'إفراغ السلة' : 'Clear cart'}
                   </button>
                 </div>
+              </div>
+            )}
+
+            {/* Opt-in Browser Notification for anonymous shoppers without a phone number */}
+            {!hasCustomerPhone && notifPerm === 'default' && (
+              <div className="px-3.5 py-2 bg-amber-50/80 dark:bg-amber-950/30 border-t border-amber-200/70 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-amber-900 dark:text-amber-200 font-semibold flex items-center gap-1.5">
+                  <Bell className="w-3.5 h-3.5 shrink-0" />
+                  {language === 'ar' ? 'نذكّرك بسلتك بإشعار متصفح؟' : 'Remind you via browser notification?'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void requestCartBrowserNotificationPermission().then(p => setNotifPerm(p));
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-bold shrink-0"
+                >
+                  {language === 'ar' ? 'تفعيل' : 'Enable'}
+                </button>
               </div>
             )}
 

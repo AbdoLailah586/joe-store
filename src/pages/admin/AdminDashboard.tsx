@@ -158,6 +158,7 @@ import { EmailTemplatesTab } from './EmailTemplatesTab';
 import { UsersTab } from './UsersTab';
 import { GuestVisitorsTab } from './GuestVisitorsTab';
 import { WhatsAppCrmAdminSection } from './WhatsAppCrmAdminSection';
+const AiSalesAgentAdminSection = lazy(() => import('./AiSalesAgentAdminSection').then(m => ({ default: m.AiSalesAgentAdminSection })));
 import { PaymentGatewaySettingsCard } from './PaymentGatewaySettingsCard';
 import { DepositSettingsCard } from './DepositSettingsCard';
 import { MarketingAdToolsCard } from './MarketingAdToolsCard';
@@ -1598,6 +1599,13 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB 7: WHATSAPP AUTOMATION HUB */}
       {activeTab === 'whatsapp' && (
         <WhatsAppCrmAdminSection />
+      )}
+
+      {/* TAB: AI SALES AGENT (WHATSAPP) */}
+      {activeTab === 'ai_agent' && (
+        <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">جاري تحميل مساعد المبيعات الذكي...</div>}>
+          <AiSalesAgentAdminSection />
+        </Suspense>
       )}
 
       {/* TAB: SAHL DESKTOP SYNC STUDIO (BIDIRECTIONAL RPA) */}

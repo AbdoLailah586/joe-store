@@ -3254,6 +3254,31 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         await desktopProductDeleteSync(sql, beforeDeleteProductRow, sahlCfg).catch(() => {});
       } catch {}
     }
+    if (
+      !deps &&
+      ['toggleProductVisibility', 'updateProduct', 'bulkUpdateProducts', 'bulkInsertProducts', 'deleteProduct'].includes(method) &&
+      result &&
+      result !== false &&
+      result.success !== false
+    ) {
+      try {
+        const ragIds: string[] =
+          method === 'bulkUpdateProducts' && Array.isArray(args[0])
+            ? args[0].map((x: any) => String(x)).filter(Boolean)
+            : method === 'bulkInsertProducts' && Array.isArray(args[0])
+              ? args[0].map((p: any) => String(p?.id || '')).filter(Boolean)
+              : typeof args[0] === 'string' && args[0]
+                ? [args[0]]
+                : [];
+        if (ragIds.length > 0) {
+          void import('../server/aiAgent/rag.js')
+            .then(({ syncSingleProductToRag }) =>
+              Promise.all(ragIds.slice(0, 25).map(pid => syncSingleProductToRag(sql, pid).catch(() => {})))
+            )
+            .catch(() => {});
+        }
+      } catch {}
+    }
     return result;
   }
   throw fail(400,'الإجراء غير مدعوم.');

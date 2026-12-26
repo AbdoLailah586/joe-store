@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes, Coins, Workflow, Globe } from 'lucide-react';
+import { LayoutDashboard, Package, Layers, ShoppingBag, Users, UserX, Mail, Settings, Smartphone, Calculator, ClipboardList, TrendingUp, Tags, ShieldCheck, Wrench, ArrowUpRight, MessageCircle, Truck, Headset, Lock, Moon, Sun, Boxes, Shapes, Coins, Workflow, Globe, Bot } from 'lucide-react';
 import { JoeStoreLogo } from '../../components/JoeStoreLogo';
 import { smartTextMatches } from '../../utils/nlpSearch';
 export const adminSections = [
@@ -10,7 +10,7 @@ export const adminSections = [
   ['orders', 'الطلبات والمبيعات', ShoppingBag, 'العملاء والتواصل'],
   ['fulfillment', 'التجهيز والشحن', Truck, 'العملاء والتواصل'], ['support', 'الدعم الفني', Headset, 'العملاء والتواصل'],
   ['crm', 'العملاء والسلات', Users, 'العملاء والتواصل'], ['guests', 'زوار بدون حساب', UserX, 'العملاء والتواصل'], ['users', 'المستخدمون والصلاحيات', ShieldCheck, 'العملاء والتواصل'],
-  ['emails', 'رسائل البريد', Mail, 'العملاء والتواصل'], ['whatsapp', 'إعدادات واتساب', MessageCircle, 'العملاء والتواصل'],
+  ['emails', 'رسائل البريد', Mail, 'العملاء والتواصل'], ['whatsapp', 'إعدادات واتساب', MessageCircle, 'العملاء والتواصل'], ['ai_agent', 'مساعد المبيعات الذكي', Bot, 'العملاء والتواصل'],
   ['screens', 'فاحص الاسكرينات', Smartphone, 'أدوات المحل'], ['covers', 'دليل الكفرات', Shapes, 'أدوات المحل'], ['pricing', 'حاسبة التسعير والربح', Calculator, 'أدوات المحل'],
   ['labels', 'بطاقات الأسعار والطباعة', Tags, 'أدوات المحل'], ['tools', 'مركز الأدوات', Wrench, 'أدوات المحل'],
   ['points', 'نظام النقاط والمكافآت', Coins, 'الإعدادات'], ['sahl', 'ربط سهل الحقيقي (RPA)', Workflow, 'الإعدادات'], ['security', 'الأمان وسجل المراجعة', Lock, 'الإعدادات'], ['settings', 'المظهر وإعدادات المتجر', Settings, 'الإعدادات'],
@@ -38,6 +38,7 @@ export const adminSectionsEn: Record<string, { title: string; group: string }> =
   users: { title: 'Users & Permissions', group: 'Customers & Comms' },
   emails: { title: 'Email Templates', group: 'Customers & Comms' },
   whatsapp: { title: 'WhatsApp Settings', group: 'Customers & Comms' },
+  ai_agent: { title: 'AI Sales Agent', group: 'Customers & Comms' },
   screens: { title: 'Screen Finder', group: 'Store Tools' },
   covers: { title: 'Cover Guide', group: 'Store Tools' },
   pricing: { title: 'Pricing Calculator', group: 'Store Tools' },
