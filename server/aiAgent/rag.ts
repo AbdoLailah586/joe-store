@@ -492,8 +492,21 @@ export async function retrieveRagContext(params: {
     return scored.filter((c: RagRetrievedChunk) => c.score > 0.05 || collection === 'sales_playbook').slice(0, limit);
   };
 
-  const isTinyChitChat = cleanQuery.length <= 36
-    && /^(?:السلام\s*عليكم|وعليكم|اهلا|أهلا|مرحبا|ازيك|صباح|مساء|الو|الوو|شكرا|شكراً|تمام|خلاص|حاضر|اوك|ok|hi|hello|thanks|thx|bye|\.+|؟+|\?+|\s)+$/i.test(cleanQuery);
+  const isTinyChitChat = (() => {
+    if (cleanQuery.length > 36) return false;
+    const chitChatWords = new Set([
+      'وعليكم', 'اهلا', 'أهلا', 'مرحبا', 'ازيك', 'صباح', 'مساء',
+      'الو', 'الوو', 'شكرا', 'شكراً', 'تمام', 'خلاص', 'حاضر', 'اوك',
+      'ok', 'hi', 'hello', 'thanks', 'thx', 'bye',
+    ]);
+    const normalized = cleanQuery
+      .toLowerCase()
+      .replace(/[.؟?\s]+/g, ' ')
+      .trim()
+      .replace(/السلام عليكم|السلامعليكم/g, 'وعليكم');
+    if (!normalized) return true;
+    return normalized.split(' ').every(tok => chitChatWords.has(tok));
+  })();
 
   const [playbooks, policies, productHits, custom] = await Promise.all([
     runCollectionSearch('sales_playbook', isTinyChitChat ? 1 : 2),

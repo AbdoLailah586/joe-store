@@ -217,7 +217,10 @@ export default async function handler(req: any, res: any) {
     if (action === 'followup-cron') {
       const cronSecret = String(process.env.CRON_SECRET || '').trim();
       const authHeader = String(req.headers?.authorization || '');
-      if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+      const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const a = Buffer.from(bearerToken);
+      const b = Buffer.from(cronSecret);
+      if (!cronSecret || a.length === 0 || a.length !== b.length || !timingSafeEqual(a, b)) {
         return res.status(401).json({ ok: false, error: 'Unauthorized cron call.' });
       }
       const settings = await loadStoreSettings(sql);
