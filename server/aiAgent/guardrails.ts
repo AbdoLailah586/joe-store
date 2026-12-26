@@ -186,3 +186,14 @@ export function isAutomatedSystemBroadcast(text: string): boolean {
   if (!sample) return false;
   return AUTOMATED_SYSTEM_BROADCAST_RE.test(sample);
 }
+
+/**
+ * Detects when an LLM mistakenly labels a `/product/...` page URL as a "cart link"
+ * instead of calling `create_cart_link` to generate a real `/cart?c=TOKEN` URL.
+ */
+export function hasFakeCartLinkLabel(replyText: string): boolean {
+  const txt = String(replyText || '');
+  if (!txt) return false;
+  if (/\/cart\?c=[A-Za-z0-9_-]{8,}/.test(txt)) return false;
+  return /(?:رابط|لينك)\s+السلة(?:\s+(?:المباشر|الجاهز|المحدث))?/.test(txt) && /\/product\//.test(txt);
+}

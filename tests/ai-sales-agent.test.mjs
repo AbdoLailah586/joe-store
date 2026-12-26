@@ -187,3 +187,18 @@ test('automated system/watchdog/order broadcasts never trigger human takeover au
   assert.equal(guardrails.isAutomatedSystemBroadcast('العفو يا فندم، هرد عليك بنفسي حالا'), false);
   assert.equal(guardrails.isAutomatedSystemBroadcast('تمام السعر 550 جنيه والتوصيل بكرة'), false);
 });
+
+test('cart link guardrail flags /product/ URLs mislabeled as cart links while allowing /cart?c=', () => {
+  assert.equal(
+    guardrails.hasFakeCartLinkLabel('ده رابط السلة المباشر: https://joestore-eg.com/product/prod-scr-mxf30smx-mbjo'),
+    true
+  );
+  assert.equal(
+    guardrails.hasFakeCartLinkLabel('ده رابط السلة الجاهز: https://joestore-eg.com/cart?c=VNQ4Ou4DTjXJ'),
+    false
+  );
+  assert.equal(
+    guardrails.hasFakeCartLinkLabel('تفضلي رابط المنتج: https://joestore-eg.com/product/prod-scr-mxf30smx-mbjo'),
+    false
+  );
+});

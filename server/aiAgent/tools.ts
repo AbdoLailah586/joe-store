@@ -264,8 +264,8 @@ async function fetchActiveCatalog(sql: any) {
 }
 
 const COMPLEMENT_MAP: Record<string, string[]> = {
-  headsets: ['cables', 'chargers', 'powerbanks', 'cases_protection'],
-  headphones: ['cables', 'chargers', 'adapters'],
+  headsets: ['cables', 'cases_protection', 'powerbanks'],
+  headphones: ['cables', 'adapters', 'cases_protection'],
   smartwatches: ['straps_bands', 'chargers', 'screen_protectors'],
   cases_protection: ['screen_protectors', 'chargers', 'cables', 'holders_stands'],
   chargers: ['cables', 'powerbanks', 'car_chargers'],

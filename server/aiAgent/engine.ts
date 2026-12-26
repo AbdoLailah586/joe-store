@@ -8,6 +8,7 @@ import {
   detectOtherCustomerOrderProbe,
   detectPromptInjection,
   extractNumbersFromTexts,
+  hasFakeCartLinkLabel,
   isAutomatedSystemBroadcast,
   isNudgeMessage,
   shouldAgentRespondByMode,
@@ -732,6 +733,17 @@ export async function runAgentBatch(params: {
     .reverse()
     .slice(-cfg.history_window);
 
+  // Also seed previously verified AI agent quoted prices so follow-up turns citing
+  // the same product price (e.g. "R60i NC بـ 1590 جنيه") do not trigger false-positive rewrite passes.
+  for (const h of history) {
+    if (h.direction === 'outbound' && h.sender_role === 'ai_agent' && h.text) {
+      const prevNums = extractNumbersFromTexts([String(h.text)]);
+      prevNums.forEach(n => {
+        if (n >= 10) groundedPrices.add(n);
+      });
+    }
+  }
+
   // Pull brief Cairo time + customer memory summary
   const cairoNow = new Date().toLocaleString('ar-EG', {
     timeZone: 'Africa/Cairo',
@@ -946,16 +958,20 @@ export async function runAgentBatch(params: {
       cfg.reply_with_quote_when_nudged ? (nudgedQuoted?.id || null) : null
     );
 
-    // Post-generation price hallucination verifier!
+    // Post-generation verifier: ungrounded prices, forbidden restock ETA, and fake /product/ cart links
     const allRepliesText = parsed.replies.map(r => r.text).join('\n');
     const priceCheck = verifyGroundedPrices(allRepliesText, groundedPrices, customerMentionedNumbers);
     const hasForbiddenEta = toolsCalled.some(t => t.name === 'record_stock_request') && containsForbiddenRestockEta(allRepliesText);
-    if ((!priceCheck.ok && priceCheck.ungroundedPrices.length > 0) || hasForbiddenEta) {
+    const hasFakeCartUrl = hasFakeCartLinkLabel(allRepliesText);
+    if ((!priceCheck.ok && priceCheck.ungroundedPrices.length > 0) || hasForbiddenEta || hasFakeCartUrl) {
       if (!priceCheck.ok && priceCheck.ungroundedPrices.length > 0) {
         guardrailFlags.push(`ungrounded_prices:${priceCheck.ungroundedPrices.join(',')}`);
       }
       if (hasForbiddenEta) {
         guardrailFlags.push('forbidden_restock_eta');
+      }
+      if (hasFakeCartUrl) {
+        guardrailFlags.push('fake_cart_link_url');
       }
       const fixInstructions = [
         !priceCheck.ok && priceCheck.ungroundedPrices.length > 0
@@ -963,6 +979,9 @@ export async function runAgentBatch(params: {
           : '',
         hasForbiddenEta
           ? 'ممنوع تماماً تحديد أي موعد لتوفر المنتج الناقص (لا بكرة ولا خلال يومين ولا الأسبوع الجاي) لأننا لا نعرف موعد التوفر — قل فقط إنك أبلغت صاحب المحل/الإدارة وإننا سنتواصل فور توفره.'
+          : '',
+        hasFakeCartUrl
+          ? 'وضعت رابط صفحة منتج (/product/...) ووصفته خطأً بأنه "رابط السلة"! لو لم تنادِ create_cart_link أو لا تعرف محافظة العميل بعد، صفه بأنه "رابط المنتج" فقط واسأله عن المحافظة لتجهيز رابط السلة (/cart?c=...) — ولا تذكر سعر شحن مفترض.'
           : '',
       ].filter(Boolean).join(' ');
       const fixMessages = [
@@ -1026,13 +1045,16 @@ export async function runAgentBatch(params: {
           };
     }
 
-    // Attach quote text preview if replyToMessageId matches a batch message
+    // Attach quote preview only on actual nudges (`.`/`؟`) or multi-bubble splits
+    // so ordinary single turns stay clean on WhatsApp without redundant quote boxes.
+    const keepQuotes = Boolean(nudgedQuoted) || parsed.replies.length > 1;
     const batchMap = new Map(batchMessages.map(m => [m.id, m]));
     const bubblesToSend: AgentReplyBubble[] = parsed.replies.map(r => {
-      const m = r.replyToMessageId ? batchMap.get(r.replyToMessageId) : null;
+      const resolvedReplyId = keepQuotes ? (r.replyToMessageId || null) : null;
+      const m = resolvedReplyId ? batchMap.get(resolvedReplyId) : null;
       return {
         text: r.text,
-        replyToMessageId: r.replyToMessageId || null,
+        replyToMessageId: resolvedReplyId,
         replyToText: m ? (m.media_meta?.quotedText || m.text || null) : null,
       };
     });
