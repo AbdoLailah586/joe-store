@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { AiAgentConfig } from './config.js';
 import { normalizeDigitsPhone } from './config.js';
 import { isWebSearchQueryAllowed } from './guardrails.js';
-import { calculateServerShippingFee, resolveDepositSettings, validateAndComputeCouponDiscount } from '../pricing.js';
+import { calculateServerShippingFee, matchEgyptianGovernorate, resolveDepositSettings, validateAndComputeCouponDiscount } from '../pricing.js';
 import { fetchWithTimeout, recordOperationalAlert } from '../monitoring.js';
 import { dispatchWhatsAppViaCrm, resolveCrmConfig } from '../whatsappCrm.js';
 import { getJoeStoreSearchEngine } from '../../src/utils/nlpSearch/index.js';
@@ -447,19 +447,26 @@ export async function executeAgentTool(
     const govInput = String(args.governorate || '').trim();
     const cityInput = String(args.city || '').trim();
     const subtotal = Number(args.subtotal || 0);
-    const matched = egyptianGovernorates.find(
-      g => g.id === govInput || g.name_ar === govInput || g.name_ar.includes(govInput) || g.name_en.toLowerCase() === govInput.toLowerCase()
-    ) || findAddressGovernorate(govInput, cityInput);
+    const matched = matchEgyptianGovernorate(govInput, cityInput);
+    if (!matched) {
+      return {
+        governorate: govInput || cityInput,
+        matched: false,
+        shipping_fee_egp: null,
+        standard_fee_egp: null,
+        message: 'لم أتعرف على اسم المحافظة بدقة. اسأل العميل عن المحافظة المصرية بوضوح (مثل القاهرة، الجيزة، الإسكندرية، أسيوط، الدقهلية) ولا تخمّن سعر شحن.',
+      };
+    }
 
     const fee = calculateServerShippingFee({
       subtotal: Number.isFinite(subtotal) ? subtotal : 0,
-      governorate: matched?.name_ar || govInput,
+      governorate: matched.name_ar,
       city: cityInput,
       settings: ctx.settings,
     });
     const baseFeeWithoutFree = calculateServerShippingFee({
       subtotal: 0,
-      governorate: matched?.name_ar || govInput,
+      governorate: matched.name_ar,
       city: cityInput,
       settings: ctx.settings,
     });
@@ -468,15 +475,15 @@ export async function executeAgentTool(
       ? Number(ctx.settings.free_shipping_threshold)
       : 2500;
     recordPrices(ctx, [fee, baseFeeWithoutFree, threshold]);
-    if (matched?.name_ar) ctx.onGovernorateDetected?.(matched.name_ar);
+    ctx.onGovernorateDetected?.(matched.name_ar);
     return {
-      governorate: matched?.name_ar || govInput,
-      matched: Boolean(matched),
+      governorate: matched.name_ar,
+      matched: true,
       shipping_fee_egp: Math.round(fee),
       standard_fee_egp: Math.round(baseFeeWithoutFree),
       free_shipping_enabled: freeEnabled,
       free_shipping_threshold_egp: freeEnabled ? Math.round(threshold) : null,
-      delivery_note: matched?.delivery_time_ar || 'موعد التوصيل يؤكد عند تجهيز الطلب',
+      delivery_note: matched.delivery_time_ar || 'موعد التوصيل يؤكد عند تجهيز الطلب',
     };
   }
 

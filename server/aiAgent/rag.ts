@@ -492,11 +492,14 @@ export async function retrieveRagContext(params: {
     return scored.filter((c: RagRetrievedChunk) => c.score > 0.05 || collection === 'sales_playbook').slice(0, limit);
   };
 
+  const isTinyChitChat = cleanQuery.length <= 36
+    && /^(?:السلام\s*عليكم|وعليكم|اهلا|أهلا|مرحبا|ازيك|صباح|مساء|الو|الوو|شكرا|شكراً|تمام|خلاص|حاضر|اوك|ok|hi|hello|thanks|thx|bye|\.+|؟+|\?+|\s)+$/i.test(cleanQuery);
+
   const [playbooks, policies, productHits, custom] = await Promise.all([
-    runCollectionSearch('sales_playbook', 3),
-    runCollectionSearch('store_policies', 2),
-    runCollectionSearch('products_catalog', 4),
-    runCollectionSearch('custom_knowledge', 3),
+    runCollectionSearch('sales_playbook', isTinyChitChat ? 1 : 2),
+    isTinyChitChat ? Promise.resolve([] as RagRetrievedChunk[]) : runCollectionSearch('store_policies', 1),
+    isTinyChitChat ? Promise.resolve([] as RagRetrievedChunk[]) : runCollectionSearch('products_catalog', 3),
+    isTinyChitChat ? Promise.resolve([] as RagRetrievedChunk[]) : runCollectionSearch('custom_knowledge', 2),
   ]);
 
   // LIVE JOIN `products` table so RAG product hits ALWAYS show real-time price & stock!

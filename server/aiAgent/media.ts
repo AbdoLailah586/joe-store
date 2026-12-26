@@ -140,7 +140,7 @@ ${caption ? `تعليق العميل على الصورة: "${caption}"` : ''}`;
           body: JSON.stringify({
             model: target.model,
             temperature: 0.1,
-            max_tokens: 450,
+            max_tokens: 1500,
             messages: [
               {
                 role: 'user',

@@ -121,26 +121,47 @@ export function createLangSmithTracer(
       rootRun.end_time = new Date().toISOString();
       if (outputs) rootRun.outputs = outputs;
       if (error) rootRun.error = error;
-      if (extra) rootRun.extra = { ...(rootRun.extra || {}), ...extra };
+      if (extra) {
+        rootRun.extra = { ...(rootRun.extra || {}), ...extra };
+      }
 
       if (!enabled) return;
 
-      const postBatch = Array.from(runs.values()).map(r => ({
-        id: r.id,
-        name: r.name,
-        run_type: r.run_type,
-        start_time: r.start_time,
-        end_time: r.end_time || new Date().toISOString(),
-        parent_run_id: r.parent_run_id,
-        trace_id: r.trace_id,
-        dotted_order: r.dotted_order,
-        inputs: r.inputs,
-        outputs: r.outputs || {},
-        ...(r.error ? { error: r.error } : {}),
-        extra: r.extra || {},
-        session_name: r.session_name,
-        ...(r.tags ? { tags: r.tags } : {}),
-      }));
+      const postBatch = Array.from(runs.values()).map(r => {
+        const usage = (r.extra as any)?.usage || (r.extra as any)?.usage_metadata;
+        const promptTok = Number(usage?.input_tokens ?? usage?.prompt_tokens ?? 0);
+        const completionTok = Number(usage?.output_tokens ?? usage?.completion_tokens ?? 0);
+        const totalTok = Number(usage?.total_tokens ?? (promptTok + completionTok));
+        const normalizedExtra = { ...(r.extra || {}) };
+        if (totalTok > 0) {
+          normalizedExtra.usage_metadata = {
+            input_tokens: promptTok,
+            output_tokens: completionTok,
+            total_tokens: totalTok,
+          };
+        }
+        return {
+          id: r.id,
+          name: r.name,
+          run_type: r.run_type,
+          start_time: r.start_time,
+          end_time: r.end_time || new Date().toISOString(),
+          parent_run_id: r.parent_run_id,
+          trace_id: r.trace_id,
+          dotted_order: r.dotted_order,
+          inputs: r.inputs,
+          outputs: r.outputs || {},
+          ...(r.error ? { error: r.error } : {}),
+          ...(totalTok > 0 ? {
+            prompt_tokens: promptTok,
+            completion_tokens: completionTok,
+            total_tokens: totalTok,
+          } : {}),
+          extra: normalizedExtra,
+          session_name: r.session_name,
+          ...(r.tags ? { tags: r.tags } : {}),
+        };
+      });
 
       try {
         await fetchWithTimeout(

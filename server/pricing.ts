@@ -34,6 +34,134 @@ export function sanitizeUploadedImage(raw: unknown, maxBytes = 1_500_000): strin
   return undefined;
 }
 
+const GOV_ALIAS_TO_ID: Record<string, string> = {
+  asyut: 'assiut',
+  assuit: 'assiut',
+  اسيوط: 'assiut',
+  alex: 'alexandria',
+  اسكندريه: 'alexandria',
+  اسكندرية: 'alexandria',
+  aliskandariya: 'alexandria',
+  cairo: 'cairo',
+  قاهره: 'cairo',
+  مصر: 'cairo',
+  giza: 'giza',
+  جيزه: 'giza',
+  sharkia: 'sharqia',
+  sharqeya: 'sharqia',
+  شرقيه: 'sharqia',
+  dakahliya: 'daqahlia',
+  dakahlia: 'daqahlia',
+  دقهليه: 'daqahlia',
+  mansoura: 'daqahlia',
+  منصوره: 'daqahlia',
+  gharbeya: 'gharbia',
+  غربيه: 'gharbia',
+  tanta: 'gharbia',
+  طنطا: 'gharbia',
+  menofia: 'monufia',
+  menoufia: 'monufia',
+  منوفيه: 'monufia',
+  kalubia: 'qalyubia',
+  qalyoubia: 'qalyubia',
+  قليوبيه: 'qalyubia',
+  behera: 'beheira',
+  بحيره: 'beheira',
+  kafr: 'kafr_el_sheikh',
+  كفرالشيخ: 'kafr_el_sheikh',
+  damyetta: 'damietta',
+  دمياط: 'damietta',
+  portsaid: 'port_said',
+  بورسعيد: 'port_said',
+  ismailiya: 'ismailia',
+  اسماعيليه: 'ismailia',
+  سويس: 'suez',
+  faiyum: 'fayoum',
+  فيوم: 'fayoum',
+  banisuef: 'beni_suef',
+  banisweif: 'beni_suef',
+  بنيسويف: 'beni_suef',
+  menia: 'minya',
+  menya: 'minya',
+  منيا: 'minya',
+  souhag: 'sohag',
+  سوهاج: 'sohag',
+  quena: 'qena',
+  قنا: 'qena',
+  اقصر: 'luxor',
+  اسوان: 'aswan',
+  redsea: 'red_sea',
+  hurghada: 'red_sea',
+  غردقه: 'red_sea',
+  بحراحمر: 'red_sea',
+  matruh: 'matrouh',
+  مطروح: 'matrouh',
+  wadi: 'new_valley',
+  الواديالجديد: 'new_valley',
+  sinai: 'south_sinai',
+  sharm: 'south_sinai',
+  شرمالشيخ: 'south_sinai',
+};
+
+export function normalizeGeoText(raw: unknown): string {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/^ال(?=\S{2,})/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function matchEgyptianGovernorate(govInput: string, cityInput = '') {
+  const rawGov = String(govInput || '').trim();
+  const rawCity = String(cityInput || '').trim();
+  if (!rawGov && !rawCity) return null;
+
+  const normGov = normalizeGeoText(rawGov);
+  const compactGov = normGov.replace(/[^a-z0-9\u0600-\u06ff]/g, '');
+
+  const exact = egyptianGovernorates.find(g => {
+    const gAr = normalizeGeoText(g.name_ar);
+    const gEn = g.name_en.toLowerCase();
+    return g.id === rawGov.toLowerCase() || gAr === normGov || gEn === normGov;
+  });
+  if (exact) return exact;
+
+  const aliasId = GOV_ALIAS_TO_ID[normGov] || GOV_ALIAS_TO_ID[compactGov];
+  if (aliasId) {
+    const hit = egyptianGovernorates.find(g => g.id === aliasId);
+    if (hit) return hit;
+  }
+
+  const partial = egyptianGovernorates.find(g => {
+    const gAr = normalizeGeoText(g.name_ar);
+    const gEn = g.name_en.toLowerCase();
+    return (normGov.length >= 3 && (gAr.includes(normGov) || normGov.includes(gAr)))
+      || (normGov.length >= 4 && (gEn.includes(normGov) || normGov.includes(gEn)));
+  });
+  if (partial) return partial;
+
+  const byHelper = findAddressGovernorate(rawGov, rawCity);
+  if (byHelper) return byHelper;
+
+  if (rawCity) {
+    const normCity = normalizeGeoText(rawCity);
+    const byCity = egyptianGovernorates.find(g =>
+      (g.cities || []).some(c => {
+        const cAr = normalizeGeoText(c.name_ar);
+        const cEn = String(c.name_en || '').toLowerCase();
+        return cAr === normCity || (normCity.length >= 3 && (cAr.includes(normCity) || cEn === normCity));
+      })
+    );
+    if (byCity) return byCity;
+  }
+  return null;
+}
+
 /**
  * Computes expected shipping fee server-side from settings + Egypt governorate table.
  */
@@ -60,16 +188,14 @@ export function calculateServerShippingFee(params: {
     return Math.max(0, baseDefault);
   }
 
-  const matchedGov =
-    egyptianGovernorates.find(
-      g => g.id === govInput || g.name_ar === govInput || g.name_en.toLowerCase() === govInput.toLowerCase()
-    ) || findAddressGovernorate(govInput, cityInput);
+  const matchedGov = matchEgyptianGovernorate(govInput, cityInput);
 
   const rates = Array.isArray(s.custom_shipping_rates) ? s.custom_shipping_rates : [];
   if (rates.length > 0 && matchedGov) {
     if (cityInput) {
+      const normCity = normalizeGeoText(cityInput);
       const cityRate = rates.find(
-        (r: any) => r.governorate_id === matchedGov.id && r.city_name === cityInput && r.is_active !== false
+        (r: any) => r.governorate_id === matchedGov.id && normalizeGeoText(r.city_name) === normCity && r.is_active !== false
       );
       if (cityRate && Number.isFinite(Number(cityRate.shipping_fee))) {
         return Math.max(0, Number(cityRate.shipping_fee));

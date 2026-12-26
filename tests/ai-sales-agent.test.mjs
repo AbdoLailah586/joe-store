@@ -156,3 +156,25 @@ test('multi-provider LLM pool resolves OpenRouter, Requesty, and Gemini in prior
   assert.equal(merged.llm_providers[0].api_key, 'gm-secret');
   assert.equal(merged.llm_providers[0].label, 'Gemini Updated');
 });
+
+test('governorate shipping matcher normalizes Arabic hamzas, taa marbouta, al- prefix, and English aliases', () => {
+  const addrMod = compile('src/utils/deliveryAddress.ts', {
+    '../data/governorates': govMod,
+  });
+  const pricingMod = compile('server/pricing.ts', {
+    '../src/data/governorates.js': govMod,
+    '../src/utils/deliveryAddress.js': addrMod,
+  });
+  const settings = { shipping_fee_default: 35, free_shipping_threshold: 2500 };
+
+  assert.equal(pricingMod.calculateServerShippingFee({ subtotal: 399, governorate: 'أسيوط', settings }), 80);
+  assert.equal(pricingMod.calculateServerShippingFee({ subtotal: 399, governorate: 'اسيوط', settings }), 80);
+  assert.equal(pricingMod.calculateServerShippingFee({ subtotal: 399, governorate: 'Asyut', settings }), 80);
+  assert.equal(pricingMod.calculateServerShippingFee({ subtotal: 399, governorate: 'Assiut', settings }), 80);
+  assert.equal(pricingMod.calculateServerShippingFee({ subtotal: 399, governorate: 'إسكندرية', settings }), 60);
+  assert.equal(pricingMod.calculateServerShippingFee({ subtotal: 399, governorate: 'اسكندرية', settings }), 60);
+  assert.equal(pricingMod.calculateServerShippingFee({ subtotal: 399, governorate: 'الاسكندرية', settings }), 60);
+  assert.equal(pricingMod.calculateServerShippingFee({ subtotal: 399, governorate: 'القاهره', settings }), 55);
+  assert.equal(pricingMod.calculateServerShippingFee({ subtotal: 399, governorate: 'الجيزه', settings }), 55);
+  assert.equal(pricingMod.matchEgyptianGovernorate('كوكب المريخ'), null);
+});

@@ -840,6 +840,13 @@ test('CartDrawer renders as a compact floating bottom box with Continue, Preview
         isRTL: true
       })
     },
+    '../utils/abandonedCartNotifier': {
+      getBrowserNotificationPermission: () => 'default',
+      requestCartBrowserNotificationPermission: async () => 'granted'
+    },
+    '../context/AuthContext': {
+      useAuth: () => ({ user: null })
+    },
     './DetailsDialog': { InfoButton: ({ children }) => React.createElement('span', null, children) },
     '../utils/detailModels': { productDetail: () => ({ title: 'x', description: 'y' }) },
     '../utils/imageUrl': { getOptimizedImageUrl: (u) => u, getImageFallbackUrl: () => '/product-placeholder.svg' },
@@ -908,6 +915,13 @@ test('free_shipping_enabled flag controls server shipping and CartDrawer free sh
     },
     '../context/LanguageContext': {
       useLanguage: () => ({ t: (k) => k, language: 'ar', formatPrice: (v) => `${v} ج.م`, isRTL: true })
+    },
+    '../utils/abandonedCartNotifier': {
+      getBrowserNotificationPermission: () => 'default',
+      requestCartBrowserNotificationPermission: async () => 'granted'
+    },
+    '../context/AuthContext': {
+      useAuth: () => ({ user: null })
     },
     './DetailsDialog': { InfoButton: ({ children }) => React.createElement('span', null, children) },
     '../utils/detailModels': { productDetail: () => ({ title: 'x', description: 'y' }) },

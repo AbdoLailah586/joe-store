@@ -325,7 +325,24 @@ async function callLlmWithFailover(params: {
         const errText = await res.text().catch(() => '');
         const msg = `HTTP ${res.status}: ${errText.slice(0, 140)}`;
         if (res.status === 429) {
-          targetCooldownUntil.set(target.id, Date.now() + 60_000);
+          let cooldownMs = 30_000;
+          if (/free-models-per-day|per day/i.test(errText)) {
+            cooldownMs = 10 * 60_000; // daily quota exhausted: skip for 10m
+          } else if (/concurrent requests/i.test(errText)) {
+            cooldownMs = 5_000;
+          } else {
+            const retryHeader = Number(res.headers.get('retry-after') || 0);
+            const bodyMatch = errText.match(/try again in\s+([\d.]+)\s*(ms|s)/i);
+            const parsedSec = retryHeader > 0
+              ? retryHeader
+              : bodyMatch
+                ? (bodyMatch[2].toLowerCase() === 'ms' ? Number(bodyMatch[1]) / 1000 : Number(bodyMatch[1]))
+                : 0;
+            if (parsedSec > 0) {
+              cooldownMs = Math.min(60_000, Math.max(3_000, Math.ceil(parsedSec * 1000)));
+            }
+          }
+          targetCooldownUntil.set(target.id, Date.now() + cooldownMs);
         }
         fallbackAttempts.push({ model: attemptLabel, status: res.status === 429 ? 'rate_limited' : 'failed', error: msg, latencyMs });
         lastError = `${attemptLabel} -> ${msg}`;
@@ -754,9 +771,9 @@ export async function runAgentBatch(params: {
     // Tool-calling agent loop (max 5 rounds)
     for (let round = 0; round < 5; round++) {
       const llmRunId = tracer.startChild({
-        name: `openrouter-round-${round + 1}`,
+        name: `llm-round-${round + 1}`,
         runType: 'llm',
-        inputs: { model: cfg.openrouter_primary_model, messagesCount: messages.length },
+        inputs: { messagesCount: messages.length, withTools: round < 4 },
       });
       const llmRes = await callLlmWithFailover({
         cfg,
@@ -769,6 +786,7 @@ export async function runAgentBatch(params: {
       completionTokens += Number(llmRes.usage?.completion_tokens || 0);
       totalTokens += Number(llmRes.usage?.total_tokens || 0);
       estimatedCostUsd += Number(llmRes.usage?.cost || 0);
+      const [lsProvider, ...lsModelParts] = String(llmRes.modelUsed || '').split(':');
 
       tracer.endChild(llmRunId, {
         outputs: {
@@ -776,7 +794,15 @@ export async function runAgentBatch(params: {
           hasToolCalls: Boolean(llmRes.message?.tool_calls?.length),
           contentPreview: String(llmRes.message?.content || '').slice(0, 300),
         },
-        extra: { usage: llmRes.usage, latencyMs: llmRes.latencyMs },
+        extra: {
+          usage: llmRes.usage,
+          metadata: {
+            ls_provider: lsProvider || 'openai',
+            ls_model_name: lsModelParts.join(':') || llmRes.modelUsed,
+            provider_label: llmRes.providerLabel,
+          },
+          latencyMs: llmRes.latencyMs,
+        },
       });
 
       const toolCalls = Array.isArray(llmRes.message?.tool_calls) ? llmRes.message.tool_calls : [];
@@ -859,16 +885,25 @@ export async function runAgentBatch(params: {
       }).catch(() => null);
       if (fixRes?.message?.content) {
         modelUsed = fixRes.modelUsed;
+        promptTokens += Number(fixRes.usage?.prompt_tokens || 0);
+        completionTokens += Number(fixRes.usage?.completion_tokens || 0);
         totalTokens += Number(fixRes.usage?.total_tokens || 0);
+        estimatedCostUsd += Number(fixRes.usage?.cost || 0);
         const reparsed = parseStructuredReplies(String(fixRes.message.content), nudgedQuoted?.id || null);
         if (reparsed.replies.length > 0) parsed = reparsed;
       }
     }
 
     if (!parsed.replies.length) {
-      parsed = {
-        replies: [{ text: 'أهلاً بيك في جو ستور 😊 ممكن توضحلي بتدور على إيه بالظبط وميزانيتك في حدود كام جنيه عشان أرشحلك أحسن اختيار؟' }],
-      };
+      parsed = createdCartToken
+        ? {
+            replies: [{
+              text: `تمام يا فندم ✅ جهزت لحضرتك رابط السلة الجاهز:\n${cfg.store_public_url}/cart?c=${encodeURIComponent(createdCartToken)}\nافتح الرابط وراجع المنتجات والشحن وأكد طلبك ودفعك من الموقع نفسه، وأنا تحت أمرك لو احتجت أي مساعدة!`,
+            }],
+          }
+        : {
+            replies: [{ text: 'أهلاً بيك في جو ستور 😊 ممكن توضحلي بتدور على إيه بالظبط وميزانيتك في حدود كام جنيه عشان أرشحلك أحسن اختيار؟' }],
+          };
     }
 
     // Attach quote text preview if replyToMessageId matches a batch message
@@ -945,6 +980,55 @@ export async function runAgentBatch(params: {
     };
   } catch (err: any) {
     const errMsg = String(err?.message || err);
+    if (createdCartToken) {
+      const cartUrl = `${cfg.store_public_url}/cart?c=${encodeURIComponent(createdCartToken)}`;
+      const rescueBubbles: AgentReplyBubble[] = [{
+        text: `تمام يا فندم ✅ جهزت لحضرتك رابط السلة الجاهز:\n${cartUrl}\nافتح الرابط وراجع المنتجات والشحن وأكد طلبك ودفعك من الموقع نفسه، وأنا تحت أمرك لو احتجت أي مساعدة!`,
+        replyToMessageId: batchMessages[batchMessages.length - 1]?.id || null,
+      }];
+      if (channel === 'whatsapp') {
+        await sendBubblesViaCrm({
+          settings,
+          cfg,
+          jid: contactJid,
+          bubbles: rescueBubbles,
+          readMessageIds: batchMessages.map(m => m.id),
+          modelUsed: modelUsed || 'cart-rescue-fallback',
+          totalTokens,
+          intent: 'checkout',
+          sentiment: 'positive',
+        }).catch(() => {});
+      }
+      const outId = `ai-${Date.now()}-${randomBytes(4).toString('hex')}`;
+      await sql`
+        INSERT INTO ai_agent_messages (id, conversation_id, direction, sender_role, text, media_type, media_meta, processed_by_ai, ai_run_id, sent_status)
+        VALUES (${outId}, ${conversationId}, 'outbound', 'ai_agent', ${rescueBubbles[0].text}, 'text', '{}'::jsonb, true, ${runId}, 'sent')
+      `.catch(() => {});
+      await sql`
+        UPDATE ai_agent_conversations
+        SET stage = 'cart_sent', last_bot_msg_at = NOW(), last_cart_token = ${createdCartToken}, updated_at = NOW()
+        WHERE id = ${conversationId}
+      `.catch(() => {});
+      const latencyMs = await saveRunAndTrace('ok', rescueBubbles, `cart_rescue_after_error:${errMsg.slice(0, 140)}`);
+      return {
+        status: 'ok',
+        runId,
+        langsmithTraceUrl: tracer.traceUrl,
+        modelUsed: modelUsed || 'cart-rescue-fallback',
+        replies: rescueBubbles,
+        stage: 'cart_sent',
+        intent: 'checkout',
+        sentiment: 'positive',
+        toolsCalled,
+        guardrailFlags: [...guardrailFlags, 'cart_rescue_after_llm_error'],
+        ragSummary,
+        promptTokens,
+        completionTokens,
+        totalTokens,
+        estimatedCostUsd,
+        latencyMs,
+      };
+    }
     const latencyMs = await saveRunAndTrace('error', [], errMsg);
     return {
       status: 'error',
