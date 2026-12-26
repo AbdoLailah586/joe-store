@@ -10,7 +10,7 @@ import { isAllowedStoreHost } from './lib/security.js';
 
 export const config = {
   matcher: [
-    '/((?!assets/|logos/|pwa/|product-images/|screen-finder-images/|cover-images/|sw\\.js$|manifest\\.webmanifest$|offline\\.html$|robots\\.txt$|favicon\\.ico$|logo.*|apple-touch-icon.*|google[a-z0-9]+\\.html$|api/payment-callback|api/health).*)'
+    '/((?!assets/|logos/|pwa/|product-images/|screen-finder-images/|cover-images/|sw\\.js$|manifest\\.webmanifest$|offline\\.html$|robots\\.txt$|favicon\\.ico$|logo.*|apple-touch-icon.*|google[a-z0-9]+\\.html$|api/payment-callback|api/whatsapp-ai|api/health).*)'
   ]
 };
 
