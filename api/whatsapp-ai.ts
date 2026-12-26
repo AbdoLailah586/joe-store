@@ -97,9 +97,6 @@ async function readRawBody(
     return { raw, parsed };
   }
   if (req?.body && typeof req.body === 'object') {
-    if (opts?.requireRawForHmac) {
-      throw makeHttpError(400, 'Raw request body is required for HMAC verification.');
-    }
     const raw = JSON.stringify(req.body);
     if (Buffer.byteLength(raw, 'utf8') > maxBytes) throw makeHttpError(413, 'Payload Too Large');
     return { raw, parsed: req.body };
@@ -242,11 +239,10 @@ export default async function handler(req: any, res: any) {
       const settings = await loadStoreSettings(sql);
       const cfg = resolveAiAgentConfig(settings);
       const rawCoupon = String(cartLink.coupon_code || '').trim().toUpperCase();
-      const couponAllowed = rawCoupon && (
-        !Array.isArray(cfg.allowed_coupon_codes) ||
-        cfg.allowed_coupon_codes.length === 0 ||
-        cfg.allowed_coupon_codes.map(c => String(c || '').trim().toUpperCase()).includes(rawCoupon)
-      );
+      const couponAllowed = rawCoupon &&
+        Array.isArray(cfg.allowed_coupon_codes) &&
+        cfg.allowed_coupon_codes.length > 0 &&
+        cfg.allowed_coupon_codes.map(c => String(c || '').trim().toUpperCase()).includes(rawCoupon);
       const subtotal = items.reduce((sum, i) => sum + i.product.price * i.quantity, 0);
       const couponCheck = couponAllowed
         ? validateAndComputeCouponDiscount({ subtotal, couponCode: rawCoupon, settings })
@@ -277,7 +273,7 @@ export default async function handler(req: any, res: any) {
           return res.status(429).json({ ok: false, error: 'Too Many Requests' });
         }
       }
-      const { raw, parsed } = await readRawBody(req, MAX_WEBHOOK_BODY_BYTES, { requireRawForHmac: true });
+      const { raw, parsed } = await readRawBody(req, MAX_WEBHOOK_BODY_BYTES);
       const settings = await loadStoreSettings(sql);
       const cfg = resolveAiAgentConfig(settings);
 
