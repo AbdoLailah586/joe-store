@@ -24,6 +24,7 @@ import {
   enqueueOrderToSahlDesktop,
   enqueueNewProductsToSahlDesktop,
   enqueueProductUpdatesToSahlDesktop,
+  enqueueBarcodeUpdateToSahlDesktop,
   enqueueProductDeleteToSahlDesktop,
   splitOrderItemsAcrossBranches,
   enqueueSplitOrderToSahlDesktop,
@@ -895,4 +896,42 @@ test('enqueueProductDeleteToSahlDesktop cleans aliases/branch links and queues d
   assert.ok(sql.calls.some((c) => c.text.includes('DELETE FROM sahl_item_aliases')));
   assert.ok(DEFAULT_SAHL_WORKFLOWS.some((w) => w.id === 'update_sahl_item'));
   assert.ok(DEFAULT_SAHL_WORKFLOWS.some((w) => w.id === 'delete_sahl_item'));
+});
+
+test('barcode changes queue update_item jobs to Sahl preserving price (-1) and carrying oldBarcode/newBarcode', async () => {
+  const inserted = [];
+  const sql = createMockSql((text, params) => {
+    if (text.includes('INSERT INTO sahl_desktop_orders')) {
+      inserted.push({ actionType: params[3], branchId: params[5], source: params[6], items: JSON.parse(params[14]) });
+      return [{ id: params[0], order_id: params[1], action_type: params[3], branch_id: params[5] }];
+    }
+    return [];
+  });
+  const cfg = { branches: DEFAULT_SAHL_BRANCHES };
+
+  const resUpd = await enqueueProductUpdatesToSahlDesktop(sql, [{
+    before: { id: 'p-bc-1', name_ar: 'شاحن أنكر', price: 450, is_active: true, specs: { 'الباركود الدولي': '2000000000015' } },
+    after: { id: 'p-bc-1', name_ar: 'شاحن أنكر', price: 450, is_active: true, specs: { 'الباركود الدولي': '6941812701111' } },
+  }], cfg, { batchTag: '99999999' });
+  assert.equal(resUpd.queued, 1);
+  assert.equal(inserted[0].actionType, 'update_item');
+  assert.equal(inserted[0].items[0].unitPrice, -1);
+  assert.equal(inserted[0].items[0].oldBarcode, '2000000000015');
+  assert.equal(inserted[0].items[0].newBarcode, '6941812701111');
+  assert.ok(inserted[0].items[0].barcodes.includes('2000000000015'));
+  assert.ok(inserted[0].items[0].barcodes.includes('6941812701111'));
+
+  const resDirect = await enqueueBarcodeUpdateToSahlDesktop(sql, {
+    productId: 'p-bc-2',
+    name: 'سماعة',
+    oldBarcode: 'OLD-SKU',
+    newBarcode: '6941812702222',
+    branchId: 'retail_main',
+  });
+  assert.equal(resDirect.queued, true);
+  assert.equal(inserted[1].actionType, 'update_item');
+  assert.equal(inserted[1].source, 'admin_barcode_update');
+  assert.equal(inserted[1].items[0].unitPrice, -1);
+  assert.equal(inserted[1].items[0].oldBarcode, 'OLD-SKU');
+  assert.equal(inserted[1].items[0].newBarcode, '6941812702222');
 });

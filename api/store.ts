@@ -70,6 +70,7 @@ import {
   enqueueOrderToSahlDesktop,
   enqueueNewProductsToSahlDesktop,
   enqueueProductUpdatesToSahlDesktop,
+  enqueueBarcodeUpdateToSahlDesktop,
   enqueueProductDeleteToSahlDesktop,
   enqueueSplitOrderToSahlDesktop,
   enqueueCancelToSahlDesktop,
@@ -1149,27 +1150,86 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
   if (method === 'assignProductBarcode') {
     const input = args[0] && typeof args[0] === 'object' ? args[0] : {};
     const productId = String(input.productId || '').trim();
-    const barcode = String(input.barcode || '').replace(/[\s\u200B-\u200D\uFEFF]+/g, '').trim();
-    if (!productId || !barcode || barcode.length < 6) {
-      throw fail(400, 'معرّف المنتج وباركود صحيح (6 أرقام فأكثر) مطلوبان.');
+    const branchId = String(input.branchId || 'retail_main').trim() || 'retail_main';
+    const barcode = String(input.barcode || '')
+      .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[\s\u200B-\u200D\uFEFF]+/g, '')
+      .trim();
+    if (!productId || !barcode || barcode.length < 6 || barcode.length > 64 || !/^[A-Za-z0-9._-]+$/.test(barcode)) {
+      throw fail(400, 'معرّف المنتج وباركود صحيح (6 إلى 64 حرف/رقم إنجليزي) مطلوبان.');
     }
-    const upd = await sql.query(
+    const existingRows = await sql.query(
+      `SELECT id, name_ar, name_en, specs FROM products WHERE id = $1 LIMIT 1`,
+      [productId]
+    );
+    const existing = existingRows?.[0];
+    if (!existing) throw fail(404, 'المنتج غير موجود.');
+
+    // Prevent assigning the exact same barcode to two different products
+    const conflictRows = await sql.query(
+      `SELECT id, name_ar FROM products
+       WHERE id <> $1
+         AND (specs->>'الباركود الدولي') = $2
+       LIMIT 1`,
+      [productId, barcode]
+    ).catch(() => []);
+    if (conflictRows?.length) {
+      throw fail(409, `هذا الباركود مسجّل بالفعل على منتج آخر: «${conflictRows[0].name_ar || conflictRows[0].id}».`);
+    }
+
+    const oldSpecs = existing.specs && typeof existing.specs === 'object' ? existing.specs : {};
+    const pData = oldSpecs.__product_data && typeof oldSpecs.__product_data === 'object' ? oldSpecs.__product_data : {};
+    const oldBarcode = String(oldSpecs['الباركود الدولي'] || '').trim();
+    const sku = String(pData.sku || '').trim();
+    const code = String(pData.source_item_code || oldSpecs['كود الصنف'] || sku || '').trim();
+    const name = String(existing.name_ar || existing.name_en || productId).trim();
+
+    await sql.query(
       `UPDATE products
        SET specs = jsonb_set(COALESCE(specs, '{}'::jsonb), '{الباركود الدولي}', to_jsonb($2::text), true),
            updated_at = NOW()
-       WHERE id = $1
-       RETURNING id`,
+       WHERE id = $1`,
       [productId, barcode]
     );
-    if (!upd?.length) throw fail(404, 'المنتج غير موجود.');
+    if (oldBarcode && oldBarcode !== barcode) {
+      await sql.query(
+        `DELETE FROM sahl_item_aliases WHERE branch_id = $1 AND branch_item_key = $2 AND product_id = $3`,
+        [branchId, oldBarcode, productId]
+      ).catch(() => {});
+    }
     await sql.query(
       `INSERT INTO sahl_item_aliases (id, branch_id, branch_item_key, product_id, manufacturer_barcode, note, updated_at)
-       VALUES ($1, $2, $3, $4, $5, 'باركود محفوظ من لوحة الملصقات', NOW())
+       VALUES ($1, $2, $3, $4, $5, 'باركود محفوظ من شاشة الجرد والملصقات', NOW())
        ON CONFLICT (branch_id, branch_item_key) DO UPDATE SET
          product_id = EXCLUDED.product_id, manufacturer_barcode = EXCLUDED.manufacturer_barcode, updated_at = NOW()`,
-      [`sia-${randomBytes(6).toString('hex')}`, String(input.branchId || 'retail_main'), barcode, productId, barcode]
+      [`sia-${randomBytes(6).toString('hex')}`, branchId, barcode, productId, barcode]
     ).catch(() => {});
-    return { success: true, productId, barcode };
+
+    let sahlQueued = false;
+    if (oldBarcode !== barcode) {
+      const sahlRes = await enqueueBarcodeUpdateToSahlDesktop(sql, {
+        productId,
+        name,
+        sku,
+        code,
+        oldBarcode: oldBarcode || sku || code || productId,
+        newBarcode: barcode,
+        branchId,
+      }).catch(() => ({ queued: false }));
+      sahlQueued = Boolean(sahlRes?.queued);
+    }
+    if (!deps && user) {
+      await logAudit({
+        actorId: user.id,
+        actorName: user.name,
+        action: 'PRODUCT_BARCODE_UPDATED',
+        entity: 'product',
+        entityId: productId,
+        after: { oldBarcode, barcode, branchId, sahlQueued },
+      }).catch(() => {});
+    }
+    return { success: true, productId, barcode, oldBarcode, sahlQueued };
   }
   if (method === 'pushNewProductToSahl') {
     const input = args[0] && typeof args[0] === 'object' ? args[0] : {};

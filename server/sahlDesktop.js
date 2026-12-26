@@ -1073,6 +1073,8 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
         : Math.max(0, Number(line?.unitPrice ?? line?.price ?? p?.price ?? 0)),
       ...(line?.oldName ? { oldName: String(line.oldName).trim() } : {}),
       ...(line?.newName ? { newName: String(line.newName).trim() } : {}),
+      ...(line?.oldBarcode ? { oldBarcode: String(line.oldBarcode).trim() } : {}),
+      ...(line?.newBarcode ? { newBarcode: String(line.newBarcode).trim() } : {}),
       ...(line?.isActive !== undefined ? { isActive: Boolean(line.isActive) } : {}),
     };
   }).filter((l) => Boolean(l.barcode || l.productId));
@@ -1249,15 +1251,20 @@ export async function enqueueProductUpdatesToSahlDesktop(sql, changes, cfg = nul
     const afterName = String(after.name_ar || after.name_en || oldName || pid).trim();
     const nameChanged = Boolean(afterName && oldName && afterName !== oldName);
     const activeChanged = after.is_active !== undefined && before.is_active !== undefined && Boolean(after.is_active) !== Boolean(before.is_active);
-    if (!priceChanged && !nameChanged && !activeChanged) continue;
+    const beforeSpecs = before.specs && typeof before.specs === 'object' ? before.specs : {};
+    const afterSpecs = after.specs && typeof after.specs === 'object' ? after.specs : {};
+    const oldIntlBc = String(beforeSpecs['الباركود الدولي'] || '').trim();
+    const newIntlBc = String(afterSpecs['الباركود الدولي'] || '').trim();
+    const barcodeChanged = Boolean(newIntlBc && newIntlBc !== oldIntlBc);
+    if (!priceChanged && !nameChanged && !activeChanged && !barcodeChanged) continue;
 
-    const specs = (after.specs && typeof after.specs === 'object') ? after.specs : (before.specs && typeof before.specs === 'object' ? before.specs : {});
+    const specs = Object.keys(afterSpecs).length ? afterSpecs : beforeSpecs;
     const pData = specs.__product_data && typeof specs.__product_data === 'object' ? specs.__product_data : {};
-    const intlBc = String(specs['الباركود الدولي'] || '').trim();
+    const intlBc = String(newIntlBc || oldIntlBc || '').trim();
     const sku = String(pData.sku || '').trim();
     const code = String(pData.source_item_code || specs['كود الصنف'] || sku || '').trim();
     const barcode = String(intlBc || sku || code || pid).trim();
-    const barcodes = Array.from(new Set([barcode, intlBc, sku, code, pid].filter(Boolean)));
+    const barcodes = Array.from(new Set([oldIntlBc, barcode, intlBc, sku, code, pid].filter(Boolean)));
     items.push({
       barcode,
       barcodes,
@@ -1266,6 +1273,7 @@ export async function enqueueProductUpdatesToSahlDesktop(sql, changes, cfg = nul
       name: oldName || afterName,
       oldName: oldName || afterName,
       ...(nameChanged ? { newName: afterName } : {}),
+      ...(barcodeChanged ? { oldBarcode: oldIntlBc || sku || code || pid, newBarcode: newIntlBc } : {}),
       quantity: 1,
       unitPrice: priceChanged ? Math.max(0, Number(after.price)) : -1,
       ...(activeChanged ? { isActive: Boolean(after.is_active) } : {}),
@@ -1297,6 +1305,42 @@ export async function enqueueProductUpdatesToSahlDesktop(sql, changes, cfg = nul
     jobs.push(res);
   }
   return { queued, branchId, jobs };
+}
+
+export async function enqueueBarcodeUpdateToSahlDesktop(sql, input = {}) {
+  const pid = String(input.productId || '').trim();
+  const newBarcode = String(input.newBarcode || '').trim();
+  if (!pid || !newBarcode) return { queued: false, branchId: null };
+
+  const branchId = String(input.branchId || 'retail_main').trim() || 'retail_main';
+  const oldBarcode = String(input.oldBarcode || '').trim();
+  const sku = String(input.sku || '').trim();
+  const code = String(input.code || sku || '').trim();
+  const name = String(input.name || pid).trim();
+  const batchTag = String(Date.now()).slice(-8);
+  const barcodes = Array.from(new Set([oldBarcode, newBarcode, sku, code, pid].filter(Boolean)));
+
+  return enqueueOrderToSahlDesktop(sql, {
+    orderId: `UPD-BC-${pid}-${batchTag}`,
+    orderNumber: `BC-${batchTag}`,
+    actionType: 'update_item',
+    branchId,
+    source: 'admin_barcode_update',
+    notes: oldBarcode && oldBarcode !== newBarcode
+      ? `تعديل باركود الصنف «${name}»: ${oldBarcode} ← ${newBarcode}`
+      : `إضافة باركود للصنف «${name}»: ${newBarcode}`,
+    items: [{
+      barcode: oldBarcode || sku || code || newBarcode,
+      barcodes,
+      code,
+      productId: pid,
+      name,
+      oldBarcode: oldBarcode || sku || code || pid,
+      newBarcode,
+      quantity: 1,
+      unitPrice: -1,
+    }],
+  });
 }
 
 export async function enqueueProductDeleteToSahlDesktop(sql, productRow, cfg = null, options = {}) {
