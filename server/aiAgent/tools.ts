@@ -299,7 +299,7 @@ export async function executeAgentTool(
       try {
         const searchProducts = rows.map(mapRowToSearchProduct);
         const engine = getJoeStoreSearchEngine(searchProducts);
-        const res = engine.search(query, { limit: 40 });
+        const res = engine.search(query, { topK: 40 });
         const scoreById = new Map<string, number>();
         res.results.forEach((item: any, idx: number) => {
           scoreById.set(item.product?.id || item.id, 1000 - idx);

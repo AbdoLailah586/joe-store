@@ -448,7 +448,11 @@ export async function runAgentBatch(params: {
 
   // Anti-spam rate limit for WhatsApp customers
   if (channel === 'whatsapp') {
-    const rl = await checkRateLimit(sql, `ai_wa:${normalizeDigitsPhone(phone) || contactJid}`, cfg.max_messages_per_minute, 60);
+    const rl = await checkRateLimit(sql, {
+      key: `ai_wa:${normalizeDigitsPhone(phone) || contactJid}`,
+      maxHits: cfg.max_messages_per_minute,
+      windowSeconds: 60,
+    });
     if (!rl.allowed) {
       guardrailFlags.push('rate_limited');
       return {

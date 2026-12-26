@@ -90,6 +90,22 @@
     {
       "source": "/api/meta-feed",
       "destination": "/api/og-product?kind=feed"
+    },
+    {
+      "source": "/api/totp-setup",
+      "destination": "/api/totp?action=setup"
+    },
+    {
+      "source": "/api/totp-confirm",
+      "destination": "/api/totp?action=confirm"
+    },
+    {
+      "source": "/api/totp-verify-login",
+      "destination": "/api/totp?action=verify-login"
+    },
+    {
+      "source": "/api/totp-disable",
+      "destination": "/api/totp?action=disable"
     }
   ],
   "headers": [

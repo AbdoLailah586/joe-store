@@ -51,6 +51,34 @@ function formatDottedTime(ms: number): string {
   return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}${micros}Z`;
 }
 
+const projectIdsCache = new Map<string, { orgId: string; projectId: string; expiresAt: number }>();
+
+async function resolveLangSmithIds(endpoint: string, apiKey: string, project: string): Promise<{ orgId: string; projectId: string } | null> {
+  const cacheKey = `${endpoint}|${project}`;
+  const cached = projectIdsCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { orgId: cached.orgId, projectId: cached.projectId };
+  }
+  try {
+    const res = await fetchWithTimeout(
+      `${endpoint}/api/v1/sessions?limit=25`,
+      { headers: { 'x-api-key': apiKey } },
+      4000
+    );
+    if (!res.ok) return null;
+    const sessions: any = await res.json();
+    const match = (Array.isArray(sessions) ? sessions : []).find((s: any) => s?.name === project);
+    if (match?.tenant_id && match?.id) {
+      const val = { orgId: String(match.tenant_id), projectId: String(match.id), expiresAt: Date.now() + 30 * 60_000 };
+      projectIdsCache.set(cacheKey, val);
+      return { orgId: val.orgId, projectId: val.projectId };
+    }
+  } catch {
+    // Fallback cleanly to default URL pattern
+  }
+  return null;
+}
+
 export function createLangSmithTracer(
   cfg: AiAgentConfig,
   meta: {
@@ -89,14 +117,19 @@ export function createLangSmithTracer(
     isAws = false;
   }
   const uiBase = isAws ? 'https://aws.smith.langchain.com' : 'https://smith.langchain.com';
-  const traceUrl = enabled
-    ? `${uiBase}/o/default/projects/p/${encodeURIComponent(project)}/r/${rootRunId}`
+  const cachedIds = projectIdsCache.get(`${endpoint}|${project}`);
+  let traceUrl: string | null = enabled
+    ? (cachedIds && cachedIds.expiresAt > Date.now()
+      ? `${uiBase}/o/${cachedIds.orgId}/projects/p/${cachedIds.projectId}/r/${rootRunId}`
+      : `${uiBase}/o/default/projects/p/${encodeURIComponent(project)}/r/${rootRunId}`)
     : null;
 
-  return {
+  const tracerObj: LangSmithTracer = {
     enabled,
     rootRunId,
-    traceUrl,
+    get traceUrl() {
+      return traceUrl;
+    },
     startChild({ name, runType, inputs, extra }) {
       const id = randomUUID();
       const now = Date.now();
@@ -131,6 +164,11 @@ export function createLangSmithTracer(
       }
 
       if (!enabled) return;
+
+      const resolvedIds = await resolveLangSmithIds(endpoint, cfg.langsmith_api_key, project);
+      if (resolvedIds) {
+        traceUrl = `${uiBase}/o/${resolvedIds.orgId}/projects/p/${resolvedIds.projectId}/r/${rootRunId}`;
+      }
 
       const postBatch = Array.from(runs.values()).map(r => {
         const usage = (r.extra as any)?.usage || (r.extra as any)?.usage_metadata;
@@ -186,6 +224,7 @@ export function createLangSmithTracer(
       }
     },
   };
+  return tracerObj;
 }
 
 export async function testLangSmithConnection(cfg: AiAgentConfig): Promise<{ ok: boolean; message: string }> {
