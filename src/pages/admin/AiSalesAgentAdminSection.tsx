@@ -66,6 +66,8 @@ export const AiSalesAgentAdminSection: React.FC = () => {
   const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [config, setConfig] = useState<any>({});
+  const [savedConfig, setSavedConfig] = useState<any>({});
+  const [savingQuick, setSavingQuick] = useState(false);
   const [secretInputs, setSecretInputs] = useState({
     openrouter_api_key: '',
     langsmith_api_key: '',
@@ -118,7 +120,9 @@ export const AiSalesAgentAdminSection: React.FC = () => {
         apiCall('getConfig'),
         apiCall('getAnalytics'),
       ]);
-      setConfig(cfgRes.config || {});
+      const loadedCfg = cfgRes.config || {};
+      setConfig(loadedCfg);
+      setSavedConfig(loadedCfg);
       setWebhookUrl(cfgRes.webhook_url || '');
       setCrmConfigured(Boolean(cfgRes.crm_configured));
       setAnalytics(anRes.analytics || null);
@@ -248,7 +252,9 @@ export const AiSalesAgentAdminSection: React.FC = () => {
         payload.allowed_coupon_codes = payload.allowed_coupon_codes.split(/[\n,;]+/).map((s: string) => s.trim().toUpperCase()).filter(Boolean);
       }
       const res = await apiCall('saveConfig', { method: 'POST', body: { config: payload } });
-      setConfig(res.config || {});
+      const nextSaved = res.config || {};
+      setConfig(nextSaved);
+      setSavedConfig(nextSaved);
       setWebhookUrl(res.webhook_url || webhookUrl);
       setSecretInputs({
         openrouter_api_key: '',
@@ -425,8 +431,39 @@ export const AiSalesAgentAdminSection: React.FC = () => {
     });
   };
 
+  const handleQuickPatch = async (patch: Record<string, any>, successMessage: string) => {
+    setSavingQuick(true);
+    setBanner(null);
+    const prevSnapshot = { ...config };
+    setConfig((c: any) => ({ ...c, ...patch }));
+    try {
+      const res = await apiCall('saveConfig', { method: 'POST', body: { config: patch } });
+      const serverCfg = res.config || {};
+      setSavedConfig(serverCfg);
+      // Sync patched fields from server while preserving any other unsaved form edits
+      setConfig((c: any) => {
+        const next = { ...c };
+        for (const k of Object.keys(patch)) {
+          if (serverCfg[k] !== undefined) next[k] = serverCfg[k];
+        }
+        return next;
+      });
+      setWebhookUrl(res.webhook_url || webhookUrl);
+      setBanner({ ok: true, text: successMessage });
+    } catch (e: any) {
+      setConfig(prevSnapshot);
+      setBanner({ ok: false, text: e?.message || 'فشل حفظ التغيير على السيرفر.' });
+    } finally {
+      setSavingQuick(false);
+    }
+  };
+
+  const isSettingsDirty =
+    JSON.stringify(config) !== JSON.stringify(savedConfig) ||
+    Object.values(secretInputs).some(v => v.trim().length > 0);
+
   const listToText = (val: any) => (Array.isArray(val) ? val.join('\n') : String(val || ''));
-  const ready = config?.secrets_ready || {};
+  const ready = savedConfig?.secrets_ready || config?.secrets_ready || {};
 
   if (loading) {
     return <div className="p-10 text-center text-sm text-slate-500">جاري تحميل مركز مساعد المبيعات الذكي...</div>;
@@ -448,8 +485,8 @@ export const AiSalesAgentAdminSection: React.FC = () => {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className={`px-3 py-1 rounded-full text-xs font-bold ${config.enabled && config.mode !== 'disabled' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
-            {config.enabled && config.mode !== 'disabled' ? `نشط — ${config.mode === 'live_all' ? 'يرد على الجميع' : config.mode === 'sandbox_whitelist' ? 'وضع الاختبار' : 'كلمات تفعيل'}` : 'متوقف'}
+          <span className={`px-3 py-1 rounded-full text-xs font-bold ${savedConfig.enabled && savedConfig.mode !== 'disabled' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
+            {savedConfig.enabled && savedConfig.mode !== 'disabled' ? `نشط — ${savedConfig.mode === 'live_all' ? 'يرد على الجميع' : savedConfig.mode === 'sandbox_whitelist' ? 'وضع الاختبار' : 'كلمات تفعيل'}` : 'متوقف (محفوظ)'}
           </span>
           <button
             onClick={handleSyncWebhook}
@@ -569,6 +606,24 @@ export const AiSalesAgentAdminSection: React.FC = () => {
       {/* === TAB 2: SETTINGS === */}
       {subTab === 'settings' && (
         <div className="space-y-6">
+          <div className={`sticky top-2 z-20 rounded-2xl px-4 py-3 border shadow-sm flex flex-wrap items-center justify-between gap-3 transition ${isSettingsDirty ? 'bg-amber-50 border-amber-300' : 'bg-white/95 backdrop-blur border-slate-200'}`}>
+            <div className="text-xs font-bold text-slate-700">
+              {savingQuick
+                ? 'جاري حفظ الحالة على السيرفر...'
+                : isSettingsDirty
+                  ? 'عندك تعديلات غير محفوظة — اضغط "حفظ كل الإعدادات" لتطبيقها على قاعدة البيانات.'
+                  : 'كل الإعدادات محفوظة ومتزامنة مع قاعدة البيانات ✅ (زر التفعيل ووضع التشغيل بيتحفظوا فوراً)'}
+            </div>
+            <button
+              onClick={handleSaveConfig}
+              disabled={busy || savingQuick}
+              className={`flex items-center gap-2 px-5 py-2 rounded-xl font-black text-xs transition disabled:opacity-60 ${isSettingsDirty ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm' : 'bg-slate-900 hover:bg-slate-800 text-white'}`}
+            >
+              <Save className="w-4 h-4" />
+              {busy ? 'جاري الحفظ...' : 'حفظ كل الإعدادات'}
+            </button>
+          </div>
+
           <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
             <h3 className="font-black text-slate-900">التشغيل ووضع الرد</h3>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -576,17 +631,34 @@ export const AiSalesAgentAdminSection: React.FC = () => {
                 <input
                   type="checkbox"
                   checked={Boolean(config.enabled)}
-                  onChange={e => setConfig({ ...config, enabled: e.target.checked })}
+                  disabled={savingQuick || busy}
+                  onChange={e => {
+                    const nextVal = e.target.checked;
+                    void handleQuickPatch(
+                      { enabled: nextVal },
+                      nextVal ? 'تم تفعيل مساعد المبيعات الذكي وحفظه ✅' : 'تم إيقاف مساعد المبيعات الذكي وحفظه ✅'
+                    );
+                  }}
                   className="w-4 h-4 accent-amber-500"
                 />
-                <span className="text-sm font-bold">تفعيل مساعد المبيعات الذكي</span>
+                <span className="text-sm font-bold">
+                  تفعيل مساعد المبيعات الذكي
+                  <span className="block text-[11px] font-normal text-slate-500">يُحفظ فوراً عند الضغط</span>
+                </span>
               </label>
 
               <label className="block text-xs font-bold text-slate-700">
-                وضع التشغيل
+                وضع التشغيل (يُحفظ فوراً)
                 <select
                   value={config.mode || 'live_all'}
-                  onChange={e => setConfig({ ...config, mode: e.target.value })}
+                  disabled={savingQuick || busy}
+                  onChange={e => {
+                    const nextMode = e.target.value;
+                    void handleQuickPatch(
+                      { mode: nextMode },
+                      'تم تحديث وضع التشغيل وحفظه فوراً ✅'
+                    );
+                  }}
                   className="mt-1 w-full border border-slate-300 rounded-xl p-2.5 text-sm bg-white"
                 >
                   <option value="live_all">رد على الكل فوراً (Live)</option>
@@ -622,8 +694,8 @@ export const AiSalesAgentAdminSection: React.FC = () => {
                 <input
                   type="number"
                   min={0}
-                  max={20}
-                  value={config.debounce_seconds ?? 5}
+                  max={5}
+                  value={config.debounce_seconds ?? 2}
                   onChange={e => setConfig({ ...config, debounce_seconds: Number(e.target.value) })}
                   className="mt-1 w-full border border-slate-300 rounded-xl p-2.5 text-sm"
                 />
@@ -642,10 +714,10 @@ export const AiSalesAgentAdminSection: React.FC = () => {
               </label>
             </div>
             <div className="flex flex-wrap gap-4 text-xs font-bold">
-              <label className="flex items-center gap-2"><input type="checkbox" checked={config.typing_enabled !== false} onChange={e => setConfig({ ...config, typing_enabled: e.target.checked })} /> محاكاة الكتابة (Typing)</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={config.mark_read_enabled !== false} onChange={e => setConfig({ ...config, mark_read_enabled: e.target.checked })} /> قراءة الرسائل (Blue Ticks)</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={config.reply_with_quote_when_nudged !== false} onChange={e => setConfig({ ...config, reply_with_quote_when_nudged: e.target.checked })} /> الرد بـ Quote على النقطة (.) والرسائل المقتبسة</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={config.abandoned_cart_followup_enabled !== false} onChange={e => setConfig({ ...config, abandoned_cart_followup_enabled: e.target.checked })} /> تذكير لطيف بالسلة المتروكة</label>
+              <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" disabled={savingQuick || busy} checked={config.typing_enabled !== false} onChange={e => void handleQuickPatch({ typing_enabled: e.target.checked }, 'تم حفظ خيار محاكاة الكتابة ✅')} /> محاكاة الكتابة (Typing)</label>
+              <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" disabled={savingQuick || busy} checked={config.mark_read_enabled !== false} onChange={e => void handleQuickPatch({ mark_read_enabled: e.target.checked }, 'تم حفظ خيار قراءة الرسائل ✅')} /> قراءة الرسائل (Blue Ticks)</label>
+              <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" disabled={savingQuick || busy} checked={config.reply_with_quote_when_nudged !== false} onChange={e => void handleQuickPatch({ reply_with_quote_when_nudged: e.target.checked }, 'تم حفظ خيار الرد بـ Quote ✅')} /> الرد بـ Quote على النقطة (.) والرسائل المقتبسة</label>
+              <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" disabled={savingQuick || busy} checked={config.abandoned_cart_followup_enabled !== false} onChange={e => void handleQuickPatch({ abandoned_cart_followup_enabled: e.target.checked }, 'تم حفظ خيار تذكير السلة المتروكة ✅')} /> تذكير لطيف بالسلة المتروكة</label>
             </div>
           </div>
 
