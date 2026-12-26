@@ -305,7 +305,8 @@ test('AdminShell exposes scraped_catalog section and ScrapedCatalogPanel renders
     react: React,
     'lucide-react': icons,
     '../../components/JoeStoreLogo': { JoeStoreLogo: () => null },
-    '../../utils/nlpSearch': { smartTextMatches: (q, t) => !q || String(t).toLowerCase().includes(String(q).toLowerCase()) }
+    '../../utils/nlpSearch': { smartTextMatches: (q, t) => !q || String(t).toLowerCase().includes(String(q).toLowerCase()) },
+    './adminSearchIndex': { normalizeAdminQuery: q => String(q || ''), searchAdminDeepIndex: () => [] }
   });
   const section = adminSections.find(s => s[0] === 'scraped_catalog');
   assert.ok(section, 'AdminShell must register scraped_catalog section');
