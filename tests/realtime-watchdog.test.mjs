@@ -440,12 +440,17 @@ test('clientWatchdog detects stale deploy chunk errors and reloads once with coo
     const cw = compile('src/utils/clientWatchdog.ts', { '../../lib/botShield.js': botShield });
     assert.equal(cw.isStaleChunkLoadError('Failed to fetch dynamically imported module: https://www.joestore-eg.com/assets/ProductDetails-abc.js'), true);
     assert.equal(cw.isStaleChunkLoadError('Importing a module script failed.'), true);
+    assert.equal(cw.isStaleChunkLoadError('Unable to preload CSS for /assets/Catalog-abc.css'), true);
     assert.equal(cw.isStaleChunkLoadError('ChunkLoadError: Loading chunk 12 failed.'), true);
     assert.equal(cw.isStaleChunkLoadError('Cannot read properties of undefined'), false);
 
     const t0 = 1_700_000_000_000;
+    assert.equal(cw.isStaleChunkReloadInProgress(t0), false);
     assert.equal(cw.tryReloadForStaleChunk(t0), true);
     assert.equal(reloads, 1);
+    assert.equal(cw.isStaleChunkReloadInProgress(t0 + 50), true);
+    assert.equal(cw.isStaleChunkReloadInProgress(t0 + 10_001), false);
+    assert.equal(cw.isStaleChunkReloadInProgress(t0 - 1), false);
 
     // Within 60s cooldown -> must NOT reload again so broken chunks still alert and never loop
     assert.equal(cw.tryReloadForStaleChunk(t0 + 10_000), false);
@@ -454,6 +459,9 @@ test('clientWatchdog detects stale deploy chunk errors and reloads once with coo
     // After 60s cooldown -> allowed again
     assert.equal(cw.tryReloadForStaleChunk(t0 + 61_000), true);
     assert.equal(reloads, 2);
+
+    cw.resetClientWatchdogState();
+    assert.equal(cw.isStaleChunkReloadInProgress(t0 + 61_050), false);
 
     // Offline -> must NOT auto-reload
     Object.defineProperty(globalThis, 'navigator', {
@@ -464,6 +472,60 @@ test('clientWatchdog detects stale deploy chunk errors and reloads once with coo
     assert.equal(reloads, 2);
   } finally {
     Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWindow });
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNavigator });
+  }
+});
+
+test('clientWatchdog vite:preloadError reloads without calling preventDefault', () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNavigator = globalThis.navigator;
+  const listeners = new Map();
+  const store = new Map();
+  let reloads = 0;
+
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      location: { pathname: '/catalog', reload: () => { reloads += 1; } },
+      sessionStorage: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => { store.set(k, String(v)); }
+      },
+      addEventListener: (type, fn) => { listeners.set(type, fn); },
+      removeEventListener: (type) => { listeners.delete(type); },
+      setTimeout: () => 0
+    }
+  });
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      readyState: 'loading',
+      visibilityState: 'visible',
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    }
+  });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { onLine: true }
+  });
+
+  try {
+    const cw = compile('src/utils/clientWatchdog.ts', { '../../lib/botShield.js': botShield });
+    const cleanup = cw.initClientWatchdog();
+    const preloadHandler = listeners.get('vite:preloadError');
+    assert.equal(typeof preloadHandler, 'function');
+
+    let prevented = false;
+    preloadHandler({ preventDefault: () => { prevented = true; } });
+    assert.equal(reloads, 1);
+    assert.equal(prevented, false);
+    assert.equal(cw.isStaleChunkReloadInProgress(), true);
+    cleanup();
+  } finally {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWindow });
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: prevDocument });
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNavigator });
   }
 });

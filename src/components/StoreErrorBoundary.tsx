@@ -1,5 +1,10 @@
 import React from 'react';
-import { isStaleChunkLoadError, reportBoundaryCrash, tryReloadForStaleChunk } from '../utils/clientWatchdog';
+import {
+  isStaleChunkLoadError,
+  isStaleChunkReloadInProgress,
+  reportBoundaryCrash,
+  tryReloadForStaleChunk
+} from '../utils/clientWatchdog';
 
 export class StoreErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -12,7 +17,7 @@ export class StoreErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    if (isStaleChunkLoadError(error?.message || '') && tryReloadForStaleChunk()) {
+    if (isStaleChunkLoadError(error?.message || '') && (isStaleChunkReloadInProgress() || tryReloadForStaleChunk())) {
       this.setState({ reloading: true });
       return;
     }
