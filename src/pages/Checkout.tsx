@@ -18,7 +18,8 @@ import {
   Map as MapIcon,
   Navigation,
   Wallet,
-  Coins
+  Coins,
+  MessageCircle
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -33,6 +34,8 @@ import { normalizePhone, isEgyptianPhone, isGoogleMapsUrl, coordsToGoogleMapsUrl
 import { calculateDepositAmount, resolveClientDepositSettings } from '../utils/deposit';
 import { reverseGeocodeCoords } from '../utils/egyptLocation';
 import { initMetaPixel, trackMetaEvent } from '../utils/metaPixel';
+import { generateWhatsAppWebLink } from '../utils/whatsappService';
+import { ASK_PRICE_WHATSAPP_AR, ASK_PRICE_WHATSAPP_EN } from '../utils/amazonEnricher';
 import { hasAnalyticsConsent, initGa4, trackGa4BeginCheckout } from '../utils/analytics';
 import { getOrCaptureVisitorAttribution } from '../utils/visitorAttribution';
 import { neonDb } from '../services/neonDb';
@@ -197,6 +200,47 @@ export const Checkout: React.FC = () => {
       }
     }
   }, [user]);
+
+  if (settings?.hide_all_prices === true) {
+    const waUrl = generateWhatsAppWebLink(
+      settings?.store_whatsapp || '201554826209',
+      language === 'ar'
+        ? 'أهلاً، عاوز أسأل عن أسعار المنتجات وإتمام طلبي عبر الواتساب.'
+        : "Hi, I'd like to ask about product prices and complete my order via WhatsApp."
+    );
+    return (
+      <div className="max-w-md mx-auto my-16 p-8 rounded-3xl bg-white border border-emerald-200 text-center space-y-4">
+        <div className="w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-700 mx-auto">
+          <MessageCircle className="w-8 h-8" />
+        </div>
+        <h2 className="text-xl font-bold text-slate-900 font-cairo">
+          {language === 'ar' ? ASK_PRICE_WHATSAPP_AR : ASK_PRICE_WHATSAPP_EN}
+        </h2>
+        <p className="text-xs text-slate-600 font-cairo leading-relaxed">
+          {language === 'ar'
+            ? 'الأسعار غير معروضة حالياً على المتجر. تواصل معنا عبر الواتساب وسنرد عليك بأحدث الأسعار وتأكيد طلبك فوراً.'
+            : 'Prices are currently not listed on the store. Message us on WhatsApp for the latest prices and to confirm your order.'}
+        </p>
+        <div className="flex flex-col gap-2">
+          <a
+            href={waUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>{language === 'ar' ? ASK_PRICE_WHATSAPP_AR : ASK_PRICE_WHATSAPP_EN}</span>
+          </a>
+          <button
+            onClick={() => navigate('catalog')}
+            className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs"
+          >
+            {language === 'ar' ? 'العودة لتصفح المنتجات' : 'Back to Catalog'}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (cart.length === 0) {
     return (

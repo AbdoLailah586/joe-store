@@ -850,7 +850,9 @@ test('CartDrawer renders as a compact floating bottom box with Continue, Preview
     './DetailsDialog': { InfoButton: ({ children }) => React.createElement('span', null, children) },
     '../utils/detailModels': { productDetail: () => ({ title: 'x', description: 'y' }) },
     '../utils/imageUrl': { getOptimizedImageUrl: (u) => u, getImageFallbackUrl: () => '/product-placeholder.svg' },
-    './ProductWatermark': { ProductWatermark: () => null }
+    './ProductWatermark': { ProductWatermark: () => null },
+    '../utils/amazonEnricher': { ASK_PRICE_WHATSAPP_AR: 'اسأل عن السعر عبر الواتساب', ASK_PRICE_WHATSAPP_EN: 'Ask for price via WhatsApp' },
+    '../utils/whatsappService': { generateWhatsAppWebLink: (p, t) => `https://wa.me/${p}?text=${encodeURIComponent(t)}` }
   });
 
   const html = renderToString(React.createElement(CartDrawer));
@@ -926,7 +928,9 @@ test('free_shipping_enabled flag controls server shipping and CartDrawer free sh
     './DetailsDialog': { InfoButton: ({ children }) => React.createElement('span', null, children) },
     '../utils/detailModels': { productDetail: () => ({ title: 'x', description: 'y' }) },
     '../utils/imageUrl': { getOptimizedImageUrl: (u) => u, getImageFallbackUrl: () => '/product-placeholder.svg' },
-    './ProductWatermark': { ProductWatermark: () => null }
+    './ProductWatermark': { ProductWatermark: () => null },
+    '../utils/amazonEnricher': { ASK_PRICE_WHATSAPP_AR: 'اسأل عن السعر عبر الواتساب', ASK_PRICE_WHATSAPP_EN: 'Ask for price via WhatsApp' },
+    '../utils/whatsappService': { generateWhatsAppWebLink: (p, t) => `https://wa.me/${p}?text=${encodeURIComponent(t)}` }
   });
 
   const html = renderToString(React.createElement(CartDrawer));
@@ -1159,6 +1163,8 @@ test('Home displays top points banner when enabled and hides it when disabled; P
       '../utils/browserStorage': { readStoredArray: () => [], writeStoredJson: () => true },
       '../utils/imageUrl': { getOptimizedImageUrl: u => u, getImageFallbackUrl: () => '/product-placeholder.svg' },
       '../utils/productSorting': { sortCatalogProducts: arr => arr },
+      '../utils/amazonEnricher': { ASK_PRICE_WHATSAPP_AR: 'اسأل عن السعر عبر الواتساب', ASK_PRICE_WHATSAPP_EN: 'Ask for price via WhatsApp' },
+      '../utils/whatsappService': { generateWhatsAppWebLink: (p, t) => `https://wa.me/${p}?text=${encodeURIComponent(t)}` },
       '../utils/categories': { CHARGING_SUBSECTIONS: [], STORE_CATEGORIES: [], countProductsInCategory: () => 0, productMatchesCategory: () => true }
     });
     return renderToString(React.createElement(Home));

@@ -6,6 +6,7 @@ export const defaultSettings: StoreSettings = {
   store_name_en: 'JOE STORE',
   store_phone: '01554826209',
   store_whatsapp: '201554826209',
+  hide_all_prices: false,
   store_email: 'abdolailah586@gmail.com',
   store_address_ar: 'المنصورة – شارع الإمام محمد عبده – ناصية آمون.',
   store_address_en: 'El Mansoura – Imam Mohamed Abdo Street – Amon Corner.',
@@ -406,4 +407,34 @@ export const buildDefaultWhatsAppMessage = (
 export const generateWhatsAppWebLink = (phone: string, text: string): string => {
   const formattedPhone = formatPhoneForWhatsApp(phone);
   return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`;
+};
+
+export const buildWhatsAppPriceInquiryUrl = (
+  phone: string,
+  product: { id?: string; sku?: string; name_ar?: string; name_en?: string },
+  language: string = 'ar',
+  pageUrl?: string
+): string => {
+  const ar = language === 'ar';
+  const name = (ar ? (product.name_ar || product.name_en) : (product.name_en || product.name_ar)) || '';
+  const code = product.sku || product.id || '';
+  const resolvedUrl =
+    pageUrl ||
+    (typeof window !== 'undefined' && product.id
+      ? `${window.location.origin}/product/${encodeURIComponent(product.id)}`
+      : '');
+  const lines = ar
+    ? [
+        'أهلاً، عاوز أسأل عن سعر المنتج ده:',
+        name,
+        code ? `كود المنتج: ${code}` : '',
+        resolvedUrl
+      ]
+    : [
+        "Hi, I'd like to ask about the price for:",
+        name,
+        code ? `SKU: ${code}` : '',
+        resolvedUrl
+      ];
+  return generateWhatsAppWebLink(phone || '201554826209', lines.filter(Boolean).join('\n'));
 };

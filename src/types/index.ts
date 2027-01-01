@@ -449,6 +449,7 @@ export interface StoreSettings {
   store_phone: string;
   store_whatsapp: string;
   out_of_stock_mode?: 'hide' | 'whatsapp_inquiry';
+  hide_all_prices?: boolean;
   store_email?: string;
   store_address_ar: string;
   store_address_en: string;

@@ -22,7 +22,7 @@ import { useProductInfo } from "./useProductInfo";
 import { hasProductWarranty, formatProductWarranty } from "../utils/detailModels";
 import { normalizeProductImage, getOptimizedImageUrl, getImageFallbackUrl } from "../utils/imageUrl";
 import { ProductWatermark } from "./ProductWatermark";
-import { generateWhatsAppWebLink } from "../utils/whatsappService";
+import { generateWhatsAppWebLink, buildWhatsAppPriceInquiryUrl } from "../utils/whatsappService";
 
 export const ProductCard: React.FC<{ product: Product; priority?: boolean; highlighted?: boolean }> = React.memo(({ product, priority = false, highlighted = false }) => {
   const {
@@ -39,9 +39,13 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; highl
   const ar = language === "ar";
   const name = (ar ? product.name_ar : product.name_en) || product.name_ar;
   const liked = isInWishlist(product.id);
-  const purchasable = canPurchaseProduct(product);
+  const hideAllPrices = settings?.hide_all_prices === true;
+  const purchasable = canPurchaseProduct(product, hideAllPrices);
   const notice = productNotice(product, language);
-  const displayedPrice = priceLabel(product, language, formatPrice);
+  const displayedPrice = priceLabel(product, language, formatPrice, hideAllPrices);
+  const priceInquiryUrl = hideAllPrices
+    ? buildWhatsAppPriceInquiryUrl(settings?.store_whatsapp || '201554826209', product, language)
+    : '';
   const stock = product.stock > 0 && product.in_stock !== false;
   const outOfStockMode = settings?.out_of_stock_mode;
   if (!stock && outOfStockMode === 'hide') return null;
@@ -154,7 +158,7 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; highl
           </div>
         )}
         <div className="joe-product-badges">
-          {product.discount_percentage > 0 ? (
+          {!hideAllPrices && product.discount_percentage > 0 ? (
             <button type="button" onClick={showPrice} className="joe-discount" aria-label={ar ? "تفاصيل الخصم" : "Discount details"}>−{product.discount_percentage}%</button>
           ) : (
             condition && <button type="button" onClick={showProductInfo}>{condition}</button>
@@ -230,9 +234,23 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; highl
         )}
         <div className="joe-product-purchase">
           <div className="joe-product-price">
-            <button type="button" onClick={showPrice} aria-label={ar ? `تفاصيل سعر ${name}` : `Price details for ${name}`}><strong>{displayedPrice}</strong></button>
-            {product.original_price > product.price && product.price > 0 && (
-              <button type="button" onClick={showPrice}><del>{formatPrice(product.original_price)}</del></button>
+            {hideAllPrices ? (
+              <a
+                href={priceInquiryUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-emerald-700 hover:text-emerald-800 hover:underline font-extrabold text-[11px] sm:text-xs leading-snug inline-flex items-center gap-1"
+              >
+                <MessageCircle size={13} className="shrink-0" />
+                <span>{displayedPrice}</span>
+              </a>
+            ) : (
+              <>
+                <button type="button" onClick={showPrice} aria-label={ar ? `تفاصيل سعر ${name}` : `Price details for ${name}`}><strong>{displayedPrice}</strong></button>
+                {product.original_price > product.price && product.price > 0 && (
+                  <button type="button" onClick={showPrice}><del>{formatPrice(product.original_price)}</del></button>
+                )}
+              </>
             )}
           </div>
           <button type="button" onClick={showStock} className={`joe-product-stock ${stock ? "is-available" : ""}`}>
@@ -246,7 +264,17 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; highl
           </button>
         </div>
         <div className="joe-product-actions">
-          {!stock && outOfStockMode === 'whatsapp_inquiry' ? (
+          {hideAllPrices ? (
+            <a
+              href={priceInquiryUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 px-3 transition"
+            >
+              <MessageCircle size={15} />
+              <span>{ar ? "اسأل عن السعر عبر الواتساب" : "Ask for price via WhatsApp"}</span>
+            </a>
+          ) : !stock && outOfStockMode === 'whatsapp_inquiry' ? (
             <a
               href={whatsappInquiryUrl}
               target="_blank"

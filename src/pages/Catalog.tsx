@@ -63,6 +63,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
   const { t, language, formatPrice } = useLanguage();
   const { openDetails } = useDetails();
   const isAr = language === 'ar';
+  const hideAllPrices = settings?.hide_all_prices === true;
   const lastTrackedCategory = useRef<string>('');
   useEffect(() => {
     if (mode === 'catalog' && selectedCategory && selectedCategory !== 'all' && lastTrackedCategory.current !== selectedCategory) {
@@ -152,10 +153,10 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
       (minBatteryHealth > 0 ? 1 : 0) +
       (storages.length > 0 && selectedStorage !== 'all' ? 1 : 0) +
       (selectedBrand !== 'all' ? 1 : 0) +
-      (Number.isFinite(maxPrice) && maxPrice < priceCeiling ? 1 : 0) +
+      (!hideAllPrices && Number.isFinite(maxPrice) && maxPrice < priceCeiling ? 1 : 0) +
       (availableOnly ? 1 : 0) +
       (searchQuery.trim() ? 1 : 0);
-  }, [selectedCategory, selectedSubSection, selectedDeviceBrand, selectedDeviceModel, selectedCondition, minBatteryHealth, storages.length, selectedStorage, selectedBrand, maxPrice, priceCeiling, availableOnly, searchQuery]);
+  }, [selectedCategory, selectedSubSection, selectedDeviceBrand, selectedDeviceModel, selectedCondition, minBatteryHealth, storages.length, selectedStorage, selectedBrand, maxPrice, priceCeiling, hideAllPrices, availableOnly, searchQuery]);
 
   // Dynamic Categories list from settings or curated taxonomy
   const categoriesList = useMemo(() => {
@@ -232,14 +233,15 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
   };
 
   // Filtered & Sorted Products (powered by background Bilingual NLP Search Engine + Keyboard Layout Recovery)
+  const effectiveSort = hideAllPrices && (sortBy === 'price_asc' || sortBy === 'price_desc') ? 'newest' : sortBy;
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim();
     const baseMatched = products.filter(p => {
       if (p.is_active === false) return false;
       if (mode === 'wishlist' && !wishlist.includes(p.id)) return false;
-      if (mode === 'deals' && !(p.price > 0 && ((p.original_price || 0) > p.price || p.is_flash_sale))) return false;
+      if (mode === 'deals' && !(hideAllPrices ? Boolean(p.is_flash_sale) : (p.price > 0 && ((p.original_price || 0) > p.price || p.is_flash_sale)))) return false;
       if (mode === 'recent' && !recentIds.includes(p.id)) return false;
-      if (availableOnly && !(p.in_stock && p.stock > 0 && p.price > 0)) return false;
+      if (availableOnly && !(p.in_stock && p.stock > 0 && (hideAllPrices || p.price > 0))) return false;
       if (!productMatchesCategory(p, selectedCategory)) return false;
       if (selectedSubSection !== 'all' && !productMatchesSubsection(p, selectedSubSection)) return false;
       if ((selectedDeviceBrand !== 'all' || selectedDeviceModel !== 'all') && !productMatchesCaseFilter(p, selectedDeviceBrand, selectedDeviceModel)) return false;
@@ -248,31 +250,31 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
       if (minBatteryHealth > 0) {
         if (!p.battery_health || p.battery_health < minBatteryHealth) return false;
       }
-      if (p.price > maxPrice) return false;
+      if (!hideAllPrices && p.price > maxPrice) return false;
       if (storages.length > 0 && selectedStorage !== 'all' && p.storage !== selectedStorage && !p.available_storages?.includes(selectedStorage)) return false;
       return true;
     });
 
     if (!q) {
-      return sortCatalogProducts(baseMatched, sortBy);
+      return sortCatalogProducts(baseMatched, effectiveSort);
     }
 
     const baseIdSet = new Set(baseMatched.map(p => p.id));
     const engine = getJoeStoreSearchEngine(products);
     const nlpRes = engine.search(q, {
       topK: products.length,
-      sortOverride: sortBy !== 'newest' && sortBy !== 'featured'
-        ? (sortBy === 'rating' ? 'rating_desc' : sortBy)
+      sortOverride: effectiveSort !== 'newest' && effectiveSort !== 'featured'
+        ? (effectiveSort === 'rating' ? 'rating_desc' : effectiveSort)
         : undefined,
     });
     const matched = nlpRes.results
       .map(h => h.item)
       .filter(p => baseIdSet.has(p.id));
 
-    return sortBy === 'newest'
+    return effectiveSort === 'newest'
       ? matched
-      : sortCatalogProducts(matched, sortBy);
-  }, [products, selectedCategory, selectedSubSection, selectedDeviceBrand, selectedDeviceModel, selectedBrand, selectedCondition, minBatteryHealth, maxPrice, selectedStorage, searchQuery, sortBy, availableOnly, mode, wishlist, recentIds.join()]);
+      : sortCatalogProducts(matched, effectiveSort);
+  }, [products, selectedCategory, selectedSubSection, selectedDeviceBrand, selectedDeviceModel, selectedBrand, selectedCondition, minBatteryHealth, maxPrice, hideAllPrices, selectedStorage, searchQuery, effectiveSort, availableOnly, mode, wishlist, recentIds.join()]);
 
   const filterKey = JSON.stringify([selectedCategory, selectedSubSection, selectedDeviceBrand, selectedDeviceModel, selectedBrand, selectedCondition, minBatteryHealth, maxPrice, selectedStorage, searchQuery, sortBy, availableOnly, pageSize, mode]);
   const previousFilters = useRef(filterKey);
@@ -400,7 +402,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
           <span className="joe-eyebrow">{isAr ? 'تفاصيل تكمل يومك / JOE COLLECTION' : 'THE JOE COLLECTION / EVERYDAY UPGRADES'}</span>
           <h1 ref={catalogTitle} style={{ scrollMarginTop: 'calc(var(--store-header-height, 160px) + 20px)' }} className="text-2xl sm:text-3xl font-black text-slate-900 font-cairo flex items-center gap-2">
             <span key={language} data-split-title>{title}</span>
-            <button type="button" onClick={() => openDetails({ title: isAr ? 'تفاصيل نتائج الكتالوج' : 'Catalog results', description: isAr ? 'المنتجات المطابقة للفلاتر والبحث الحاليين. اضغط على الاسم لفتح صفحة المنتج.' : 'Products matching the current filters and search. Select a name to open its page.', rows: productRows(filteredProducts, formatPrice, p => navigate('product', p.id), false, language) })} className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 font-bold border border-amber-500/30 hover:underline">
+            <button type="button" onClick={() => openDetails({ title: isAr ? 'تفاصيل نتائج الكتالوج' : 'Catalog results', description: isAr ? 'المنتجات المطابقة للفلاتر والبحث الحاليين. اضغط على الاسم لفتح صفحة المنتج.' : 'Products matching the current filters and search. Select a name to open its page.', rows: productRows(filteredProducts, formatPrice, p => navigate('product', p.id), false, language, hideAllPrices) })} className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 font-bold border border-amber-500/30 hover:underline">
               {filteredProducts.length} {isAr ? 'منتج' : 'items'}
             </button>
           </h1>
@@ -433,14 +435,14 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
           <div className="flex items-center gap-2 bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs">
             <span className="text-slate-600 font-cairo">{t('sortBy')}:</span>
             <select
-              value={sortBy}
+              value={effectiveSort}
               onChange={(e) => setSortBy(e.target.value as any)}
               className="bg-transparent text-slate-900 font-bold font-cairo focus:outline-none cursor-pointer"
             >
               <option value="newest" className="bg-slate-100">{language === 'ar' ? 'الأحدث إضافة (الافتراضي)' : 'Newest First (Default)'}</option>
               <option value="featured" className="bg-slate-100">{t('sortFeatured')}</option>
-              <option value="price_asc" className="bg-slate-100">{t('sortPriceAsc')}</option>
-              <option value="price_desc" className="bg-slate-100">{t('sortPriceDesc')}</option>
+              {!hideAllPrices && <option value="price_asc" className="bg-slate-100">{t('sortPriceAsc')}</option>}
+              {!hideAllPrices && <option value="price_desc" className="bg-slate-100">{t('sortPriceDesc')}</option>}
               <option value="rating" className="bg-slate-100">{t('sortRating')}</option>
             </select>
           </div>
@@ -578,6 +580,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
           </div>
 
           {/* Max Price Slider */}
+          {!hideAllPrices && (
           <div className="pt-3 border-t border-slate-200">
             <div className="flex items-center justify-between mb-2">
               <h4 className="text-xs font-bold text-slate-600 font-cairo">
@@ -597,6 +600,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
               className="w-full accent-amber-500 bg-slate-100 rounded-lg cursor-pointer"
             />
           </div>
+          )}
 
           {/* Storage Filter */}
           {renderStorageFilter('desktop')}
@@ -1042,6 +1046,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
               </div>
 
               {/* Max Price Slider */}
+              {!hideAllPrices && (
               <div className="pt-3 border-t border-slate-200">
                 <div className="flex items-center justify-between mb-1.5">
                   <h4 className="text-xs font-bold text-slate-700">
@@ -1061,6 +1066,7 @@ export const Catalog: React.FC<{ mode?: 'catalog' | 'wishlist' | 'deals' | 'rece
                   className="w-full accent-amber-500 bg-slate-100 rounded-lg cursor-pointer"
                 />
               </div>
+              )}
 
               {/* Storage */}
               {renderStorageFilter('mobile')}

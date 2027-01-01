@@ -25,6 +25,7 @@ import {
   CheckCircle,
   Coins,
   Gift,
+  MessageCircle,
 } from "lucide-react";
 import { useStore } from "../context/StoreContext";
 import { useLanguage } from "../context/LanguageContext";
@@ -40,6 +41,8 @@ import { useDetails } from "../components/DetailsDialog";
 import { readStoredArray, writeStoredJson } from "../utils/browserStorage";
 import { getOptimizedImageUrl, getImageFallbackUrl } from "../utils/imageUrl";
 import { sortCatalogProducts } from "../utils/productSorting";
+import { ASK_PRICE_WHATSAPP_AR, ASK_PRICE_WHATSAPP_EN } from "../utils/amazonEnricher";
+import { generateWhatsAppWebLink } from "../utils/whatsappService";
 import {
   CHARGING_SUBSECTIONS,
   STORE_CATEGORIES,
@@ -545,7 +548,22 @@ export const Home: React.FC = () => {
                         </p>
 
                         <div className="flex items-center gap-2 sm:gap-3 pt-0.5 sm:pt-1 flex-wrap">
-                          {slide.price && (
+                          {settings?.hide_all_prices === true ? (
+                            <a
+                              href={generateWhatsAppWebLink(
+                                settings?.store_whatsapp || '201554826209',
+                                ar
+                                  ? `أهلاً، عاوز أسأل عن السعر والعروض المتاحة:\n${slide.title_ar || ''}`
+                                  : `Hi, I'd like to ask about prices and offers for:\n${slide.title_en || slide.title_ar || ''}`
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black text-emerald-700 hover:text-emerald-800 hover:underline"
+                            >
+                              <MessageCircle className="w-4 h-4 shrink-0" />
+                              <span>{ar ? ASK_PRICE_WHATSAPP_AR : ASK_PRICE_WHATSAPP_EN}</span>
+                            </a>
+                          ) : slide.price && (
                             <div className="flex items-baseline gap-1.5 sm:gap-2">
                               <strong className="text-sm xs:text-base sm:text-2xl md:text-3xl font-black text-slate-950 font-outfit">
                                 {slide.price} {ar ? "ج.م" : "EGP"}

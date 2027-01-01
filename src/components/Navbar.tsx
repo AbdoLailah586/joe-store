@@ -242,7 +242,7 @@ export const Navbar: React.FC = () => {
                     />
                     <span>
                       <strong>{ar ? p.name_ar : p.name_en}</strong>
-                      <small>{priceLabel(p, language, formatPrice)}</small>
+                      <small>{priceLabel(p, language, formatPrice, settings?.hide_all_prices === true)}</small>
                     </span>
                   </button>
                 ))}

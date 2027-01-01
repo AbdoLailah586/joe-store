@@ -153,6 +153,7 @@ export function buildProductJsonLd(origin: string, product: Product, settings: P
     : (product.warranty_months > 0
       ? `${displayName} available with ${product.warranty_months}-month warranty at JOE Store, El Mansoura.`
       : `${displayName} available at JOE Store, El Mansoura.`);
+  const hideAllPrices = settings.hide_all_prices === true;
   const schema: Record<string, any> = {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -169,8 +170,7 @@ export function buildProductJsonLd(origin: string, product: Product, settings: P
     offers: {
       '@type': 'Offer',
       url: productUrl,
-      priceCurrency: 'EGP',
-      price: Number(product.price || 0),
+      ...(hideAllPrices ? {} : { priceCurrency: 'EGP', price: Number(product.price || 0) }),
       availability: product.in_stock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       seller: { '@type': 'Organization', name: ar ? (settings.store_name_ar || 'جو ستور') : (settings.store_name_en || 'JOE Store') }
     }

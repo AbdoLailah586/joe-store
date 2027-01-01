@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Trash2, ShoppingBag, Plus, Minus, Truck, CheckCircle2, Bell } from 'lucide-react';
+import { X, Trash2, ShoppingBag, Plus, Minus, Truck, CheckCircle2, Bell, MessageCircle } from 'lucide-react';
 import {
   getBrowserNotificationPermission,
   requestCartBrowserNotificationPermission,
@@ -11,6 +11,8 @@ import { InfoButton } from './DetailsDialog';
 import { productDetail } from '../utils/detailModels';
 import { getOptimizedImageUrl, getImageFallbackUrl } from '../utils/imageUrl';
 import { ProductWatermark } from './ProductWatermark';
+import { ASK_PRICE_WHATSAPP_AR, ASK_PRICE_WHATSAPP_EN } from '../utils/amazonEnricher';
+import { generateWhatsAppWebLink } from '../utils/whatsappService';
 
 export const CartDrawer: React.FC = () => {
   const {
@@ -33,6 +35,7 @@ export const CartDrawer: React.FC = () => {
   const hasCustomerPhone = Boolean(authUser?.phone && authUser.phone.replace(/\D/g, '').length >= 10);
 
   const totalCount = cart.reduce((s, i) => s + i.quantity, 0);
+  const hideAllPrices = settings?.hide_all_prices === true;
   const freeShippingThreshold = settings.free_shipping_threshold ?? 2500;
   const freeShippingEnabled = settings.free_shipping_enabled !== false && freeShippingThreshold > 0;
   const remainingForFreeShipping = freeShippingEnabled ? Math.max(0, freeShippingThreshold - cartSubtotal) : Number.POSITIVE_INFINITY;
@@ -106,7 +109,7 @@ export const CartDrawer: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {cart.length > 0 && (
+            {cart.length > 0 && !hideAllPrices && (
               <InfoButton
                 details={basketDetails}
                 className="font-outfit font-extrabold text-xs sm:text-sm text-amber-700"
@@ -126,7 +129,7 @@ export const CartDrawer: React.FC = () => {
         </div>
 
         {/* Slim Free-Shipping Progress */}
-        {cart.length > 0 && freeShippingEnabled && (
+        {cart.length > 0 && !hideAllPrices && freeShippingEnabled && (
           <div className="px-3.5 py-1.5 bg-amber-500/10 border-b border-amber-500/20 text-[11px]">
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="flex items-center gap-1.5 text-amber-800 font-semibold truncate">
@@ -209,7 +212,7 @@ export const CartDrawer: React.FC = () => {
 
                   <div className="flex-1 min-w-0">
                     <h4 className="text-xs font-bold text-slate-900 line-clamp-1">
-                      <InfoButton details={productDetail(item.product, language, formatPrice)}>
+                      <InfoButton details={productDetail(item.product, language, formatPrice, false, hideAllPrices)}>
                         {language === 'ar' ? item.product.name_ar : item.product.name_en}
                       </InfoButton>
                     </h4>
@@ -218,8 +221,10 @@ export const CartDrawer: React.FC = () => {
                         <span className="font-outfit font-semibold text-amber-700">{item.selected_storage}</span>
                       )}
                       {item.selected_color && <span>• {item.selected_color}</span>}
-                      <span className="font-outfit font-bold text-slate-800">
-                        {formatPrice(item.product.price)}
+                      <span className={hideAllPrices ? 'font-bold text-emerald-700' : 'font-outfit font-bold text-slate-800'}>
+                        {hideAllPrices
+                          ? (language === 'ar' ? ASK_PRICE_WHATSAPP_AR : ASK_PRICE_WHATSAPP_EN)
+                          : formatPrice(item.product.price)}
                       </span>
                     </div>
                   </div>
@@ -264,7 +269,7 @@ export const CartDrawer: React.FC = () => {
             </div>
 
             {/* Expandable Cart Breakdown */}
-            {showSummary && (
+            {showSummary && !hideAllPrices && (
               <div
                 data-testid="floating-cart-summary"
                 className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-700 space-y-1.5 text-[11px]"
@@ -319,32 +324,51 @@ export const CartDrawer: React.FC = () => {
 
             {/* Compact Footer Actions */}
             <div className="px-3.5 py-2.5 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="floating-cart-checkout"
-                onClick={() => {
-                  setIsCartOpen(false);
-                  navigate('checkout');
-                }}
-                className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-glow-gold active:scale-95 transition-all"
-              >
-                <span>{language === 'ar' ? 'إتمام الطلب' : 'Checkout'}</span>
-              </button>
+              {hideAllPrices ? (
+                <a
+                  href={generateWhatsAppWebLink(
+                    settings?.store_whatsapp || '201554826209',
+                    language === 'ar'
+                      ? `أهلاً، عاوز أسأل عن أسعار المنتجات دي في سلتي:\n${cart.map(i => `- ${i.product.name_ar} (×${i.quantity})`).join('\n')}`
+                      : `Hi, I'd like to ask about prices for items in my cart:\n${cart.map(i => `- ${i.product.name_en || i.product.name_ar} (×${i.quantity})`).join('\n')}`
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>{language === 'ar' ? ASK_PRICE_WHATSAPP_AR : ASK_PRICE_WHATSAPP_EN}</span>
+                </a>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    data-testid="floating-cart-checkout"
+                    onClick={() => {
+                      setIsCartOpen(false);
+                      navigate('checkout');
+                    }}
+                    className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-glow-gold active:scale-95 transition-all"
+                  >
+                    <span>{language === 'ar' ? 'إتمام الطلب' : 'Checkout'}</span>
+                  </button>
 
-              <button
-                type="button"
-                data-testid="floating-cart-preview"
-                aria-expanded={showSummary}
-                onClick={() => setShowSummary(prev => !prev)}
-                className={`py-2 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all ${
-                  showSummary
-                    ? 'border-amber-500 bg-amber-50 text-amber-800'
-                    : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                }`}
-              >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span>{language === 'ar' ? 'معاينة السلة' : 'Preview'}</span>
-              </button>
+                  <button
+                    type="button"
+                    data-testid="floating-cart-preview"
+                    aria-expanded={showSummary}
+                    onClick={() => setShowSummary(prev => !prev)}
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all ${
+                      showSummary
+                        ? 'border-amber-500 bg-amber-50 text-amber-800'
+                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                    }`}
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>{language === 'ar' ? 'معاينة السلة' : 'Preview'}</span>
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"

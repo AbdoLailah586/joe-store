@@ -117,28 +117,38 @@ export default async function handler(req, res) {
   let product = FALLBACK_PRODUCTS[productId] || null;
 
   // Query Neon DB if product not in fallback dictionary and DATABASE_URL is available
+  let hideAllPrices = false;
   const DB_URL = process.env.DATABASE_URL || process.env.VITE_DATABASE_URL || '';
-  if (!product && DB_URL && productId) {
+  if (DB_URL) {
     try {
       const sql = neon(DB_URL);
-      const rows = await sql`
-        SELECT
-          id,
-          name_ar,
-          name_en,
-          brand,
-          price,
-          old_price AS original_price,
-          images,
-          COALESCE(specs->'__product_data'->>'sku', id) AS sku,
-          COALESCE(specs->'__product_data'->>'description_ar', specs->>'description_ar', name_ar) AS description_ar
-        FROM products
-        WHERE is_active = true
-          AND (id = ${productId} OR specs->'__product_data'->>'sku' = ${productId})
+      const settingsRows = await sql`
+        SELECT settings->'hide_all_prices' AS hide_all_prices
+        FROM store_settings
+        WHERE id = 'main'
         LIMIT 1;
-      `;
-      if (rows && rows.length > 0) {
-        product = rows[0];
+      `.catch(() => []);
+      hideAllPrices = settingsRows?.[0]?.hide_all_prices === true;
+      if (!product && productId) {
+        const rows = await sql`
+          SELECT
+            id,
+            name_ar,
+            name_en,
+            brand,
+            price,
+            old_price AS original_price,
+            images,
+            COALESCE(specs->'__product_data'->>'sku', id) AS sku,
+            COALESCE(specs->'__product_data'->>'description_ar', specs->>'description_ar', name_ar) AS description_ar
+          FROM products
+          WHERE is_active = true
+            AND (id = ${productId} OR specs->'__product_data'->>'sku' = ${productId})
+          LIMIT 1;
+        `;
+        if (rows && rows.length > 0) {
+          product = rows[0];
+        }
       }
     } catch (err) {
       console.error('Error fetching product for OG:', err.message);
@@ -191,8 +201,12 @@ export default async function handler(req, res) {
 
   // Format product title and price
   const title = `${product.name_ar} | متجر جو ستور`;
-  const formattedPrice = product.price ? `${Number(product.price).toLocaleString('en-US')} ج.م` : '';
-  const desc = `السعر: ${formattedPrice} - ${product.description_ar || product.name_ar} - متوفر الآن لدى متجر جو ستور بالمنصورة مع ضمان معتمد.`;
+  const formattedPrice = hideAllPrices
+    ? 'اسأل عن السعر عبر الواتساب'
+    : (product.price ? `${Number(product.price).toLocaleString('en-US')} ج.م` : '');
+  const desc = hideAllPrices
+    ? `اسأل عن السعر عبر الواتساب - ${product.description_ar || product.name_ar} - متوفر الآن لدى متجر جو ستور بالمنصورة.`
+    : `السعر: ${formattedPrice} - ${product.description_ar || product.name_ar} - متوفر الآن لدى متجر جو ستور بالمنصورة مع ضمان معتمد.`;
 
   // Select primary image
   let rawImage = '';
@@ -217,7 +231,7 @@ export default async function handler(req, res) {
   const imageType = imageUrl.endsWith('.png') ? 'image/png' : 'image/jpeg';
   const safeImageUrl = escapeHtml(imageUrl);
   const safeCanonicalUrl = escapeHtml(canonicalUrl);
-  const safePrice = Number.isFinite(Number(product.price)) ? Number(product.price) : 0;
+  const safePrice = !hideAllPrices && Number.isFinite(Number(product.price)) ? Number(product.price) : 0;
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   // Cache response for 1 hour on Vercel CDN Edge nodes
@@ -237,8 +251,7 @@ export default async function handler(req, res) {
     offers: {
       '@type': 'Offer',
       url: canonicalUrl,
-      priceCurrency: 'EGP',
-      price: String(safePrice),
+      ...(hideAllPrices ? {} : { priceCurrency: 'EGP', price: String(safePrice) }),
       itemCondition: 'https://schema.org/NewCondition',
       availability: 'https://schema.org/InStock',
       seller: {

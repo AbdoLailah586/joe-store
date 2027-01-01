@@ -232,6 +232,9 @@ export const AdminDashboard: React.FC = () => {
   useEffect(() => { if (sessionReady && canAccessAdmin && !new URLSearchParams(window.location.search).has('section') && !canAccessSection(activeTab)) setSection(allowedSections[0] as AdminSection); }, [sessionReady, canAccessAdmin, allowedSections.join(',')]);
 
   const [productsSubTab, setProductsSubTab] = useState<'catalog' | 'categories' | 'reviews'>('catalog');
+  const [isHidePricesConfirmOpen, setIsHidePricesConfirmOpen] = useState(false);
+  const [isTogglingHidePrices, setIsTogglingHidePrices] = useState(false);
+  const [hidePricesNotice, setHidePricesNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
   const reviewsFetchedRef = useRef(false);
   const [settingsDraft, setSettingsDraft] = useState<Partial<typeof settings>>({});
@@ -958,8 +961,74 @@ export const AdminDashboard: React.FC = () => {
 
   if (!canAccessSection(activeTab)) return <AdminShell active={activeTab} allowed={allowedSections} onChange={setActiveTab} onVisit={() => navigate('home')} name={user?.name} language={language}><div role="alert" className="rounded-2xl border border-rose-200 bg-white p-8 space-y-4"><h2 className="font-black text-xl">{language === 'ar' ? 'ليس لديك صلاحية لهذا القسم' : 'No permission for this section'}</h2><p className="text-slate-600">{language === 'ar' ? 'اختار أحد الأقسام المسموحة من القائمة، أو اطلب من المدير تعديل صلاحيات حسابك.' : 'Select a permitted section from the menu or contact an admin.'}</p><button className="px-4 py-3 bg-amber-500 rounded-xl font-bold" onClick={() => setActiveTab(allowedSections[0] as AdminSection)}>{language === 'ar' ? 'فتح أول قسم مسموح' : 'Open First Permitted Section'}</button></div></AdminShell>;
 
+  const handleSetHideAllPrices = async (nextHide: boolean) => {
+    if (isTogglingHidePrices) return;
+    setIsTogglingHidePrices(true);
+    setHidePricesNotice(null);
+    try {
+      const ok = await updateSettings({ hide_all_prices: nextHide });
+      if (!ok) {
+        setHidePricesNotice({
+          type: 'err',
+          text: language === 'ar'
+            ? 'تعذر حفظ التغيير في الخادم. تأكد من اتصالك وصلاحياتك وحاول مرة أخرى.'
+            : 'Could not save the setting on the server. Check your connection and permissions and try again.'
+        });
+        return;
+      }
+      setIsHidePricesConfirmOpen(false);
+      setHidePricesNotice({
+        type: 'ok',
+        text: nextHide
+          ? (language === 'ar'
+              ? 'تم إخفاء كل الأسعار عن العملاء واستبدالها بعبارة «اسأل عن السعر عبر الواتساب». الأسعار الأصلية محفوظة بالكامل ويمكنك إظهارها بضغطة واحدة.'
+              : 'All storefront prices are now hidden and replaced with "Ask for price via WhatsApp". Original prices remain safely stored.')
+          : (language === 'ar'
+              ? 'تمت إعادة إظهار جميع أسعار المنتجات في المتجر بنجاح.'
+              : 'All product prices are now visible in the storefront again.')
+      });
+      window.setTimeout(() => setHidePricesNotice(null), 5000);
+    } finally {
+      setIsTogglingHidePrices(false);
+    }
+  };
+
   return (
     <AdminShell active={activeTab} allowed={allowedSections} onChange={setActiveTab} onVisit={() => navigate('home')} name={user?.name} language={language}><div className="space-y-6 font-cairo min-w-0">
+      {settings.hide_all_prices === true && (
+        <div
+          role="alert"
+          data-testid="admin-hide-all-prices-banner"
+          className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-400 text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+        >
+          <div className="flex items-start gap-2.5">
+            <MessageCircle className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+            <div>
+              <strong className="font-black block">
+                {language === 'ar'
+                  ? 'وضع «اسأل عن السعر عبر الواتساب» مفعّل حالياً على كل المنتجات'
+                  : 'Global "Ask for Price via WhatsApp" Mode Is Active'}
+              </strong>
+              <span className="text-[11px] text-emerald-900">
+                {language === 'ar'
+                  ? 'العملاء لا يرون أي أسعار حالياً ويظهر لهم «اسأل عن السعر عبر الواتساب». جميع الأسعار الأصلية محفوظة بأمان في قاعدة البيانات.'
+                  : 'Customers currently see "Ask for price via WhatsApp" instead of prices. All original prices remain safely preserved in the database.'}
+              </span>
+            </div>
+          </div>
+          {(canAccessSection('products') || canAccessSection('settings') || canAccessSection('overview')) && (
+            <button
+              type="button"
+              disabled={isTogglingHidePrices}
+              onClick={() => void handleSetHideAllPrices(false)}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <Eye className="w-4 h-4" />
+              <span>{isTogglingHidePrices ? (language === 'ar' ? 'جاري التنفيذ...' : 'Updating...') : (language === 'ar' ? 'إظهار كل الأسعار مرة أخرى' : 'Restore All Prices')}</span>
+            </button>
+          )}
+        </div>
+      )}
       {settings.deposit_settings?.allow_cod === true && (
         <div
           role="alert"
@@ -1147,6 +1216,33 @@ export const AdminDashboard: React.FC = () => {
                 <span>{t('bulkExcelImport')}</span>
               </button>
 
+              {/* One-Click Hide / Restore All Prices (Ask via WhatsApp) */}
+              {settings.hide_all_prices === true ? (
+                <button
+                  type="button"
+                  data-testid="toggle-hide-all-prices-btn"
+                  disabled={isTogglingHidePrices}
+                  onClick={() => void handleSetHideAllPrices(false)}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer disabled:opacity-50"
+                  title="إظهار كل أسعار المنتجات المحفوظة في المتجر مرة أخرى"
+                >
+                  <Eye className="w-4 h-4" />
+                  <span>{isTogglingHidePrices ? 'جاري التنفيذ...' : 'إظهار كل الأسعار'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="toggle-hide-all-prices-btn"
+                  disabled={isTogglingHidePrices}
+                  onClick={() => setIsHidePricesConfirmOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer disabled:opacity-50"
+                  title="إخفاء جميع أسعار المنتجات مؤقتاً واستبدالها بعبارة اسأل عن السعر عبر الواتساب"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>إخفاء كل الأسعار ← اسأل عبر الواتساب</span>
+                </button>
+              )}
+
               {/* Download Template */}
               <button
                 onClick={downloadSampleExcelTemplate}
@@ -1166,6 +1262,35 @@ export const AdminDashboard: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {/* Notice Banner for Hide All Prices Action */}
+          {hidePricesNotice && (
+            <div
+              role={hidePricesNotice.type === 'err' ? 'alert' : 'status'}
+              className={`p-3.5 rounded-2xl border text-xs font-extrabold flex items-center justify-between gap-3 ${
+                hidePricesNotice.type === 'ok'
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                  : 'bg-rose-50 border-rose-300 text-rose-900'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {hidePricesNotice.type === 'ok' ? (
+                  <CheckCircle className="w-4 h-4 text-emerald-700 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-rose-700 shrink-0" />
+                )}
+                <span>{hidePricesNotice.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHidePricesNotice(null)}
+                className="p-1 rounded-lg hover:bg-black/5 cursor-pointer"
+                aria-label="إغلاق الإشعار"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Products Catalog Manager (Table Inline Edit + Square Cards Grid) */}
           <ProductsCatalogManager
@@ -3703,6 +3828,65 @@ export const AdminDashboard: React.FC = () => {
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONFIRM HIDE ALL PRICES -> ASK VIA WHATSAPP */}
+      {isHidePricesConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !isTogglingHidePrices && setIsHidePricesConfirmOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="hide-prices-modal-title"
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 font-cairo"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
+                <MessageCircle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 id="hide-prices-modal-title" className="text-base font-black text-slate-900">
+                  إخفاء كل أسعار المنتجات مرة واحدة؟
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  سيتم إخفاء أسعار <strong className="text-slate-900">جميع المنتجات ({products.length})</strong> عن العملاء في المتجر واستبدالها بعبارة{' '}
+                  <strong className="text-emerald-700">«اسأل عن السعر عبر الواتساب»</strong> مع زر تواصل مباشر للواتساب، وإيقاف السلة وإتمام الطلب مؤقتاً.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-900 font-bold leading-relaxed flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+              <span>
+                اطمئن: لن يتم حذف أو تعديل أي سعر من قاعدة البيانات. الأسعار الأصلية ستبقى ظاهرة لك هنا في لوحة التحكم ويمكنك إظهارها مرة أخرى للعملاء بضغطة زر واحدة.
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="confirm-hide-all-prices-btn"
+                disabled={isTogglingHidePrices}
+                onClick={() => void handleSetHideAllPrices(true)}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
+              >
+                <EyeOff className="w-4 h-4" />
+                <span>{isTogglingHidePrices ? 'جاري الإخفاء...' : 'نعم، إخفاء كل الأسعار الآن'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isTogglingHidePrices}
+                onClick={() => setIsHidePricesConfirmOpen(false)}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                إلغاء
+              </button>
             </div>
           </div>
         </div>

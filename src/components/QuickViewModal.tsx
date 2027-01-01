@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { X, ShoppingCart, Heart, ShieldCheck, BatteryMedium, Star, Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, ShoppingCart, Heart, ShieldCheck, BatteryMedium, Star, Check, ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { canPurchaseProduct, productNotice, priceLabel } from '../utils/amazonEnricher';
+import { buildWhatsAppPriceInquiryUrl } from '../utils/whatsappService';
 import { useProductInfo } from './useProductInfo';
 import { formatProductWarranty, hasProductWarranty, isExplicitNoWarranty } from '../utils/detailModels';
 import { ProductSocialPostButtons } from './SocialIcons';
@@ -60,7 +61,11 @@ export const QuickViewModal: React.FC = () => {
   const product = quickViewProduct;
   const galleryImages = product.images && product.images.length > 0 ? product.images : ['/product-placeholder.svg'];
   const isLiked = isInWishlist(product.id);
-  const canPurchase = canPurchaseProduct(product);
+  const hideAllPrices = settings?.hide_all_prices === true;
+  const canPurchase = canPurchaseProduct(product, hideAllPrices);
+  const priceInquiryUrl = hideAllPrices
+    ? buildWhatsAppPriceInquiryUrl(settings?.store_whatsapp || '201554826209', product, language)
+    : '';
   const notice = productNotice(product, language);
 
   const handleAddToCart = () => {
@@ -198,19 +203,33 @@ export const QuickViewModal: React.FC = () => {
             {notice && <p className="mt-2 p-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-[11px] leading-relaxed text-amber-700 font-semibold">{notice}</p>}
 
             {/* Price Row */}
-            <div className="flex items-baseline gap-3 mt-2">
-              <span className="text-2xl font-black text-amber-700 font-outfit">
-                {priceLabel(product, language, formatPrice)}
-              </span>
-              {product.original_price > product.price && product.price > 0 && (
-                <span className="text-sm text-slate-500 line-through font-outfit">
-                  {formatPrice(product.original_price)}
-                </span>
-              )}
-              {product.discount_percentage > 0 && (
-                <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-700 border border-rose-500/30 text-xs font-bold font-outfit">
-                  {language === 'ar' ? `وفر ${product.discount_percentage}%` : `Save ${product.discount_percentage}%`}
-                </span>
+            <div className="flex items-baseline gap-3 mt-2 flex-wrap">
+              {hideAllPrices ? (
+                <a
+                  href={priceInquiryUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-sm sm:text-base font-black text-emerald-700 hover:text-emerald-800 hover:underline"
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  <span>{priceLabel(product, language, formatPrice, true)}</span>
+                </a>
+              ) : (
+                <>
+                  <span className="text-2xl font-black text-amber-700 font-outfit">
+                    {priceLabel(product, language, formatPrice)}
+                  </span>
+                  {product.original_price > product.price && product.price > 0 && (
+                    <span className="text-sm text-slate-500 line-through font-outfit">
+                      {formatPrice(product.original_price)}
+                    </span>
+                  )}
+                  {product.discount_percentage > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-700 border border-rose-500/30 text-xs font-bold font-outfit">
+                      {language === 'ar' ? `وفر ${product.discount_percentage}%` : `Save ${product.discount_percentage}%`}
+                    </span>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -306,6 +325,17 @@ export const QuickViewModal: React.FC = () => {
           {/* Action CTAs */}
           <div className="pt-3 border-t border-slate-200 space-y-2">
             <div className="flex gap-2">
+              {hideAllPrices ? (
+                <a
+                  href={priceInquiryUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 transition-all shadow-md"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>{language === 'ar' ? 'اسأل عن السعر عبر الواتساب' : 'Ask for price via WhatsApp'}</span>
+                </a>
+              ) : (
               <button
                 onClick={handleAddToCart}
                 disabled={addedAnimation || !canPurchase}
@@ -323,6 +353,7 @@ export const QuickViewModal: React.FC = () => {
                   </>
                 )}
               </button>
+              )}
 
               <button
                 onClick={() => toggleWishlist(product.id)}

@@ -1479,6 +1479,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Cart Operations
   const addToCart = (product: Product, quantity = 1, storage?: string, color?: string) => {
+    if (settingsRef.current?.hide_all_prices === true) return;
     if (product.is_active === false || !product.in_stock || product.price <= 0 || product.stock <= 0 || quantity <= 0) return;
     setCart(prev => {
       const matchIndex = prev.findIndex(item =>

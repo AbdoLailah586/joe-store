@@ -45,7 +45,7 @@ import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { ProductCard } from '../components/ProductCard';
 import { enrichProductData, canPurchaseProduct, productNotice, priceLabel, publicSpecs, getCategoryComparisonRows } from '../utils/amazonEnricher';
-import { generateWhatsAppWebLink } from '../utils/whatsappService';
+import { generateWhatsAppWebLink, buildWhatsAppPriceInquiryUrl } from '../utils/whatsappService';
 import { sortCatalogProducts } from '../utils/productSorting';
 import { neonDb } from '../services/neonDb';
 import {
@@ -388,11 +388,20 @@ export const ProductDetails: React.FC = () => {
     );
   }
 
+  const hideAllPrices = settings?.hide_all_prices === true;
   const isLiked = isInWishlist(product.id);
-  const canPurchase = canPurchaseProduct(product);
+  const canPurchase = canPurchaseProduct(product, hideAllPrices);
   const isOutOfStock = !(product.stock > 0 && product.in_stock !== false);
   const outOfStockMode: 'hide' | 'whatsapp_inquiry' =
     settings?.out_of_stock_mode === 'whatsapp_inquiry' ? 'whatsapp_inquiry' : 'hide';
+  const priceInquiryUrl = hideAllPrices
+    ? buildWhatsAppPriceInquiryUrl(
+        settings?.store_whatsapp || '201554826209',
+        product,
+        language,
+        typeof window !== 'undefined' ? window.location.href : undefined
+      )
+    : '';
   const whatsappInquiryUrl = isOutOfStock
     ? generateWhatsAppWebLink(
         settings?.store_whatsapp || '201554826209',
@@ -402,7 +411,7 @@ export const ProductDetails: React.FC = () => {
       )
     : '';
   const notice = productNotice(product, language);
-  const displayedPrice = priceLabel(product, language, formatPrice);
+  const displayedPrice = priceLabel(product, language, formatPrice, hideAllPrices);
   const hasWarranty = hasProductWarranty(product);
   const explicitNoWarranty = isExplicitNoWarranty(product);
   const warrantyText = hasWarranty
@@ -477,7 +486,7 @@ export const ProductDetails: React.FC = () => {
   const bundleFinalTotal = bundleRawTotal - bundleDiscount;
 
   const handleAddBundleToCart = () => {
-    if (!selectedBundleItems.length || !selectedBundleItems.every(canPurchaseProduct)) return;
+    if (!selectedBundleItems.length || !selectedBundleItems.every(item => canPurchaseProduct(item, hideAllPrices))) return;
     selectedBundleItems.forEach(item => {
       addToCart(item, 1);
     });
@@ -763,7 +772,7 @@ export const ProductDetails: React.FC = () => {
 
                   {/* Badges on Main Image */}
                   <div className="absolute top-3 right-3 flex flex-col gap-1.5 pointer-events-none z-10">
-                    {product.discount_percentage > 0 && (
+                    {!hideAllPrices && product.discount_percentage > 0 && (
                       <span className="joe-discount-badge px-3 py-1 rounded-xl bg-gradient-to-l from-rose-600 to-rose-500 text-white font-black text-[11px] shadow-md tracking-tight">
                         {language === 'ar' ? `خصم ${product.discount_percentage}%` : `${product.discount_percentage}% OFF`}
                       </span>
@@ -939,6 +948,17 @@ export const ProductDetails: React.FC = () => {
             <div className="lg:hidden w-full mt-1 p-4 rounded-3xl bg-white border border-slate-200 space-y-3.5 shadow-md">
               {/* Price row */}
               <div className="space-y-2">
+                {hideAllPrices ? (
+                  <a
+                    href={priceInquiryUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 text-base sm:text-lg font-black text-emerald-700 hover:text-emerald-800 hover:underline"
+                  >
+                    <MessageCircle className="w-5 h-5 shrink-0" />
+                    <span>{displayedPrice}</span>
+                  </a>
+                ) : (
                 <div className="flex items-center gap-2.5 flex-wrap">
                   {product.discount_percentage > 0 && (
                     <span className="joe-discount-badge px-2.5 py-0.5 rounded-lg bg-rose-600 text-white text-sm font-black font-outfit">
@@ -958,6 +978,7 @@ export const ProductDetails: React.FC = () => {
                     </>
                   )}
                 </div>
+                )}
                 {hasWarranty && (
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
                     <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
@@ -1000,6 +1021,7 @@ export const ProductDetails: React.FC = () => {
               </div>
 
               {/* Quantity Selector */}
+              {!hideAllPrices && (
               <div className="space-y-1 pt-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-600 font-bold">{language === 'ar' ? 'الكمية المطلوبة:' : 'Quantity:'}</span>
@@ -1040,9 +1062,22 @@ export const ProductDetails: React.FC = () => {
                   </p>
                 )}
               </div>
+              )}
 
               {/* Action Buttons: Add to Cart & Buy Now */}
               <div className="space-y-2.5 pt-1">
+                {hideAllPrices ? (
+                  <a
+                    href={priceInquiryUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 transition-all shadow-md"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>{displayedPrice}</span>
+                  </a>
+                ) : (
+                <>
                 {/* Add to Cart (Primary Action) */}
                 <button
                   onClick={handleAddToCart}
@@ -1073,6 +1108,8 @@ export const ProductDetails: React.FC = () => {
                     <Zap className="w-4 h-4 fill-current" />
                     <span>{language === 'ar' ? 'شراء الآن (إتمام فوري)' : 'Buy Now (Instant Checkout)'}</span>
                   </button>
+                )}
+                </>
                 )}
 
                 <ProductSocialPostButtons product={product} language={language} />
@@ -1180,6 +1217,17 @@ export const ProductDetails: React.FC = () => {
             {/* DESKTOP ONLY: Card 2B — Price, Savings, Rewards, Options & Payment Strip */}
             <div className="hidden lg:block rounded-3xl bg-white border border-slate-200/90 p-5 shadow-md space-y-4">
               <div className="space-y-3">
+                {hideAllPrices ? (
+                  <a
+                    href={priceInquiryUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 text-lg xl:text-xl font-black text-emerald-700 hover:text-emerald-800 hover:underline"
+                  >
+                    <MessageCircle className="w-5 h-5 shrink-0" />
+                    <span>{displayedPrice}</span>
+                  </a>
+                ) : (
                 <div className="flex items-center gap-2.5 flex-wrap">
                   {product.discount_percentage > 0 && (
                     <span className="joe-discount-badge px-2.5 py-1 rounded-xl bg-rose-600 text-white text-sm font-black font-outfit shadow-xs">
@@ -1199,6 +1247,7 @@ export const ProductDetails: React.FC = () => {
                     </div>
                   )}
                 </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2">
                   {hasWarranty && (
@@ -1208,7 +1257,7 @@ export const ProductDetails: React.FC = () => {
                     </div>
                   )}
 
-                  {product.price > 0 && canPurchase && settings.points_settings?.enabled !== false && (settings.points_settings?.points_per_100_egp ?? 5) > 0 && product.price >= Number(settings.points_settings?.min_order_amount_for_points ?? 0) && Math.floor((product.price / 100) * Number(settings.points_settings?.points_per_100_egp ?? 5)) > 0 && (
+                  {!hideAllPrices && product.price > 0 && canPurchase && settings.points_settings?.enabled !== false && (settings.points_settings?.points_per_100_egp ?? 5) > 0 && product.price >= Number(settings.points_settings?.min_order_amount_for_points ?? 0) && Math.floor((product.price / 100) * Number(settings.points_settings?.points_per_100_egp ?? 5)) > 0 && (
                     <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-extrabold">
                       <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                       <span>
@@ -1263,7 +1312,7 @@ export const ProductDetails: React.FC = () => {
                           }`}
                         >
                           <span>{v.name}</span>
-                          {v.price && <span className="text-[10px] text-amber-700/90 mr-1.5 font-outfit">({formatPrice(v.price)})</span>}
+                          {!hideAllPrices && v.price && <span className="text-[10px] text-amber-700/90 mr-1.5 font-outfit">({formatPrice(v.price)})</span>}
                         </button>
                       ))}
                     </div>
@@ -1407,19 +1456,38 @@ export const ProductDetails: React.FC = () => {
             <div className="joe-buy-box rounded-3xl bg-white border border-slate-200/95 p-5 space-y-4 shadow-lg relative overflow-hidden">
               {/* Price & Availability Header inside Buy Box */}
               <div className="pb-3.5 border-b border-slate-200/80 space-y-2">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-2xl font-black text-slate-900 font-outfit">
-                    {displayedPrice}
-                  </span>
-                  {product.discount_percentage > 0 && (
-                    <span className="joe-discount-badge px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[11px] font-black font-outfit">
-                      -{product.discount_percentage}%
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-600 font-medium">
-                  {language === 'ar' ? 'سعر البيع المسجل لدى المحل' : 'Store-listed selling price'}
-                </p>
+                {hideAllPrices ? (
+                  <>
+                    <a
+                      href={priceInquiryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 text-base font-black text-emerald-700 hover:text-emerald-800 hover:underline leading-snug"
+                    >
+                      <MessageCircle className="w-5 h-5 shrink-0" />
+                      <span>{displayedPrice}</span>
+                    </a>
+                    <p className="text-[11px] text-slate-600 font-medium">
+                      {language === 'ar' ? 'تواصل معنا مباشرة لمعرفة السعر والعروض الحالية' : 'Contact us directly for current price and offers'}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-2xl font-black text-slate-900 font-outfit">
+                        {displayedPrice}
+                      </span>
+                      {product.discount_percentage > 0 && (
+                        <span className="joe-discount-badge px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[11px] font-black font-outfit">
+                          -{product.discount_percentage}%
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-600 font-medium">
+                      {language === 'ar' ? 'سعر البيع المسجل لدى المحل' : 'Store-listed selling price'}
+                    </p>
+                  </>
+                )}
               </div>
 
               {/* Delivery info */}
@@ -1471,6 +1539,7 @@ export const ProductDetails: React.FC = () => {
               </div>
 
               {/* Quantity Selector */}
+              {!hideAllPrices && (
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
                   <span className="text-slate-700 font-extrabold">{language === 'ar' ? 'الكمية المطلوبة:' : 'Quantity:'}</span>
@@ -1511,9 +1580,22 @@ export const ProductDetails: React.FC = () => {
                   </p>
                 )}
               </div>
+              )}
 
               {/* Action Buttons */}
               <div className="space-y-2.5 pt-1">
+                {hideAllPrices ? (
+                  <a
+                    href={priceInquiryUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md"
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>{displayedPrice}</span>
+                  </a>
+                ) : (
+                <>
                 {/* Add to Cart (Primary Action) */}
                 <button
                   onClick={handleAddToCart}
@@ -1544,6 +1626,8 @@ export const ProductDetails: React.FC = () => {
                     <Zap className="w-4 h-4 fill-current" />
                     <span>{language === 'ar' ? 'شراء الآن (إتمام فوري)' : 'Buy Now (Instant Checkout)'}</span>
                   </button>
+                )}
+                </>
                 )}
 
                 <ProductSocialPostButtons product={product} language={language} />
@@ -1590,7 +1674,7 @@ export const ProductDetails: React.FC = () => {
         {/* ==============================================================
             2. FREQUENTLY BOUGHT TOGETHER (عادة ما يتم شراؤها معًا - نمط أمازون)
            ============================================================== */}
-        {enriched.bundle_accessories.length > 0 && (
+        {!hideAllPrices && enriched.bundle_accessories.length > 0 && (
           <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 space-y-5">
             <h2 className="text-lg sm:text-xl font-black text-slate-900 font-cairo">
               {language === 'ar' ? 'عادة ما يتم شراؤها معًا' : 'Frequently bought together'}
@@ -1687,7 +1771,7 @@ export const ProductDetails: React.FC = () => {
 
                 <button
                   onClick={handleAddBundleToCart}
-                  disabled={selectedBundleItems.length === 0 || !selectedBundleItems.every(canPurchaseProduct)}
+                  disabled={selectedBundleItems.length === 0 || !selectedBundleItems.every(item => canPurchaseProduct(item, hideAllPrices))}
                   className="w-full py-2.5 px-4 rounded-full bg-[#FFD814] hover:bg-[#F7CA00] active:scale-95 text-slate-950 font-bold text-xs sm:text-sm shadow-sm transition-all disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {language === 'ar'
@@ -1847,7 +1931,7 @@ export const ProductDetails: React.FC = () => {
                     </td>
                     {enriched.comparison_items.map(comp => (
                       <td key={comp.id} className="p-3 text-center font-bold font-outfit text-slate-900">
-                        {priceLabel(comp, language, formatPrice)}
+                        {priceLabel(comp, language, formatPrice, hideAllPrices)}
                       </td>
                     ))}
                   </tr>
@@ -1892,28 +1976,52 @@ export const ProductDetails: React.FC = () => {
                   <tr>
                     <td className="p-3 text-slate-600 font-semibold">{language === 'ar' ? 'الإجراء' : 'Action'}</td>
                     <td className="p-3 text-center bg-amber-500/5 border-x border-amber-500/20">
-                      <button
-                        onClick={handleAddToCart}
-                        disabled={!canPurchase}
-                        className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs"
-                      >
-                        {language === 'ar' ? 'أضف للسلة' : 'Add to Cart'}
-                      </button>
-                    </td>
-                    {enriched.comparison_items.map(comp => (
-                      <td key={comp.id} className="p-3 text-center">
+                      {hideAllPrices ? (
+                        <a
+                          href={priceInquiryUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px]"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          <span>{language === 'ar' ? 'واتساب' : 'WhatsApp'}</span>
+                        </a>
+                      ) : (
                         <button
-                          onClick={() => {
-                            if (!canPurchaseProduct(comp)) return;
-                            addToCart(comp, 1);
-                            setAddedToast(true);
-                            setTimeout(() => setAddedToast(false), 2000);
-                          }}
-                          disabled={!canPurchaseProduct(comp)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-100 text-slate-900 font-bold text-xs"
+                          onClick={handleAddToCart}
+                          disabled={!canPurchase}
+                          className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs"
                         >
                           {language === 'ar' ? 'أضف للسلة' : 'Add to Cart'}
                         </button>
+                      )}
+                    </td>
+                    {enriched.comparison_items.map(comp => (
+                      <td key={comp.id} className="p-3 text-center">
+                        {hideAllPrices ? (
+                          <a
+                            href={buildWhatsAppPriceInquiryUrl(settings?.store_whatsapp || '201554826209', comp, language)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            <span>{language === 'ar' ? 'واتساب' : 'WhatsApp'}</span>
+                          </a>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              if (!canPurchaseProduct(comp)) return;
+                              addToCart(comp, 1);
+                              setAddedToast(true);
+                              setTimeout(() => setAddedToast(false), 2000);
+                            }}
+                            disabled={!canPurchaseProduct(comp)}
+                            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-100 text-slate-900 font-bold text-xs"
+                          >
+                            {language === 'ar' ? 'أضف للسلة' : 'Add to Cart'}
+                          </button>
+                        )}
                       </td>
                     ))}
                   </tr>

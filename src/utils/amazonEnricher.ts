@@ -128,8 +128,12 @@ export const CATEGORY_SPEC_FIELDS: Record<CategoryKey, ComparisonFieldConfig[]> 
   all: []
 };
 
-export const canPurchaseProduct = (product: Product): boolean =>
-  product.is_active !== false && product.in_stock !== false
+export const ASK_PRICE_WHATSAPP_AR = 'اسأل عن السعر عبر الواتساب';
+export const ASK_PRICE_WHATSAPP_EN = 'Ask for price via WhatsApp';
+
+export const canPurchaseProduct = (product: Product, hideAllPrices = false): boolean =>
+  !hideAllPrices
+  && product.is_active !== false && product.in_stock !== false
   && Number.isFinite(product.price) && product.price > 0
   && Number.isFinite(product.stock) && product.stock > 0;
 
@@ -143,8 +147,15 @@ export const productNotice = (product: Product, language: string): string => {
     ? (language === 'ar' ? 'الصورة توضيحية؛ تأكد من شكل المنتج مع المحل.' : 'Illustrative image; confirm the product appearance with the store.') : '';
 };
 
-export const priceLabel = (product: Product, language: string, formatPrice: (value: number) => string): string =>
-  product.price > 0 ? formatPrice(product.price) : (language === 'ar' ? 'اسأل عن السعر' : 'Ask for price');
+export const priceLabel = (
+  product: Product,
+  language: string,
+  formatPrice: (value: number) => string,
+  hideAllPrices = false
+): string => {
+  if (hideAllPrices) return language === 'ar' ? ASK_PRICE_WHATSAPP_AR : ASK_PRICE_WHATSAPP_EN;
+  return product.price > 0 ? formatPrice(product.price) : (language === 'ar' ? 'اسأل عن السعر' : 'Ask for price');
+};
 
 export const publicSpecs = (specs: Record<string, string> = {}): Record<string, string> =>
   Object.fromEntries(Object.entries(specs).filter(([key, value]) => !key.startsWith('__') && typeof value === 'string'));

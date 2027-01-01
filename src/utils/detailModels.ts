@@ -184,6 +184,7 @@ export function productDetail(
   language: string,
   formatPrice: FormatPrice,
   admin = false,
+  hideAllPrices = false,
 ): DetailSpec {
   const ar = language === "ar";
   return {
@@ -203,7 +204,7 @@ export function productDetail(
       { label: ar ? "الموديل" : "Model", value: product.model_name || "—" },
       {
         label: ar ? "السعر" : "Price",
-        value: priceLabel(product, language, formatPrice),
+        value: priceLabel(product, language, formatPrice, !admin && hideAllPrices),
       },
       {
         label: ar ? "التوافر" : "Availability",
@@ -262,13 +263,16 @@ export function productRows(
   onProduct: (product: Product) => void,
   admin = false,
   language: string = "ar",
+  hideAllPrices = false,
 ): DetailRow[] {
   const ar = language === "ar";
   return products.map((product) => ({
     id: product.id,
     label: ar ? (product.name_ar || product.name_en) : (product.name_en || product.name_ar),
     subtitle: `${product.sku || product.id} • ${product.brand || "—"}`,
-    value: product.price > 0 ? formatPrice(product.price) : (ar ? "السعر غير محدد" : "Price not set"),
+    value: !admin && hideAllPrices
+      ? priceLabel(product, language, formatPrice, true)
+      : product.price > 0 ? formatPrice(product.price) : (ar ? "السعر غير محدد" : "Price not set"),
     ...(admin
       ? {
           facts: [

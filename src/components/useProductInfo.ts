@@ -3,15 +3,17 @@ import { useLanguage } from "../context/LanguageContext";
 import { useStore } from "../context/StoreContext";
 import type { Product } from "../types";
 import { formatProductWarranty, productDetail } from "../utils/detailModels";
+import { ASK_PRICE_WHATSAPP_AR, ASK_PRICE_WHATSAPP_EN } from "../utils/amazonEnricher";
 
 export function useProductInfo(product: Product) {
   const { openDetails } = useDetails();
   const { language, formatPrice } = useLanguage();
-  const { navigate } = useStore();
+  const { navigate, settings } = useStore();
+  const hideAllPrices = settings?.hide_all_prices === true;
   const ar = language === "ar";
   const showProductInfo = () =>
     openDetails({
-      ...productDetail(product, language, formatPrice),
+      ...productDetail(product, language, formatPrice, false, hideAllPrices),
       actions: [
         {
           label: ar ? "فتح صفحة المنتج" : "Open product page",
@@ -22,9 +24,13 @@ export function useProductInfo(product: Product) {
   const showPrice = () =>
     openDetails({
       title: ar ? "تفاصيل السعر والخصم" : "Price & discount details",
-      description: ar
-        ? "سعر البيع المسجل لهذا المنتج. مصاريف الشحن تظهر عند اختيار عنوان التوصيل؛ السعر الأصلي والخصم يظهران فقط إذا كانا مسجلين."
-        : "The recorded selling price. Delivery charges appear at checkout after choosing a destination. Original prices and discounts are shown only when recorded.",
+      description: hideAllPrices
+        ? (ar
+            ? "الأسعار متاحة حالياً عبر الاستفسار على واتساب. تواصل معنا وسنوافيك بأحدث سعر وعرض متاح."
+            : "Prices are currently available via WhatsApp inquiry. Contact us for the latest price and offers.")
+        : ar
+          ? "سعر البيع المسجل لهذا المنتج. مصاريف الشحن تظهر عند اختيار عنوان التوصيل؛ السعر الأصلي والخصم يظهران فقط إذا كانا مسجلين."
+          : "The recorded selling price. Delivery charges appear at checkout after choosing a destination. Original prices and discounts are shown only when recorded.",
       facts: [
         {
           label: ar ? "المنتج" : "Product",
@@ -32,14 +38,15 @@ export function useProductInfo(product: Product) {
         },
         {
           label: ar ? "سعر البيع" : "Price",
-          value:
-            product.price > 0
+          value: hideAllPrices
+            ? (ar ? ASK_PRICE_WHATSAPP_AR : ASK_PRICE_WHATSAPP_EN)
+            : product.price > 0
               ? formatPrice(product.price)
               : ar
                 ? "اسأل المحل عن السعر"
                 : "Ask the store for a price",
         },
-        ...(product.original_price > product.price && product.price > 0
+        ...(!hideAllPrices && product.original_price > product.price && product.price > 0
           ? [
               {
                 label: ar ? "السعر الأصلي المسجل" : "Recorded original price",

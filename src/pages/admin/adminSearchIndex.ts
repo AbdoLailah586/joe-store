@@ -274,6 +274,14 @@ export const ADMIN_DEEP_SEARCH_INDEX: AdminSearchEntry[] = [
 
   // === PRODUCTS & REVIEWS (المنتجات) ===
   {
+    id: 'prod-hide-all-prices-whatsapp',
+    section: 'products',
+    labelAr: 'إخفاء كل أسعار المنتجات واستبدالها بـ اسأل عن السعر عبر الواتساب',
+    labelEn: 'Hide All Product Prices (Ask via WhatsApp)',
+    matchText: 'اسأل عبر الواتساب',
+    keywords: 'اخفاء الاسعار شيل كل الاسعار ازالة الاسعار مسح الاسعار اسال عن السعر واتساب وتس اب hide prices whatsapp ask for price restore اظهار الاسعار',
+  },
+  {
     id: 'prod-catalog-manager',
     section: 'products',
     labelAr: 'تعديل الأسعار والمخزون والضمان والظهور الجماعي للمنتجات',

@@ -93,30 +93,36 @@ export async function handleMetaFeed(req, res, deps) {
   const format = String(urlObj.searchParams.get('format') || req.query?.format || 'csv').toLowerCase();
 
   let products = deps?.products || [];
+  let hideAllPrices = deps?.hideAllPrices === true;
   if (!deps?.products && (process.env.DATABASE_URL || process.env.VITE_DATABASE_URL)) {
     try {
       const sql = neon(process.env.DATABASE_URL || process.env.VITE_DATABASE_URL);
-      products = await sql`
-        SELECT
-          id, name_ar, name_en, brand, category, price, stock_quantity, is_preowned, images,
-          specs->'__product_data'->>'description_ar' AS pd_desc_ar,
-          specs->'__product_data'->>'sku' AS pd_sku,
-          specs->'__product_data'->>'condition' AS pd_condition,
-          specs->>'description_ar' AS sp_desc_ar,
-          specs->>'model' AS sp_model,
-          specs->>'mpn' AS sp_mpn,
-          specs->>'gtin' AS sp_gtin,
-          specs->>'barcode' AS sp_barcode,
-          specs->>'ean' AS sp_ean
-        FROM products
-        WHERE is_active = true AND price > 0
-        ORDER BY is_featured DESC, created_at DESC
-        LIMIT 1000;
-      `;
+      const settingsRows = await sql`SELECT settings->'hide_all_prices' AS hide_all_prices FROM store_settings WHERE id = 'main' LIMIT 1;`.catch(() => []);
+      hideAllPrices = settingsRows?.[0]?.hide_all_prices === true;
+      products = hideAllPrices
+        ? []
+        : await sql`
+            SELECT
+              id, name_ar, name_en, brand, category, price, stock_quantity, is_preowned, images,
+              specs->'__product_data'->>'description_ar' AS pd_desc_ar,
+              specs->'__product_data'->>'sku' AS pd_sku,
+              specs->'__product_data'->>'condition' AS pd_condition,
+              specs->>'description_ar' AS sp_desc_ar,
+              specs->>'model' AS sp_model,
+              specs->>'mpn' AS sp_mpn,
+              specs->>'gtin' AS sp_gtin,
+              specs->>'barcode' AS sp_barcode,
+              specs->>'ean' AS sp_ean
+            FROM products
+            WHERE is_active = true AND price > 0
+            ORDER BY is_featured DESC, created_at DESC
+            LIMIT 1000;
+          `;
     } catch {
       products = [];
     }
   }
+  if (hideAllPrices) products = [];
 
   const normalized = (products || []).map(p => {
     const specsObj = p.specs && typeof p.specs === 'object' ? p.specs : {};

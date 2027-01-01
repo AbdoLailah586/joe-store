@@ -212,6 +212,9 @@ function safeSettings(settings: any) {
   if (hasGatewaySettingsMetadata(settings)) {
     copy.payment_gateway_public = toPublicPaymentGatewayState(settings);
   }
+  if (copy.hide_all_prices !== undefined) {
+    copy.hide_all_prices = copy.hide_all_prices === true;
+  }
   return copy;
 }
 function safeTokenMatches(a: string, b: string): boolean {
@@ -241,11 +244,23 @@ async function loadPrintAuthSettings(store: any, bypassCache = false) {
   return value;
 }
 
-function safeProduct(product: any, privileged: boolean, summary = false) {
+function safeProduct(product: any, privileged: boolean, summary = false, hidePrices = false) {
   if (!product || typeof product !== 'object') return product;
   if (privileged) return product;
   const p={...product};
   for (const key of ['cost_price','source_row','source_name','source_item_code','raw_source_stock','recorded_images']) delete p[key];
+  if (hidePrices) {
+    p.price = 0;
+    delete p.original_price;
+    delete p.discount_percentage;
+    if (Array.isArray(p.model_variants)) {
+      p.model_variants = p.model_variants.map((v: any) => {
+        if (!v || typeof v !== 'object') return v;
+        const { price: _variantPrice, ...rest } = v;
+        return rest;
+      });
+    }
+  }
   if (summary) {
     for (const key of ['feature_banners', 'customer_reviews', 'data_sources', 'about_item']) delete p[key];
     if (Array.isArray(p.images) && p.id) {
@@ -1599,6 +1614,16 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     }
     return {success:true};
   }
+async function isHideAllPricesActive(store: any): Promise<boolean> {
+  if (!store || typeof store.getStoreSettings !== 'function') return false;
+  try {
+    const s = await store.getStoreSettings();
+    return s?.hide_all_prices === true;
+  } catch {
+    return false;
+  }
+}
+
   if(method==='getProducts') {
     const params={...(args[0]||{})},privileged=hasAny(user,productSections);
     if(!privileged) {
@@ -1621,15 +1646,21 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     params.includeHidden=privileged&&params.includeHidden===true;
     params.summary=Boolean(!params.includeHidden && params.summary === true);
     params.limit=Math.max(1,Math.min(300,Number(params.limit)||50));params.offset=Math.max(0,Number(params.offset)||0);
-    const result=await store.getProducts(params);
-    return {...result,products:result.products.map((p:any)=>safeProduct(p,privileged,params.summary))};
+    const [result, hidePrices] = await Promise.all([
+      store.getProducts(params),
+      privileged ? Promise.resolve(false) : isHideAllPricesActive(store)
+    ]);
+    return {...result,products:result.products.map((p:any)=>safeProduct(p,privileged,params.summary,hidePrices))};
   }
   if(method==='getProductById') {
     const privileged=hasAny(user,productSections);
     const productId=String(args[0]||'').trim();
     if(!productId || typeof store.getProductById!=='function') return null;
-    const item=await store.getProductById(productId, privileged);
-    return item ? safeProduct(item, privileged, false) : null;
+    const [item, hidePrices] = await Promise.all([
+      store.getProductById(productId, privileged),
+      privileged ? Promise.resolve(false) : isHideAllPricesActive(store)
+    ]);
+    return item ? safeProduct(item, privileged, false, hidePrices) : null;
   }
   if(method==='getOrders') {
     if(hasAny(user,orderSections)) return store.getOrders();
@@ -1799,6 +1830,7 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       'sahl_sync_settings',
       'deposit_settings',
       'free_shipping_enabled',
+      'hide_all_prices',
       'points_settings',
       'coupons',
       'shipping_fee_default',
@@ -1867,6 +1899,21 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         const incomingUsed = Array.isArray(cp.used_by) ? cp.used_by : [];
         return { ...cp, used_by: Array.from(new Set([...prevUsed, ...incomingUsed])) };
       });
+    }
+    if (incoming.hide_all_prices !== undefined) {
+      const prevHideAllPrices = current.hide_all_prices === true;
+      const nextHideAllPrices = incoming.hide_all_prices === true;
+      incoming.hide_all_prices = nextHideAllPrices;
+      if (!deps && user && prevHideAllPrices !== nextHideAllPrices) {
+        await logAudit({
+          actorId: user.id,
+          actorName: user.name,
+          action: nextHideAllPrices ? 'ALL_PRICES_HIDDEN' : 'ALL_PRICES_RESTORED',
+          entity: 'settings',
+          entityId: 'hide_all_prices',
+          after: { hide_all_prices: nextHideAllPrices }
+        }).catch(() => {});
+      }
     }
     delete incoming.payment_gateway_public;
     delete incoming.has_print_station_token;
@@ -2347,6 +2394,10 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     if(!ipGate.allowed) throw fail(429,'طلبات كثيرة متتالية. انتظر قليلاً ثم أعد المحاولة.');
     if(!phoneGate.allowed) throw fail(429,'تم تسجيل عدة طلبات من نفس الرقم خلال فترة قصيرة. انتظر قليلاً.');
     const orderSettings: any = orderSettingsLoaded;
+
+    if (orderSettings?.hide_all_prices === true) {
+      throw fail(400, 'أسعار المنتجات غير معروضة حالياً — برجاء الاستفسار عن السعر وإتمام الطلب عبر الواتساب.');
+    }
 
     const depositCfg = typeof resolveDepositSettings === 'function'
       ? resolveDepositSettings(orderSettings)
@@ -3385,7 +3436,8 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       const rec = await store[method](...args);
       if (rec && Array.isArray(rec.recommendedProducts)) {
         const privileged = hasAny(user, productSections);
-        return { ...rec, recommendedProducts: rec.recommendedProducts.map((p: any) => safeProduct(p, privileged, !privileged)) };
+        const hidePrices = privileged ? false : await isHideAllPricesActive(store);
+        return { ...rec, recommendedProducts: rec.recommendedProducts.map((p: any) => safeProduct(p, privileged, !privileged, hidePrices)) };
       }
       return rec;
     }
@@ -3907,7 +3959,12 @@ export default async function handler(req:any,res:any,deps?:any) {
         : parsed.method==='getProductById'
           ? Boolean(result&&typeof result==='object'&&result.id)
           : Boolean(result&&typeof result==='object');
-      if(cacheable) res.setHeader('Cache-Control',PUBLIC_CACHE_HEADER);
+      if(cacheable) {
+        const cacheHeader = parsed.method === 'getStoreSettings'
+          ? 'public, max-age=10, s-maxage=30, stale-while-revalidate=60'
+          : PUBLIC_CACHE_HEADER;
+        res.setHeader('Cache-Control', cacheHeader);
+      }
       return res.status(200).json({result:result??null});
     } catch(error:any) {
       res.setHeader('Cache-Control','no-store');
