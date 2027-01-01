@@ -30,10 +30,20 @@ function safePath(): string {
 
 const STALE_CHUNK_RELOAD_KEY = 'joe_chunk_reload_at';
 const STALE_CHUNK_RELOAD_COOLDOWN_MS = 60_000;
-const STALE_CHUNK_ERROR_RE = /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError/i;
+const STALE_CHUNK_RELOAD_IN_PROGRESS_MS = 10_000;
+const STALE_CHUNK_ERROR_RE = /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS|ChunkLoadError/i;
+let lastReloadTriggeredAt = 0;
 
 export function isStaleChunkLoadError(message: string): boolean {
   return STALE_CHUNK_ERROR_RE.test(String(message || '').trim());
+}
+
+export function isStaleChunkReloadInProgress(nowMs = Date.now()): boolean {
+  return (
+    lastReloadTriggeredAt > 0 &&
+    nowMs >= lastReloadTriggeredAt &&
+    nowMs - lastReloadTriggeredAt < STALE_CHUNK_RELOAD_IN_PROGRESS_MS
+  );
 }
 
 /**
@@ -55,9 +65,11 @@ export function tryReloadForStaleChunk(nowMs = Date.now()): boolean {
     return false;
   }
   try {
+    lastReloadTriggeredAt = nowMs;
     window.location.reload();
     return true;
   } catch {
+    lastReloadTriggeredAt = 0;
     return false;
   }
 }
@@ -74,6 +86,7 @@ export function resetClientWatchdogState(): void {
   sentKeys.clear();
   sentCount = 0;
   initialized = false;
+  lastReloadTriggeredAt = 0;
 }
 
 export function reportClientIncident(payload: ClientIncidentPayload): void {
@@ -173,7 +186,7 @@ export function initClientWatchdog(): () => void {
     const msg = String(event?.message || event?.error?.message || '');
     const file = String(event?.filename || '');
     if (shouldIgnoreRuntimeMessage(msg, file)) return;
-    if (isStaleChunkLoadError(msg) && tryReloadForStaleChunk()) return;
+    if (isStaleChunkLoadError(msg) && (isStaleChunkReloadInProgress() || tryReloadForStaleChunk())) return;
     reportClientIncident({
       kind: 'js_error',
       message: msg || 'Uncaught JavaScript error',
@@ -193,7 +206,7 @@ export function initClientWatchdog(): () => void {
         ? reason
         : 'Unhandled promise rejection';
     if (shouldIgnoreRuntimeMessage(msg)) return;
-    if (isStaleChunkLoadError(msg) && tryReloadForStaleChunk()) return;
+    if (isStaleChunkLoadError(msg) && (isStaleChunkReloadInProgress() || tryReloadForStaleChunk())) return;
     reportClientIncident({
       kind: 'unhandled_rejection',
       message: msg,
@@ -202,10 +215,12 @@ export function initClientWatchdog(): () => void {
     });
   };
 
-  const onPreloadError = (event: Event) => {
-    if (tryReloadForStaleChunk()) {
-      event.preventDefault();
-    }
+  const onPreloadError = () => {
+    // Do NOT call event.preventDefault(): Vite's __vitePreload resolves to `undefined`
+    // when prevented, causing lazy `import(...).then(m => ({ default: m.Catalog }))`
+    // to throw `TypeError: Cannot read properties of undefined (reading 'Catalog')`
+    // instead of a stale-chunk error that StoreErrorBoundary can recognize.
+    tryReloadForStaleChunk();
   };
 
   window.addEventListener('error', onError);
