@@ -829,7 +829,7 @@ async verifyTotpLogin(_email: string, code?: string): Promise<any> { return call
     return await callStore('triggerSahlManualTask', [{ kind, branchId: branchId || 'retail_main', payload: payload || {} }]);
   },
 
-  async saveSahlItemAlias(payload: { branchId: string; branchItemKey: string; productId: string; manufacturerBarcode?: string; note?: string }): Promise<any> {
+  async saveSahlItemAlias(payload: { branchId: string; branchItemKey: string; productId: string; manufacturerBarcode?: string; isPooledSku?: boolean; note?: string }): Promise<any> {
     return await callStore('saveSahlItemAlias', [payload]);
   },
 

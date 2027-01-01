@@ -13,11 +13,15 @@ import {
   isRealManufacturerBarcode,
   isInternalTransferAccount,
   resolveBranchForAgent,
+  resolveCatalogTargetBranchIds,
+  syncReverseWorkflowStepFlags,
   matchCustomerIdentity,
   recomputeProductStockFromBranches,
   autoSettleInTransitTransfers,
   syncOrderActionToBranchStockAndReplay,
   createSahlBranchTransfer,
+  saveSahlItemAlias,
+  isPooledBranchItem,
   ingestSahlDesktopEvents,
   mergeMissingDefaultWorkflows,
   resolveSahlSyncSettings,
@@ -934,4 +938,165 @@ test('barcode changes queue update_item jobs to Sahl preserving price (-1) and c
   assert.equal(inserted[1].items[0].unitPrice, -1);
   assert.equal(inserted[1].items[0].oldBarcode, 'OLD-SKU');
   assert.equal(inserted[1].items[0].newBarcode, '6941812702222');
+});
+
+test('forward orders enrich barcodes from sahl_item_aliases and tag pooled SKUs in invoice notes', async () => {
+  const inserted = [];
+  const sql = createMockSql((text, params) => {
+    if (text.includes('FROM sahl_item_aliases') && text.includes('is_pooled_sku')) {
+      return [
+        { branch_item_key: 'W-SIL-ALL', product_id: 'prod-sil-ip15', manufacturer_barcode: '', is_pooled_sku: true },
+        { branch_item_key: 'W-CHG-88', product_id: 'prod-chg-20', manufacturer_barcode: '6941812708888', is_pooled_sku: false },
+      ];
+    }
+    if (text.includes('INSERT INTO sahl_desktop_orders')) {
+      inserted.push({ branchId: params[5], items: JSON.parse(params[14]), notes: params[15] });
+      return [{ id: params[0], order_id: params[1], action_type: params[3], branch_id: params[5] }];
+    }
+    return [];
+  });
+
+  const res = await enqueueOrderToSahlDesktop(sql, {
+    orderId: 'ord-alias-1',
+    orderNumber: 'JOE-A1',
+    branchId: 'wholesale',
+    notes: 'عميل جملة',
+    items: [
+      { productId: 'prod-sil-ip15', barcode: 'JOE-SIL-15', name: 'جراب سيليكون iPhone 15 Pro Max', quantity: 2, unitPrice: 150 },
+      { productId: 'prod-chg-20', barcode: 'JOE-CHG-20', name: 'شاحن Anker 20W', quantity: 1, unitPrice: 350 },
+    ],
+  });
+  assert.equal(res.queued, true);
+  assert.equal(inserted[0].items[0].barcode, 'W-SIL-ALL');
+  assert.ok(inserted[0].items[0].barcodes.includes('W-SIL-ALL'));
+  assert.ok(inserted[0].items[0].barcodes.includes('JOE-SIL-15'));
+  assert.equal(inserted[0].items[0].isPooledSku, true);
+  assert.equal(inserted[0].items[1].barcode, 'W-CHG-88');
+  assert.ok(inserted[0].items[1].barcodes.includes('6941812708888'));
+  assert.ok(inserted[0].notes.includes('موديل مجمّع: جراب سيليكون iPhone 15 Pro Max×2'));
+});
+
+test('pooled SKUs skip reverse stock overwrite and saveSahlItemAlias keeps multi-product mappings when pooled', async () => {
+  const sql = createMockSql((text, params) => {
+    if (text.includes('SELECT branch_item_key, product_id, manufacturer_barcode, COALESCE(is_pooled_sku')) {
+      return [{ branch_item_key: 'SIL-COVER', product_id: 'prod-sil-ip15', manufacturer_barcode: '', is_pooled_sku: true }];
+    }
+    if (text.includes('FROM products')) {
+      return [{ id: 'prod-sil-ip15', stock_quantity: 3, price: 150, is_active: true }];
+    }
+    return [];
+  });
+
+  assert.equal(await isPooledBranchItem(sql, 'retail_main', ['SIL-COVER'], 'prod-sil-ip15'), true);
+  const recompute = await recomputeProductStockFromBranches(sql, 'prod-sil-ip15', resolveSahlSyncSettings({}));
+  assert.equal(recompute.applied, false);
+  assert.equal(recompute.reason, 'pooled_sku');
+
+  const evRes = await applySingleReverseEventToStore(sql, {
+    event_id: 'ev-pool-1',
+    branch_id: 'retail_main',
+    entity_type: 'item_stock',
+    entity_key: 'SIL-COVER',
+    payload_json: { barcode: 'SIL-COVER', stockQuantity: 120 },
+  }, { auto_apply_stock_to_store: true }, resolveSahlSyncSettings({}));
+  assert.equal(evRes.applied, false);
+  assert.equal(evRes.pooled, true);
+  assert.ok(!sql.calls.some((c) => c.text.includes('UPDATE products')));
+
+  // Pooled save MUST NOT delete peer mappings for the same branch_item_key
+  const pooledSaveSql = createMockSql(() => []);
+  const saved = await saveSahlItemAlias(pooledSaveSql, {
+    branchId: 'retail_main',
+    branchItemKey: 'SIL-COVER',
+    productId: 'prod-sil-a54',
+    isPooledSku: true,
+  }, resolveSahlSyncSettings({}));
+  assert.equal(saved.isPooledSku, true);
+  assert.ok(!pooledSaveSql.calls.some((c) => c.text.includes('DELETE FROM sahl_item_aliases')));
+
+  // Non-pooled save keeps 1-to-1 replacement
+  const singleSaveSql = createMockSql(() => []);
+  await saveSahlItemAlias(singleSaveSql, {
+    branchId: 'retail_main',
+    branchItemKey: 'CHG-1',
+    productId: 'prod-chg-1',
+    isPooledSku: false,
+  }, resolveSahlSyncSettings({}));
+  assert.ok(singleSaveSql.calls.some((c) => c.text.includes('DELETE FROM sahl_item_aliases')));
+});
+
+test('sync_name_to_sahl, catalog broadcast to wholesale, delete alias preservation, and reverse workflow flag sync work cleanly', async () => {
+  // 1. Default catalog target = retail_main only; opt-in wholesale sync_catalog_items broadcasts to both
+  const cfgDefault = resolveSahlSyncSettings({});
+  assert.deepEqual(resolveCatalogTargetBranchIds(cfgDefault), ['retail_main']);
+  const cfgBoth = resolveSahlSyncSettings({
+    sahl_sync_settings: {
+      sync_name_to_sahl: false,
+      branches: [
+        { ...DEFAULT_SAHL_BRANCHES[0], sync_catalog_items: true },
+        { ...DEFAULT_SAHL_BRANCHES[1], sync_catalog_items: true },
+      ],
+      reverse_sync: { watch_accounts_balance: true, watch_treasury_moves: true },
+    },
+  });
+  assert.deepEqual(resolveCatalogTargetBranchIds(cfgBoth), ['retail_main', 'wholesale']);
+  assert.equal(cfgBoth.sync_name_to_sahl, false);
+
+  // 2. reverse_sahl_to_server steps sync with watch_accounts_balance / watch_treasury_moves
+  const revWf = cfgBoth.workflows.find((w) => w.id === 'reverse_sahl_to_server');
+  assert.equal(revWf.steps.find((s) => s.tool === 'sync_accounts_from_sahl')?.enabled, true);
+  assert.equal(revWf.steps.find((s) => s.tool === 'sync_treasury_from_sahl')?.enabled, true);
+  const turnedOff = syncReverseWorkflowStepFlags(cfgBoth.workflows, { watch_accounts_balance: false, watch_treasury_moves: false });
+  assert.equal(turnedOff.find((w) => w.id === 'reverse_sahl_to_server').steps.find((s) => s.tool === 'sync_accounts_from_sahl')?.enabled, false);
+
+  // 3. sync_name_to_sahl=false suppresses newName while still syncing price across both branches
+  const updSql = createMockSql((text, params) => {
+    if (text.includes('INSERT INTO sahl_desktop_orders')) {
+      return [{ id: params[0], order_id: params[1], action_type: params[3], branch_id: params[5] }];
+    }
+    return [];
+  });
+  const updRes = await enqueueProductUpdatesToSahlDesktop(updSql, [
+    {
+      before: { id: 'p-nm', name_ar: 'اسم قديم', price: 100, is_active: true, specs: {} },
+      after: { id: 'p-nm', name_ar: 'اسم تسويقي جديد', price: 120, is_active: true, specs: {} },
+    },
+    {
+      before: { id: 'p-nm-only', name_ar: 'قديم', price: 50, is_active: true, specs: {} },
+      after: { id: 'p-nm-only', name_ar: 'جديد فقط', price: 50, is_active: true, specs: {} },
+    },
+  ], cfgBoth, { batchTag: '11223344' });
+  assert.deepEqual(updRes.branchIds, ['retail_main', 'wholesale']);
+  assert.equal(updRes.queued, 1);
+  const updInserts = updSql.calls.filter((c) => c.text.includes('INSERT INTO sahl_desktop_orders'));
+  assert.equal(updInserts.length, 2);
+  const firstItems = JSON.parse(updInserts[0].params[14]);
+  assert.equal(firstItems[0].newName, undefined);
+  assert.equal(firstItems[0].unitPrice, 120);
+
+  // 4. enqueueProductDeleteToSahlDesktop enriches alias BEFORE deleting sahl_item_aliases
+  const orderOfOps = [];
+  const delSql = createMockSql((text, params) => {
+    if (text.includes('SELECT branch_item_key, product_id, manufacturer_barcode')) {
+      orderOfOps.push('select_alias');
+      return [{ branch_item_key: `ALIAS-${params[0]}`, product_id: 'prod-del-2', manufacturer_barcode: '', is_pooled_sku: false }];
+    }
+    if (text.includes('INSERT INTO sahl_desktop_orders')) {
+      orderOfOps.push(`insert_delete:${params[5]}:${JSON.parse(params[14])[0].barcode}`);
+      return [{ id: params[0], order_id: params[1], action_type: params[3], branch_id: params[5] }];
+    }
+    if (text.includes('DELETE FROM sahl_item_aliases')) {
+      orderOfOps.push('delete_alias');
+    }
+    return [];
+  });
+  const delRes = await enqueueProductDeleteToSahlDesktop(delSql, { id: 'prod-del-2', name_ar: 'صنف', specs: {} }, cfgBoth, { batchTag: '55667788' });
+  assert.deepEqual(delRes.branchIds, ['retail_main', 'wholesale']);
+  assert.deepEqual(orderOfOps, [
+    'select_alias',
+    'insert_delete:retail_main:ALIAS-retail_main',
+    'select_alias',
+    'insert_delete:wholesale:ALIAS-wholesale',
+    'delete_alias',
+  ]);
 });

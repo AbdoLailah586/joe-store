@@ -67,6 +67,7 @@ import {
   resolveSahlSyncSettings,
   resolveBranches,
   resolveBranchForAgent,
+  syncReverseWorkflowStepFlags,
   enqueueOrderToSahlDesktop,
   enqueueNewProductsToSahlDesktop,
   enqueueProductUpdatesToSahlDesktop,
@@ -1058,12 +1059,17 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const patch = args[0] && typeof args[0] === 'object' ? args[0] : {};
     const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
     const cfg = resolveSahlSyncSettings(rawSettings);
+    const nextReverse = normalizeReverseSyncTiming({ ...cfg.reverse_sync, ...(patch.reverse_sync || {}) });
+    const baseWorkflows = Array.isArray(patch.workflows) ? patch.workflows : cfg.workflows;
+    const syncedWorkflows = syncReverseWorkflowStepFlags(baseWorkflows, nextReverse);
+    const wfChanged = syncedWorkflows !== baseWorkflows;
     const nextCfg = {
       ...cfg,
       ...patch,
       agent_token: cfg.agent_token, // Never overwrite via general config save
+      sync_name_to_sahl: patch.sync_name_to_sahl !== undefined ? Boolean(patch.sync_name_to_sahl) : (cfg.sync_name_to_sahl !== false),
       treasury_map: { ...cfg.treasury_map, ...(patch.treasury_map || {}) },
-      reverse_sync: normalizeReverseSyncTiming({ ...cfg.reverse_sync, ...(patch.reverse_sync || {}) }),
+      reverse_sync: nextReverse,
       stock_merge_mode: ['primary_only', 'sum_enabled', 'manual_review'].includes(String(patch.stock_merge_mode || cfg.stock_merge_mode || ''))
         ? String(patch.stock_merge_mode || cfg.stock_merge_mode)
         : cfg.stock_merge_mode,
@@ -1071,7 +1077,8 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         ? patch.internal_transfer_accounts.map((x: any) => String(x || '').trim()).filter(Boolean)
         : cfg.internal_transfer_accounts,
       branches: Array.isArray(patch.branches) ? resolveBranches(patch.branches) : cfg.branches,
-      workflows: Array.isArray(patch.workflows) ? patch.workflows : cfg.workflows,
+      workflows: syncedWorkflows,
+      ...(wfChanged ? { workflows_updated_at: new Date().toISOString() } : {}),
     };
     if (store.updateStoreSettings) {
       await store.updateStoreSettings({ ...(rawSettings || {}), sahl_sync_settings: nextCfg });
@@ -1083,7 +1090,15 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
     const wfs = Array.isArray(args[0]) ? args[0] : DEFAULT_SAHL_WORKFLOWS;
     const rawSettings = await (store.getStoreSettings ? store.getStoreSettings().catch(() => ({})) : {});
     const cfg = resolveSahlSyncSettings(rawSettings);
-    const nextCfg = { ...cfg, workflows: wfs, workflows_updated_at: new Date().toISOString() };
+    const revWf = wfs.find((w: any) => w?.id === 'reverse_sahl_to_server');
+    const accStep = revWf?.steps?.find((s: any) => s?.tool === 'sync_accounts_from_sahl');
+    const trStep = revWf?.steps?.find((s: any) => s?.tool === 'sync_treasury_from_sahl');
+    const nextReverse = {
+      ...cfg.reverse_sync,
+      ...(accStep ? { watch_accounts_balance: accStep.enabled !== false } : {}),
+      ...(trStep ? { watch_treasury_moves: trStep.enabled !== false } : {}),
+    };
+    const nextCfg = { ...cfg, reverse_sync: nextReverse, workflows: wfs, workflows_updated_at: new Date().toISOString() };
     if (store.updateStoreSettings) {
       await store.updateStoreSettings({ ...(rawSettings || {}), sahl_sync_settings: nextCfg });
     }
@@ -3394,13 +3409,15 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
       } catch {}
     }
     let beforeUpdateProductsMap: Map<string, any> | null = null;
-    if (['updateProduct', 'bulkUpdateProducts', 'toggleProductVisibility'].includes(method) && sql?.query) {
+    if (['updateProduct', 'bulkUpdateProducts', 'toggleProductVisibility', 'syncScrapedToExistingProduct'].includes(method) && sql?.query) {
       try {
         const updIds = method === 'bulkUpdateProducts' && Array.isArray(args[0])
           ? args[0].map((x: any) => String(x || '').trim()).filter(Boolean)
-          : typeof args[0] === 'string' && args[0].trim()
-            ? [args[0].trim()]
-            : [];
+          : method === 'syncScrapedToExistingProduct' && typeof args[1] === 'string' && args[1].trim()
+            ? [args[1].trim()]
+            : typeof args[0] === 'string' && args[0].trim()
+              ? [args[0].trim()]
+              : [];
         if (updIds.length > 0) {
           const rows = await sql.query(`SELECT id, name_ar, name_en, price, is_active, specs FROM products WHERE id = ANY($1)`, [updIds]);
           beforeUpdateProductsMap = new Map((Array.isArray(rows) ? rows : []).map((r: any) => [String(r.id), r]));
@@ -3506,11 +3523,31 @@ export async function execute(req: any,res: any,body: any,deps?: any) {
         }
       } catch {}
     }
+    if (
+      desktopNewProductSync &&
+      method === 'approveScrapedProduct' &&
+      result &&
+      result.success === true &&
+      result.product?.id &&
+      sql?.query
+    ) {
+      try {
+        const rawSettings = store.getStoreSettings ? await store.getStoreSettings().catch(() => ({})) : {};
+        const sahlCfg = resolveSahlSyncSettings(rawSettings);
+        const newRows = await sql.query(
+          `SELECT id, name_ar, name_en, price, stock_quantity, specs FROM products WHERE id = $1 LIMIT 1`,
+          [String(result.product.id).trim()]
+        );
+        if (Array.isArray(newRows) && newRows.length > 0) {
+          await desktopNewProductSync(sql, newRows, sahlCfg).catch(() => {});
+        }
+      } catch {}
+    }
     const desktopProductUpdateSync = deps?.enqueueProductUpdatesToSahlDesktop
       || (!deps ? enqueueProductUpdatesToSahlDesktop : null);
     if (
       desktopProductUpdateSync &&
-      ['updateProduct', 'bulkUpdateProducts', 'toggleProductVisibility'].includes(method) &&
+      ['updateProduct', 'bulkUpdateProducts', 'toggleProductVisibility', 'syncScrapedToExistingProduct'].includes(method) &&
       result &&
       result !== false &&
       result.success !== false &&

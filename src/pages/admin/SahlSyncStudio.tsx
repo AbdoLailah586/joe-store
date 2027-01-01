@@ -77,7 +77,7 @@ export const SahlSyncStudio: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [aliasEdits, setAliasEdits] = useState<Record<string, { productId: string; manufacturerBarcode: string }>>({});
+  const [aliasEdits, setAliasEdits] = useState<Record<string, { productId: string; manufacturerBarcode: string; isPooledSku: boolean }>>({});
   const [newTransfer, setNewTransfer] = useState({
     fromBranchId: 'wholesale',
     toBranchId: 'retail_main',
@@ -200,6 +200,7 @@ export const SahlSyncStudio: React.FC = () => {
         unpaid_policy: cfgDraft.unpaid_policy || 'credit',
         default_online_customer: cfgDraft.default_online_customer || 'عميل أونلاين Joe Store',
         save_without_print: cfgDraft.save_without_print !== false,
+        sync_name_to_sahl: cfgDraft.sync_name_to_sahl !== false,
         sahl_exe_path: cfgDraft.sahl_exe_path || 'C:\\SAHL\\Program\\Sahl.exe',
         sahl_user: cfgDraft.sahl_user || 'مدير النظام',
         baseline_since_iso: cfgDraft.baseline_since_iso || '',
@@ -1139,6 +1140,10 @@ export const SahlSyncStudio: React.FC = () => {
                 <input type="checkbox" checked={cfgDraft.save_without_print !== false} onChange={(e) => setCfgDraft({ ...cfgDraft, save_without_print: e.target.checked })} />
                 <span>{ar ? 'حفظ بدون طباعة (F9)' : 'Save without Print'}</span>
               </label>
+              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border font-bold cursor-pointer sm:col-span-2">
+                <input type="checkbox" checked={cfgDraft.sync_name_to_sahl !== false} onChange={(e) => setCfgDraft({ ...cfgDraft, sync_name_to_sahl: e.target.checked })} />
+                <span>{ar ? 'مزامنة تعديل اسم المنتج من الموقع إلى سهل (عطّلها لو عايز كل فرع يحتفظ بأساميه الداخلية)' : 'Sync product name changes to Sahl'}</span>
+              </label>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -1325,6 +1330,7 @@ export const SahlSyncStudio: React.FC = () => {
                       <div className="grid grid-cols-2 gap-2 pt-1">
                         {[
                           ['allow_online_orders', ar ? 'يستقبل أوردرات الموقع' : 'Online Orders'],
+                          ['sync_catalog_items', ar ? 'يستقبل إضافة/تعديل/حذف الأصناف' : 'Sync Catalog Items'],
                           ['merge_stock_to_store', ar ? 'يدمج المخزون للموقع' : 'Merge Stock'],
                           ['merge_price_to_store', ar ? 'يدمج السعر للموقع' : 'Merge Price'],
                           ['merge_customers', ar ? 'فحص تكرار العملاء' : 'Dedup Customers'],
@@ -1486,21 +1492,34 @@ export const SahlSyncStudio: React.FC = () => {
                       <th>{ar ? 'سعر الجملة / آخر شراء (سري)' : 'Cost / Last Buy'}</th>
                       <th>{ar ? 'باركود العلبة (EAN)' : 'Box Barcode'}</th>
                       <th>{ar ? 'معرّف Joe Store' : 'Store Product ID'}</th>
+                      <th>{ar ? 'مجمّع؟' : 'Pooled?'}</th>
                       <th>{ar ? 'حفظ' : 'Save'}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {branchItems.map((it) => {
                       const rk = `${it.branch_id}:${it.item_key}`;
+                      const existingAliases = (Array.isArray(data?.itemAliases) ? data.itemAliases : []).filter(
+                        (a: any) => a.branch_id === it.branch_id && a.branch_item_key === it.item_key
+                      );
+                      const isAlreadyPooled = existingAliases.some((a: any) => Boolean(a.is_pooled_sku)) || existingAliases.length > 1;
                       const draft = aliasEdits[rk] || {
                         productId: it.product_id || '',
                         manufacturerBarcode: it.manufacturer_barcode || '',
+                        isPooledSku: isAlreadyPooled,
                       };
                       return (
                         <tr key={rk} className="border-b last:border-0">
                           <td className="py-2 font-mono text-[11px]">{it.branch_id}</td>
                           <td>
-                            <div className="font-bold">{it.item_name || it.item_key}</div>
+                            <div className="font-bold flex items-center gap-1.5">
+                              <span>{it.item_name || it.item_key}</span>
+                              {isAlreadyPooled && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                                  {ar ? 'مجمّع' : 'Pooled'}
+                                </span>
+                              )}
+                            </div>
                             <div className="font-mono text-[10px] text-slate-400">{it.item_key}</div>
                           </td>
                           <td className="font-bold">{it.stock_qty}</td>
@@ -1526,6 +1545,15 @@ export const SahlSyncStudio: React.FC = () => {
                               className="border rounded-lg px-2 py-1 w-36 font-mono text-[11px] bg-slate-50"
                             />
                           </td>
+                          <td className="text-center">
+                            <label className="inline-flex items-center gap-1 cursor-pointer" title={ar ? 'علّم عليها للجرابات/الاسكرينات المجمّعة: يخصم من سهل + يكتب الموديل في الملاحظات بدون الكتابة العكسية فوق كمية موديل واحد' : 'Mark shared pooled SKU (e.g. cases/screens)'}>
+                              <input
+                                type="checkbox"
+                                checked={Boolean(draft.isPooledSku)}
+                                onChange={(e) => setAliasEdits({ ...aliasEdits, [rk]: { ...draft, isPooledSku: e.target.checked } })}
+                              />
+                            </label>
+                          </td>
                           <td>
                             <button
                               onClick={async () => {
@@ -1534,6 +1562,7 @@ export const SahlSyncStudio: React.FC = () => {
                                   branchItemKey: it.item_key,
                                   productId: draft.productId,
                                   manufacturerBarcode: draft.manufacturerBarcode,
+                                  isPooledSku: Boolean(draft.isPooledSku),
                                 });
                                 notify(ar ? 'تم حفظ الربط.' : 'Alias saved.');
                                 await load(false);
@@ -1547,7 +1576,7 @@ export const SahlSyncStudio: React.FC = () => {
                       );
                     })}
                     {!branchItems.length && (
-                      <tr><td colSpan={7} className="py-4 text-center text-slate-400">{ar ? 'ستظهر الأصناف هنا بمجرد سحب أول مزامنة عكسية من كل فرع.' : 'No branch items synced yet.'}</td></tr>
+                      <tr><td colSpan={8} className="py-4 text-center text-slate-400">{ar ? 'ستظهر الأصناف هنا بمجرد سحب أول مزامنة عكسية من كل فرع.' : 'No branch items synced yet.'}</td></tr>
                     )}
                   </tbody>
                 </table>

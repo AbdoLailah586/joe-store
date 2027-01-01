@@ -541,6 +541,7 @@ export const DEFAULT_SAHL_BRANCHES = [
     name: 'الفرع الأساسي (قطاعي / أونلاين)',
     role: 'primary_online',
     allow_online_orders: true,
+    sync_catalog_items: true,
     merge_stock_to_store: true,
     merge_price_to_store: false,
     merge_customers: true,
@@ -552,6 +553,7 @@ export const DEFAULT_SAHL_BRANCHES = [
     name: 'فرع الجملة (جملة وقطاعي)',
     role: 'inventory_only',
     allow_online_orders: false,
+    sync_catalog_items: false,
     merge_stock_to_store: true,
     merge_price_to_store: false,
     merge_customers: true,
@@ -642,6 +644,7 @@ export function resolveBranches(rawBranches) {
       name: String(b?.name || def.name).trim(),
       role: ['primary_online', 'secondary_backup', 'inventory_only'].includes(String(b?.role || '')) ? String(b.role) : def.role,
       allow_online_orders: b?.allow_online_orders != null ? Boolean(b.allow_online_orders) : def.allow_online_orders,
+      sync_catalog_items: b?.sync_catalog_items != null ? Boolean(b.sync_catalog_items) : Boolean(def.sync_catalog_items),
       merge_stock_to_store: b?.merge_stock_to_store != null ? Boolean(b.merge_stock_to_store) : def.merge_stock_to_store,
       merge_price_to_store: b?.merge_price_to_store != null ? Boolean(b.merge_price_to_store) : false,
       merge_customers: b?.merge_customers != null ? Boolean(b.merge_customers) : true,
@@ -661,6 +664,40 @@ export function resolvePrimaryOnlineBranchId(cfg) {
     || branches.find((b) => b.allow_online_orders)
     || branches[0];
   return primary?.id || 'retail_main';
+}
+
+export function resolveCatalogTargetBranchIds(cfg) {
+  const branches = resolveBranches(cfg?.branches);
+  const primaryId = resolvePrimaryOnlineBranchId(cfg);
+  const extras = branches.filter((b) => b.id !== primaryId && b.sync_catalog_items).map((b) => b.id);
+  return Array.from(new Set([primaryId, ...extras]));
+}
+
+export function syncReverseWorkflowStepFlags(workflows, reverseSync) {
+  if (!Array.isArray(workflows) || !reverseSync || typeof reverseSync !== 'object') return workflows;
+  let changed = false;
+  const next = workflows.map((wf) => {
+    if (!wf || wf.id !== 'reverse_sahl_to_server' || !Array.isArray(wf.steps)) return wf;
+    const steps = wf.steps.map((st) => {
+      if (st?.tool === 'sync_accounts_from_sahl' && reverseSync.watch_accounts_balance !== undefined) {
+        const want = Boolean(reverseSync.watch_accounts_balance);
+        if (Boolean(st.enabled) !== want) {
+          changed = true;
+          return { ...st, enabled: want };
+        }
+      }
+      if (st?.tool === 'sync_treasury_from_sahl' && reverseSync.watch_treasury_moves !== undefined) {
+        const want = Boolean(reverseSync.watch_treasury_moves);
+        if (Boolean(st.enabled) !== want) {
+          changed = true;
+          return { ...st, enabled: want };
+        }
+      }
+      return st;
+    });
+    return { ...wf, steps };
+  });
+  return changed ? next : workflows;
 }
 
 export function resolveBranchForAgent(cfg, agentOrMeta) {
@@ -748,6 +785,7 @@ export function buildDefaultSahlConfig() {
     unpaid_policy: 'credit',
     default_online_customer: 'عميل أونلاين Joe Store',
     save_without_print: true,
+    sync_name_to_sahl: true,
     sahl_exe_path: 'C:\\SAHL\\Program\\Sahl.exe',
     sahl_user: 'مدير النظام',
     baseline_since_iso: new Date().toISOString(),
@@ -913,11 +951,15 @@ export async function ensureSahlDesktopTables(sql) {
           branch_item_key VARCHAR(120) NOT NULL,
           product_id VARCHAR(120) NOT NULL DEFAULT '',
           manufacturer_barcode VARCHAR(80) NOT NULL DEFAULT '',
+          is_pooled_sku BOOLEAN NOT NULL DEFAULT FALSE,
           note TEXT NOT NULL DEFAULT '',
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          UNIQUE (branch_id, branch_item_key)
+          UNIQUE (branch_id, branch_item_key, product_id)
         );
       `);
+      await sql.query(`ALTER TABLE sahl_item_aliases ADD COLUMN IF NOT EXISTS is_pooled_sku BOOLEAN NOT NULL DEFAULT FALSE;`).catch(() => {});
+      await sql.query(`ALTER TABLE sahl_item_aliases DROP CONSTRAINT IF EXISTS sahl_item_aliases_branch_id_branch_item_key_key;`).catch(() => {});
+      await sql.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sahl_item_aliases_branch_key_prod ON sahl_item_aliases (branch_id, branch_item_key, product_id);`).catch(() => {});
 
       await sql.query(`
         CREATE TABLE IF NOT EXISTS sahl_customer_aliases (
@@ -1000,15 +1042,19 @@ export function resolveSahlSyncSettings(rawSettings) {
     ? rawSettings.sahl_sync_settings
     : {};
   const mergedWf = mergeMissingDefaultWorkflows(existing.workflows);
+  const reverseSync = normalizeReverseSyncTiming({ ...defaults.reverse_sync, ...(existing.reverse_sync || {}) });
+  const syncedWorkflows = syncReverseWorkflowStepFlags(mergedWf.workflows, reverseSync);
+  const workflowsChanged = mergedWf.added || syncedWorkflows !== mergedWf.workflows;
   return {
     ...defaults,
     ...existing,
     agent_token: String(existing.agent_token || defaults.agent_token),
+    sync_name_to_sahl: existing.sync_name_to_sahl !== undefined ? Boolean(existing.sync_name_to_sahl) : true,
     treasury_map: { ...defaults.treasury_map, ...(existing.treasury_map || {}) },
     treasury_fallbacks: Array.isArray(existing.treasury_fallbacks) && existing.treasury_fallbacks.length
       ? existing.treasury_fallbacks
       : defaults.treasury_fallbacks,
-    reverse_sync: normalizeReverseSyncTiming({ ...defaults.reverse_sync, ...(existing.reverse_sync || {}) }),
+    reverse_sync: reverseSync,
     stock_merge_mode: ['primary_only', 'sum_enabled', 'manual_review'].includes(String(existing.stock_merge_mode || ''))
       ? String(existing.stock_merge_mode)
       : defaults.stock_merge_mode,
@@ -1017,8 +1063,8 @@ export function resolveSahlSyncSettings(rawSettings) {
       : defaults.internal_transfer_accounts,
     branches: resolveBranches(existing.branches),
     agent_heartbeats: existing.agent_heartbeats && typeof existing.agent_heartbeats === 'object' ? existing.agent_heartbeats : {},
-    workflows: mergedWf.workflows,
-    workflows_updated_at: mergedWf.added
+    workflows: syncedWorkflows,
+    workflows_updated_at: workflowsChanged
       ? new Date().toISOString()
       : (existing.workflows_updated_at || defaults.workflows_updated_at),
   };
@@ -1047,9 +1093,115 @@ function round2(n) {
   return Math.round(n * 100) / 100;
 }
 
+async function enrichItemsWithBranchAliases(sql, branchId, items, actionType) {
+  if (!Array.isArray(items) || !items.length || actionType === 'create_item' || actionType === 'cancel_sale') {
+    return { items, pooledNotes: [] };
+  }
+  const prodIds = Array.from(new Set(items.map((l) => String(l.productId || '').trim()).filter(Boolean)));
+  const keySet = new Set();
+  for (const l of items) {
+    for (const k of [l.barcode, l.code, ...(Array.isArray(l.barcodes) ? l.barcodes : [])]) {
+      const s = String(k || '').trim();
+      if (s) keySet.add(s);
+    }
+  }
+  const allKeys = Array.from(keySet);
+  if (!prodIds.length && !allKeys.length) return { items, pooledNotes: [] };
+
+  const aliasRows = await sql.query(
+    `SELECT branch_item_key, product_id, manufacturer_barcode, COALESCE(is_pooled_sku, FALSE) AS is_pooled_sku
+     FROM sahl_item_aliases
+     WHERE branch_id = $1
+       AND (
+         (product_id <> '' AND product_id = ANY($2::text[]))
+         OR (branch_item_key <> '' AND branch_item_key = ANY($3::text[]))
+         OR (manufacturer_barcode <> '' AND manufacturer_barcode = ANY($3::text[]))
+       )`,
+    [String(branchId || 'retail_main'), prodIds, allKeys]
+  ).catch(() => []);
+  if (!Array.isArray(aliasRows) || !aliasRows.length) return { items, pooledNotes: [] };
+
+  const pooledKeys = new Set();
+  const keyToPids = new Map();
+  for (const r of aliasRows) {
+    const bk = String(r.branch_item_key || '').trim();
+    const pid = String(r.product_id || '').trim();
+    if (r.is_pooled_sku && bk) pooledKeys.add(bk);
+    if (bk && pid) {
+      if (!keyToPids.has(bk)) keyToPids.set(bk, new Set());
+      keyToPids.get(bk).add(pid);
+    }
+  }
+  for (const [bk, pidSet] of keyToPids.entries()) {
+    if (pidSet.size > 1) pooledKeys.add(bk);
+  }
+
+  const pooledNotes = [];
+  const enriched = items.map((line) => {
+    const pid = String(line.productId || '').trim();
+    const lineKeys = new Set([line.barcode, line.code, ...(Array.isArray(line.barcodes) ? line.barcodes : [])].map((x) => String(x || '').trim()).filter(Boolean));
+    const matches = aliasRows.filter((r) => (
+      (pid && String(r.product_id || '').trim() === pid)
+      || (r.branch_item_key && lineKeys.has(String(r.branch_item_key).trim()))
+      || (r.manufacturer_barcode && lineKeys.has(String(r.manufacturer_barcode).trim()))
+    ));
+    if (!matches.length) return line;
+    const aliasKeys = [];
+    let isPooled = false;
+    for (const m of matches) {
+      const bk = String(m.branch_item_key || '').trim();
+      const mbc = String(m.manufacturer_barcode || '').trim();
+      if (bk) aliasKeys.push(bk);
+      if (mbc) aliasKeys.push(mbc);
+      if (m.is_pooled_sku || (bk && pooledKeys.has(bk))) isPooled = true;
+    }
+    const mergedBarcodes = Array.from(new Set([...aliasKeys, line.barcode, ...(Array.isArray(line.barcodes) ? line.barcodes : [])].filter(Boolean)));
+    if (isPooled && actionType === 'sale') {
+      pooledNotes.push(`${line.name || pid}×${line.quantity}`);
+    }
+    return {
+      ...line,
+      barcode: aliasKeys[0] || line.barcode,
+      barcodes: mergedBarcodes,
+      ...(isPooled ? { isPooledSku: true } : {}),
+    };
+  });
+  return { items: enriched, pooledNotes };
+}
+
+export async function isPooledBranchItem(sql, branchId, candidates, productId = '') {
+  const cleanKeys = Array.from(new Set((Array.isArray(candidates) ? candidates : [candidates]).map((x) => String(x || '').trim()).filter(Boolean)));
+  const cleanPid = String(productId || '').trim();
+  if (!cleanKeys.length && !cleanPid) return false;
+  const rows = await sql.query(
+    `SELECT branch_item_key, product_id, manufacturer_barcode, COALESCE(is_pooled_sku, FALSE) AS is_pooled_sku
+     FROM sahl_item_aliases
+     WHERE branch_id = $1
+       AND (
+         ($2::text <> '' AND product_id = $2::text)
+         OR (branch_item_key <> '' AND branch_item_key = ANY($3::text[]))
+         OR (manufacturer_barcode <> '' AND manufacturer_barcode = ANY($3::text[]))
+       )`,
+    [String(branchId || 'retail_main'), cleanPid, cleanKeys]
+  ).catch(() => []);
+  if (!Array.isArray(rows) || !rows.length) return false;
+  if (rows.some((r) => Boolean(r.is_pooled_sku))) return true;
+  const targetBranchKeys = Array.from(new Set(rows.map((r) => String(r.branch_item_key || '').trim()).filter(Boolean)));
+  if (!targetBranchKeys.length) return false;
+  const peers = await sql.query(
+    `SELECT branch_item_key, COUNT(DISTINCT NULLIF(product_id, ''))::int AS pid_cnt,
+            BOOL_OR(COALESCE(is_pooled_sku, FALSE)) AS any_pooled
+     FROM sahl_item_aliases
+     WHERE branch_id = $1 AND branch_item_key = ANY($2::text[])
+     GROUP BY branch_item_key`,
+    [String(branchId || 'retail_main'), targetBranchKeys]
+  ).catch(() => []);
+  return (Array.isArray(peers) ? peers : []).some((p) => Boolean(p.any_pooled) || Number(p.pid_cnt || 0) > 1);
+}
+
 export async function enqueueOrderToSahlDesktop(sql, input) {
   await ensureSahlDesktopTables(sql);
-  const items = (input.items || []).map((line) => {
+  let items = (input.items || []).map((line) => {
     const p = line?.product && typeof line.product === 'object' ? line.product : {};
     const specs = p?.specs && typeof p.specs === 'object' ? p.specs : {};
     const pData = specs?.__product_data && typeof specs.__product_data === 'object' ? specs.__product_data : {};
@@ -1086,6 +1238,14 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
 
   if (!input.orderId || (actionType !== 'cancel_sale' && items.length === 0)) {
     return { queued: false, duplicate: false };
+  }
+
+  let finalNotes = String(input.notes || '');
+  const enriched = await enrichItemsWithBranchAliases(sql, branchId, items, actionType);
+  items = enriched.items;
+  if (enriched.pooledNotes.length > 0 && actionType === 'sale') {
+    const tag = `موديل مجمّع: ${enriched.pooledNotes.join(' ، ')}`;
+    if (!finalNotes.includes(tag)) finalNotes = [finalNotes.trim(), tag].filter(Boolean).join(' | ');
   }
 
   const computedTotal = round2(items.reduce((s, l) => s + l.quantity * Math.max(0, l.unitPrice), 0));
@@ -1125,7 +1285,7 @@ export async function enqueueOrderToSahlDesktop(sql, input) {
       paidAmount,
       remainingAmount,
       JSON.stringify(items),
-      String(input.notes || ''),
+      finalNotes,
     ]
   );
   if (rows.length > 0) return { queued: true, duplicate: false, id: rows[0].id, actionType, branchId };
@@ -1139,7 +1299,10 @@ export async function enqueueNewProductsToSahlDesktop(sql, products, cfg = null,
   const excludeIds = options.excludeIds instanceof Set
     ? options.excludeIds
     : new Set(Array.isArray(options.excludeIds) ? options.excludeIds.map((x) => String(x || '').trim()).filter(Boolean) : []);
-  const branchId = String(options.branchId || resolvePrimaryOnlineBranchId(cfg || {}) || 'retail_main').trim() || 'retail_main';
+  const targetBranches = options.branchId
+    ? [String(options.branchId).trim() || 'retail_main']
+    : resolveCatalogTargetBranchIds(cfg || {});
+  const branchId = targetBranches[0];
   const batchTag = String(options.batchTag || Date.now()).slice(-8);
   const chunkSize = Math.max(1, Math.min(80, Number(options.chunkSize) || 40));
 
@@ -1171,70 +1334,77 @@ export async function enqueueNewProductsToSahlDesktop(sql, products, cfg = null,
     });
   }
 
-  if (!mapped.length) return { queued: 0, stockQueued: 0, branchId, jobs: [] };
+  if (!mapped.length) return { queued: 0, stockQueued: 0, branchId, branchIds: targetBranches, jobs: [] };
 
   let queued = 0;
   let stockQueued = 0;
   const jobs = [];
-  for (let i = 0; i < mapped.length; i += chunkSize) {
-    const chunk = mapped.slice(i, i + chunkSize);
-    const suffix = mapped.length > chunkSize ? `-${Math.floor(i / chunkSize) + 1}` : '';
-    const createOrderId = chunk.length === 1
-      ? `ITEM-AUTO-${chunk[0].productId}-${batchTag}`
-      : `ITEM-AUTO-BATCH-${batchTag}${suffix}`;
-    const createOrderNum = chunk.length === 1 ? `NEW-${batchTag}` : `NEW-${batchTag}${suffix}`;
-    const createRes = await enqueueOrderToSahlDesktop(sql, {
-      orderId: createOrderId,
-      orderNumber: createOrderNum,
-      actionType: 'create_item',
-      branchId,
-      source: 'auto_new_product',
-      notes: chunk.length === 1
-        ? `إضافة صنف جديد تلقائياً من Joe Store: ${chunk[0].name}`
-        : `إضافة ${chunk.length} أصناف جديدة تلقائياً من Joe Store`,
-      items: chunk.map(({ initialStock: _qty, ...line }) => line),
-    });
-    if (createRes?.queued) queued += chunk.length;
-    jobs.push(createRes);
-
-    const withStock = chunk.filter((x) => x.initialStock > 0);
-    if (withStock.length > 0) {
-      const stkOrderId = withStock.length === 1
-        ? `STK-AUTO-${withStock[0].productId}-${batchTag}`
-        : `STK-AUTO-BATCH-${batchTag}${suffix}`;
-      const stkOrderNum = withStock.length === 1 ? `STK-${batchTag}` : `STK-${batchTag}${suffix}`;
-      const stkRes = await enqueueOrderToSahlDesktop(sql, {
-        orderId: stkOrderId,
-        orderNumber: stkOrderNum,
-        actionType: 'stocktake',
-        branchId,
-        source: 'auto_new_product_stock',
-        notes: withStock.length === 1
-          ? `كمية افتتاحية تلقائية للصنف الجديد: ${withStock[0].name}`
-          : `كميات افتتاحية تلقائية لـ ${withStock.length} أصناف جديدة`,
-        items: withStock.map((x) => ({
-          barcode: x.barcode,
-          barcodes: x.barcodes,
-          code: x.code,
-          productId: x.productId,
-          name: x.name,
-          quantity: x.initialStock,
-          unitPrice: -1,
-        })),
+  for (const targetBranchId of targetBranches) {
+    const isPrimary = targetBranchId === branchId;
+    for (let i = 0; i < mapped.length; i += chunkSize) {
+      const chunk = mapped.slice(i, i + chunkSize);
+      const suffix = mapped.length > chunkSize ? `-${Math.floor(i / chunkSize) + 1}` : '';
+      const createOrderId = chunk.length === 1
+        ? `ITEM-AUTO-${chunk[0].productId}-${batchTag}`
+        : `ITEM-AUTO-BATCH-${batchTag}${suffix}`;
+      const createOrderNum = chunk.length === 1 ? `NEW-${batchTag}` : `NEW-${batchTag}${suffix}`;
+      const createRes = await enqueueOrderToSahlDesktop(sql, {
+        orderId: createOrderId,
+        orderNumber: createOrderNum,
+        actionType: 'create_item',
+        branchId: targetBranchId,
+        source: 'auto_new_product',
+        notes: chunk.length === 1
+          ? `إضافة صنف جديد تلقائياً من Joe Store: ${chunk[0].name}`
+          : `إضافة ${chunk.length} أصناف جديدة تلقائياً من Joe Store`,
+        items: chunk.map(({ initialStock: _qty, ...line }) => line),
       });
-      if (stkRes?.queued) stockQueued += withStock.length;
-      jobs.push(stkRes);
+      if (createRes?.queued && isPrimary) queued += chunk.length;
+      jobs.push(createRes);
+
+      const withStock = isPrimary ? chunk.filter((x) => x.initialStock > 0) : [];
+      if (withStock.length > 0) {
+        const stkOrderId = withStock.length === 1
+          ? `STK-AUTO-${withStock[0].productId}-${batchTag}`
+          : `STK-AUTO-BATCH-${batchTag}${suffix}`;
+        const stkOrderNum = withStock.length === 1 ? `STK-${batchTag}` : `STK-${batchTag}${suffix}`;
+        const stkRes = await enqueueOrderToSahlDesktop(sql, {
+          orderId: stkOrderId,
+          orderNumber: stkOrderNum,
+          actionType: 'stocktake',
+          branchId: targetBranchId,
+          source: 'auto_new_product_stock',
+          notes: withStock.length === 1
+            ? `كمية افتتاحية تلقائية للصنف الجديد: ${withStock[0].name}`
+            : `كميات افتتاحية تلقائية لـ ${withStock.length} أصناف جديدة`,
+          items: withStock.map((x) => ({
+            barcode: x.barcode,
+            barcodes: x.barcodes,
+            code: x.code,
+            productId: x.productId,
+            name: x.name,
+            quantity: x.initialStock,
+            unitPrice: -1,
+          })),
+        });
+        if (stkRes?.queued) stockQueued += withStock.length;
+        jobs.push(stkRes);
+      }
     }
   }
 
-  return { queued, stockQueued, branchId, jobs };
+  return { queued, stockQueued, branchId, branchIds: targetBranches, jobs };
 }
 
 export async function enqueueProductUpdatesToSahlDesktop(sql, changes, cfg = null, options = {}) {
   const list = Array.isArray(changes) ? changes : [];
   if (!list.length) return { queued: 0, branchId: null, jobs: [] };
 
-  const branchId = String(options.branchId || resolvePrimaryOnlineBranchId(cfg || {}) || 'retail_main').trim() || 'retail_main';
+  const targetBranches = options.branchId
+    ? [String(options.branchId).trim() || 'retail_main']
+    : resolveCatalogTargetBranchIds(cfg || {});
+  const branchId = targetBranches[0];
+  const syncNameToSahl = cfg?.sync_name_to_sahl !== false;
   const batchTag = String(options.batchTag || Date.now()).slice(-8);
   const chunkSize = Math.max(1, Math.min(80, Number(options.chunkSize) || 40));
 
@@ -1249,7 +1419,7 @@ export async function enqueueProductUpdatesToSahlDesktop(sql, changes, cfg = nul
     const priceChanged = after.price != null && Number.isFinite(Number(after.price)) && Number(after.price) !== Number(before.price);
     const oldName = String(before.name_ar || before.name_en || '').trim();
     const afterName = String(after.name_ar || after.name_en || oldName || pid).trim();
-    const nameChanged = Boolean(afterName && oldName && afterName !== oldName);
+    const nameChanged = syncNameToSahl && Boolean(afterName && oldName && afterName !== oldName);
     const activeChanged = after.is_active !== undefined && before.is_active !== undefined && Boolean(after.is_active) !== Boolean(before.is_active);
     const beforeSpecs = before.specs && typeof before.specs === 'object' ? before.specs : {};
     const afterSpecs = after.specs && typeof after.specs === 'object' ? after.specs : {};
@@ -1280,31 +1450,34 @@ export async function enqueueProductUpdatesToSahlDesktop(sql, changes, cfg = nul
     });
   }
 
-  if (!items.length) return { queued: 0, branchId, jobs: [] };
+  if (!items.length) return { queued: 0, branchId, branchIds: targetBranches, jobs: [] };
 
   let queued = 0;
   const jobs = [];
-  for (let i = 0; i < items.length; i += chunkSize) {
-    const chunk = items.slice(i, i + chunkSize);
-    const suffix = items.length > chunkSize ? `-${Math.floor(i / chunkSize) + 1}` : '';
-    const orderId = chunk.length === 1
-      ? `UPD-AUTO-${chunk[0].productId}-${batchTag}`
-      : `UPD-AUTO-BATCH-${batchTag}${suffix}`;
-    const res = await enqueueOrderToSahlDesktop(sql, {
-      orderId,
-      orderNumber: `UPD-${batchTag}${suffix}`,
-      actionType: 'update_item',
-      branchId,
-      source: 'auto_product_update',
-      notes: chunk.length === 1
-        ? `تعديل تلقائي من Joe Store: ${chunk[0].newName || chunk[0].name}`
-        : `تعديل أسعار/بيانات ${chunk.length} أصناف تلقائياً من Joe Store`,
-      items: chunk,
-    });
-    if (res?.queued) queued += chunk.length;
-    jobs.push(res);
+  for (const targetBranchId of targetBranches) {
+    const isPrimary = targetBranchId === branchId;
+    for (let i = 0; i < items.length; i += chunkSize) {
+      const chunk = items.slice(i, i + chunkSize);
+      const suffix = items.length > chunkSize ? `-${Math.floor(i / chunkSize) + 1}` : '';
+      const orderId = chunk.length === 1
+        ? `UPD-AUTO-${chunk[0].productId}-${batchTag}`
+        : `UPD-AUTO-BATCH-${batchTag}${suffix}`;
+      const res = await enqueueOrderToSahlDesktop(sql, {
+        orderId,
+        orderNumber: `UPD-${batchTag}${suffix}`,
+        actionType: 'update_item',
+        branchId: targetBranchId,
+        source: 'auto_product_update',
+        notes: chunk.length === 1
+          ? `تعديل تلقائي من Joe Store: ${chunk[0].newName || chunk[0].name}`
+          : `تعديل أسعار/بيانات ${chunk.length} أصناف تلقائياً من Joe Store`,
+        items: chunk,
+      });
+      if (res?.queued && isPrimary) queued += chunk.length;
+      jobs.push(res);
+    }
   }
-  return { queued, branchId, jobs };
+  return { queued, branchId, branchIds: targetBranches, jobs };
 }
 
 export async function enqueueBarcodeUpdateToSahlDesktop(sql, input = {}) {
@@ -1347,7 +1520,9 @@ export async function enqueueProductDeleteToSahlDesktop(sql, productRow, cfg = n
   const pid = String(productRow?.id || '').trim();
   if (!pid) return { queued: false, branchId: null };
 
-  const branchId = String(options.branchId || resolvePrimaryOnlineBranchId(cfg || {}) || 'retail_main').trim() || 'retail_main';
+  const targetBranches = options.branchId
+    ? [String(options.branchId).trim() || 'retail_main']
+    : resolveCatalogTargetBranchIds(cfg || {});
   const batchTag = String(options.batchTag || Date.now()).slice(-8);
   const specs = productRow?.specs && typeof productRow.specs === 'object' ? productRow.specs : {};
   const pData = specs.__product_data && typeof specs.__product_data === 'object' ? specs.__product_data : {};
@@ -1359,28 +1534,33 @@ export async function enqueueProductDeleteToSahlDesktop(sql, productRow, cfg = n
   const name = String(productRow?.name_ar || productRow?.name_en || pid).trim();
 
   await ensureSahlDesktopTables(sql);
+  // Queue delete_item jobs BEFORE wiping sahl_item_aliases so each branch receives its real alias key
+  const jobs = [];
+  for (const targetBranchId of targetBranches) {
+    const job = await enqueueOrderToSahlDesktop(sql, {
+      orderId: `DEL-AUTO-${pid}-${batchTag}`,
+      orderNumber: `DEL-${batchTag}`,
+      actionType: 'delete_item',
+      branchId: targetBranchId,
+      source: 'auto_product_delete',
+      notes: `حذف تلقائي من Joe Store: ${name} (مع تحويله لغير نشط لو مرتبط بفواتير)`,
+      items: [{
+        barcode,
+        barcodes,
+        code,
+        productId: pid,
+        name,
+        quantity: 1,
+        unitPrice: 0,
+      }],
+    });
+    jobs.push(job);
+  }
   // Clean orphaned links in Joe Store so deleted products never linger in branch mappings
   await sql.query(`UPDATE sahl_branch_items SET product_id = NULL, updated_at = NOW() WHERE product_id = $1`, [pid]).catch(() => {});
   await sql.query(`DELETE FROM sahl_item_aliases WHERE product_id = $1`, [pid]).catch(() => {});
 
-  const res = await enqueueOrderToSahlDesktop(sql, {
-    orderId: `DEL-AUTO-${pid}-${batchTag}`,
-    orderNumber: `DEL-${batchTag}`,
-    actionType: 'delete_item',
-    branchId,
-    source: 'auto_product_delete',
-    notes: `حذف تلقائي من Joe Store: ${name} (مع تحويله لغير نشط لو مرتبط بفواتير)`,
-    items: [{
-      barcode,
-      barcodes,
-      code,
-      productId: pid,
-      name,
-      quantity: 1,
-      unitPrice: 0,
-    }],
-  });
-  return res;
+  return jobs.length === 1 ? jobs[0] : { ...jobs[0], branchIds: targetBranches, jobs };
 }
 
 function normalizeQueueLine(line, actionType = 'sale') {
@@ -1851,6 +2031,12 @@ export async function recomputeProductStockFromBranches(sql, productId, cfg) {
     : [primaryBranchId];
   if (!enabledStockBranches.length) return { applied: false, reason: 'no_enabled_branches' };
 
+  for (const bId of enabledStockBranches) {
+    if (await isPooledBranchItem(sql, bId, [], String(productId))) {
+      return { applied: false, reason: 'pooled_sku' };
+    }
+  }
+
   const rows = await sql.query(
     `SELECT branch_id, stock_qty FROM sahl_branch_items
      WHERE product_id = $1 AND branch_id = ANY($2::text[])`,
@@ -1906,6 +2092,16 @@ export async function applySingleReverseEventToStore(sql, eventRow, revCfg, glob
     return { applied: false, note: `لم يتم العثور على منتج مطابق في Joe Store (${branchId}: ${key})` };
   }
   const prod = resolved.product;
+  // Never let a pooled SKU (e.g. one generic case/screen item in Sahl covering many phone models)
+  // overwrite a single model's stock or price via LIMIT 1.
+  if (await isPooledBranchItem(sql, branchId, [key, barcode, code], prod.id)) {
+    const note = `صنف مجمّع (${branchId}: ${key}) مرتبط بأكثر من موديل — تم تخطي التحديث العكسي لمنع تضارب الكميات`;
+    await sql.query(
+      `UPDATE sahl_desktop_events SET apply_note = $2 WHERE event_id = $1`,
+      [eventRow.event_id, note]
+    ).catch(() => {});
+    return { applied: false, pooled: true, note };
+  }
   // Guard against race condition: if there is ANY pending/claimed sale/cancel/return/purchase
   // job in sahl_desktop_orders for this SKU, defer overwriting stock until the agent finishes!
   if (payload.stockQuantity != null && Number.isFinite(Number(payload.stockQuantity))) {
@@ -2437,18 +2633,26 @@ export async function saveSahlItemAlias(sql, input, cfg) {
   const branchItemKey = String(input?.branchItemKey || '').trim();
   const productId = String(input?.productId || '').trim();
   const manufacturerBarcode = normalizeManufacturerBarcode(input?.manufacturerBarcode || '');
+  const isPooledSku = Boolean(input?.isPooledSku);
   if (!branchItemKey) throw new Error('مفتاح الصنف في الفرع مطلوب.');
 
+  if (!isPooledSku) {
+    // Keep strict 1-to-1 replacement unless explicitly marked as a pooled shared SKU
+    await sql.query(
+      `DELETE FROM sahl_item_aliases WHERE branch_id = $1 AND branch_item_key = $2 AND product_id <> $3`,
+      [branchId, branchItemKey, productId]
+    ).catch(() => {});
+  }
   const id = `sia-${randomUUID().slice(0, 14)}`;
   await sql.query(
-    `INSERT INTO sahl_item_aliases (id, branch_id, branch_item_key, product_id, manufacturer_barcode, note, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,NOW())
-     ON CONFLICT (branch_id, branch_item_key) DO UPDATE SET
-       product_id = EXCLUDED.product_id,
+    `INSERT INTO sahl_item_aliases (id, branch_id, branch_item_key, product_id, manufacturer_barcode, is_pooled_sku, note, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+     ON CONFLICT (branch_id, branch_item_key, product_id) DO UPDATE SET
        manufacturer_barcode = EXCLUDED.manufacturer_barcode,
+       is_pooled_sku = EXCLUDED.is_pooled_sku,
        note = EXCLUDED.note,
        updated_at = NOW()`,
-    [id, branchId, branchItemKey, productId, manufacturerBarcode, String(input?.note || '').slice(0, 300)]
+    [id, branchId, branchItemKey, productId, manufacturerBarcode, isPooledSku, String(input?.note || '').slice(0, 300)]
   );
   if (productId) {
     await sql.query(
@@ -2456,11 +2660,11 @@ export async function saveSahlItemAlias(sql, input, cfg) {
        WHERE branch_id = $1 AND item_key = $2`,
       [branchId, branchItemKey, productId, manufacturerBarcode]
     ).catch(() => {});
-    if (cfg?.stock_merge_mode === 'sum_enabled') {
+    if (!isPooledSku && cfg?.stock_merge_mode === 'sum_enabled') {
       await recomputeProductStockFromBranches(sql, productId, cfg).catch(() => {});
     }
   }
-  return { success: true, branchId, branchItemKey, productId, manufacturerBarcode };
+  return { success: true, branchId, branchItemKey, productId, manufacturerBarcode, isPooledSku };
 }
 
 export async function resolveSahlCustomerAlias(sql, input) {
