@@ -1877,11 +1877,13 @@ async function isHideAllPricesActive(store: any): Promise<boolean> {
         print_station_token: current.print_settings.print_station_token
       };
     }
-    if (incoming.sahl_sync_settings && typeof incoming.sahl_sync_settings === 'object' && current.sahl_sync_settings?.agent_token) {
-      incoming.sahl_sync_settings = {
-        ...incoming.sahl_sync_settings,
-        agent_token: current.sahl_sync_settings.agent_token
-      };
+    // safeSettings() redacts sahl_sync_settings to { out_of_stock_mode } for public reads,
+    // and StoreContext echoes that stub back on every updateStoreSettings call. Always
+    // preserve the stored sahl_sync_settings here; edits go through dedicated Sahl RPCs.
+    if (current.sahl_sync_settings !== undefined) {
+      incoming.sahl_sync_settings = current.sahl_sync_settings;
+    } else {
+      delete incoming.sahl_sync_settings;
     }
     if (Array.isArray(incoming.coupons) && Array.isArray(current.coupons)) {
       const prevUsedByMap = new Map<string, string[]>();
