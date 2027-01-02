@@ -665,6 +665,16 @@ test('print queue endpoints require admin role or valid x-print-token and safeSe
       paper_width_mm: 100,
       paper_height_mm: 150,
       print_station_token: 'jps_secret_branch_token_1234567890'
+    },
+    sahl_sync_settings: {
+      agent_token: 'sahl_secret_token_test_1234567890',
+      stock_merge_mode: 'sum_enabled',
+      sync_name_to_sahl: true,
+      reverse_sync: { out_of_stock_mode: 'whatsapp_inquiry', hide_when_zero: false, interval_seconds: 300 },
+      branches: [{ branch_id: 'retail_main', label_ar: 'الفرع الرئيسي', enabled: true }],
+      workflows: [{ id: 'wf-1', name: 'sync', enabled: true }],
+      agent_heartbeat: { agent_id: 'sahl-laptop-1', branch_id: 'retail_main', last_seen_at: '2027-01-01T12:00:00.000Z' },
+      agent_heartbeats: { 'sahl-laptop-1': { agent_id: 'sahl-laptop-1', branch_id: 'retail_main', last_seen_at: '2027-01-01T12:00:00.000Z' } }
     }
   };
   let marked = null;
@@ -709,13 +719,15 @@ test('print queue endpoints require admin role or valid x-print-token and safeSe
     markOrderPrinted: async (id, status) => { marked = { id, status }; return { success: true }; }
   };
 
-  // 1. Public getStoreSettings strips print_station_token and coupon used_by PII, exposing has_print_station_token
+  // 1. Public getStoreSettings strips print_station_token, sahl_sync_settings details, and coupon used_by PII
   const pubSettings = await api.execute({}, { setHeader() {} }, { method: 'getStoreSettings', args: [] }, { user: null, sql: async () => [], store: storeMock });
   assert.equal(pubSettings.print_settings.print_station_token, undefined);
   assert.equal(pubSettings.has_print_station_token, true);
+  assert.equal(pubSettings.has_sahl_agent_token, true);
+  assert.deepEqual(pubSettings.sahl_sync_settings, { out_of_stock_mode: 'whatsapp_inquiry' });
   assert.equal(pubSettings.coupons[0].used_by, undefined);
 
-  // 2. Updating settings from client preserves stored print_station_token and coupon used_by in DB
+  // 2. Updating settings from client preserves stored print_station_token, sahl_sync_settings, and coupon used_by in DB
   await api.execute(
     {},
     { setHeader() {} },
@@ -727,13 +739,22 @@ test('print queue endpoints require admin role or valid x-print-token and safeSe
           { id: 'c-keep', code: 'keep10', discount_type: 'percentage', discount_value: 10, is_active: false },
           { id: 'c-new', code: 'NEW5', discount_type: 'percentage', discount_value: 5, is_active: true, used_by: [] }
         ],
-        print_settings: { auto_print_enabled: true, paper_preset: 'receipt_80' }
+        print_settings: { auto_print_enabled: true, paper_preset: 'receipt_80' },
+        sahl_sync_settings: pubSettings.sahl_sync_settings
       }]
     },
     { user: { id: 'adm-1', email: access.OWNER_EMAIL, role: 'admin', admin_permissions: [] }, sql: async () => [], store: storeMock }
   );
   assert.equal(storedSettings.store_phone, '01011223344');
   assert.equal(storedSettings.print_settings.print_station_token, 'jps_secret_branch_token_1234567890');
+  assert.equal(storedSettings.sahl_sync_settings.agent_token, 'sahl_secret_token_test_1234567890');
+  assert.equal(storedSettings.sahl_sync_settings.stock_merge_mode, 'sum_enabled');
+  assert.equal(storedSettings.sahl_sync_settings.sync_name_to_sahl, true);
+  assert.deepEqual(storedSettings.sahl_sync_settings.branches, [{ branch_id: 'retail_main', label_ar: 'الفرع الرئيسي', enabled: true }]);
+  assert.deepEqual(storedSettings.sahl_sync_settings.workflows, [{ id: 'wf-1', name: 'sync', enabled: true }]);
+  assert.equal(storedSettings.sahl_sync_settings.agent_heartbeat.agent_id, 'sahl-laptop-1');
+  assert.equal(storedSettings.sahl_sync_settings.agent_heartbeats['sahl-laptop-1'].branch_id, 'retail_main');
+  assert.equal(storedSettings.sahl_sync_settings.reverse_sync.interval_seconds, 300);
   assert.deepEqual(storedSettings.coupons[0].used_by, ['u-1', '01000000001']);
   assert.equal(storedSettings.coupons[0].is_active, false);
   assert.deepEqual(storedSettings.coupons[1].used_by, []);
